@@ -14,6 +14,37 @@ from saas import login_required, empresa_required, superadmin_required, csrf_req
 consultoria_bp = Blueprint("consultoria", __name__)
 
 
+def _parse_iso_date(valor: str):
+    if not valor:
+        return None
+    try:
+        return date.fromisoformat(valor[:10])
+    except ValueError:
+        return None
+
+
+def _listar_competencias_intervalo(comp_inicio: str, comp_fim: str) -> list[str]:
+    """Gera todas as competências YYYY-MM entre comp_inicio e comp_fim (máx. 24 meses)."""
+    try:
+        ano_i, mes_i = map(int, comp_inicio.split("-"))
+        ano_f, mes_f = map(int, comp_fim.split("-"))
+    except Exception:
+        return [comp_fim]
+
+    if (ano_i, mes_i) > (ano_f, mes_f):
+        ano_i, mes_i, ano_f, mes_f = ano_f, mes_f, ano_i, mes_i
+
+    lista = []
+    ano, mes = ano_i, mes_i
+    while (ano, mes) <= (ano_f, mes_f) and len(lista) < 24:
+        lista.append(f"{ano:04d}-{mes:02d}")
+        mes += 1
+        if mes > 12:
+            mes = 1
+            ano += 1
+    return lista or [comp_fim]
+
+
 @consultoria_bp.errorhandler(ContabilidadeError)
 def handle_contabilidade_error(err: ContabilidadeError):
     db.session.rollback()
@@ -29,37 +60,67 @@ def handle_contabilidade_error(err: ContabilidadeError):
 @empresa_required
 def resumo_360():
     empresa_id = g.empresa_id
-    competencia = request.args.get("competencia") or date.today().strftime("%Y-%m")
+    hoje = date.today()
+
+    dt_inicio = _parse_iso_date(request.args.get("data_inicio"))
+    dt_fim = _parse_iso_date(request.args.get("data_fim"))
+    comp_param = request.args.get("competencia")
+
+    if dt_fim:
+        competencia_ref = dt_fim.strftime("%Y-%m")
+    elif comp_param:
+        competencia_ref = comp_param[:7]
+    else:
+        competencia_ref = hoje.strftime("%Y-%m")
+
+    comp_inicio = dt_inicio.strftime("%Y-%m") if dt_inicio else None
+    comp_fim = dt_fim.strftime("%Y-%m") if dt_fim else competencia_ref
+
+    if comp_inicio and comp_fim and comp_inicio > comp_fim:
+        comp_inicio, comp_fim = comp_fim, comp_inicio
+        dt_inicio, dt_fim = dt_fim, dt_inicio
 
     diag = Diagnostico360.query.filter_by(
-        empresa_id=empresa_id, competencia=competencia
+        empresa_id=empresa_id, competencia=competencia_ref
     ).first()
 
     if not diag:
-        diag = DiagnosticoEngine.consolidar_competencia(empresa_id, competencia)
+        diag = DiagnosticoEngine.consolidar_competencia(empresa_id, competencia_ref)
 
-    historico = (
-        IndicadorMensal.query.filter_by(empresa_id=empresa_id)
-        .order_by(IndicadorMensal.competencia.asc())
-        .limit(12)
-        .all()
-    )
+    # Histórico / Indicadores filtrados pelo intervalo de datas selecionado
+    query_ind = IndicadorMensal.query.filter_by(empresa_id=empresa_id)
+    if comp_inicio:
+        query_ind = query_ind.filter(IndicadorMensal.competencia >= comp_inicio)
+    if comp_fim:
+        query_ind = query_ind.filter(IndicadorMensal.competencia <= comp_fim)
+
+    historico = query_ind.order_by(IndicadorMensal.competencia.asc()).limit(24).all()
+
+    # Diagnósticos do intervalo para consolidar achados do período
+    query_diags = Diagnostico360.query.filter_by(empresa_id=empresa_id)
+    if comp_inicio:
+        query_diags = query_diags.filter(Diagnostico360.competencia >= comp_inicio)
+    if comp_fim:
+        query_diags = query_diags.filter(Diagnostico360.competencia <= comp_fim)
+    diag_ids = [d.id for d in query_diags.all()] or [diag.id]
 
     achados = (
-        ProblemaOportunidade.query.filter_by(
-            empresa_id=empresa_id, diagnostico_id=diag.id
+        ProblemaOportunidade.query.filter(
+            ProblemaOportunidade.empresa_id == empresa_id,
+            ProblemaOportunidade.diagnostico_id.in_(diag_ids),
         )
         .order_by(ProblemaOportunidade.id.desc())
         .all()
     )
 
-    acoes = (
-        PlanoAcao.query.filter_by(empresa_id=empresa_id)
-        .order_by(PlanoAcao.prazo.asc())
-        .all()
-    )
+    query_acoes = PlanoAcao.query.filter_by(empresa_id=empresa_id)
+    if dt_inicio and dt_fim:
+        query_acoes = query_acoes.filter(
+            PlanoAcao.prazo >= dt_inicio,
+            PlanoAcao.prazo <= dt_fim,
+        )
+    acoes = query_acoes.order_by(PlanoAcao.prazo.asc()).all()
 
-    hoje = date.today()
     alterou_status = False
     for acao in acoes:
         if acao.status in ("PENDENTE", "EM_ANDAMENTO") and acao.prazo < hoje:
@@ -75,7 +136,32 @@ def resumo_360():
         "ATRASADO": sum(1 for a in acoes if a.status == "ATRASADO"),
     }
 
+    indicadores_serializados = [
+        {
+            "competencia": h.competencia,
+            "faturamento_bruto": float(h.faturamento_bruto or 0),
+            "custos_variaveis_cmv": float(h.custos_variaveis_cmv or 0),
+            "despesas_operacionais": float(h.despesas_operacionais or 0),
+            "lucro_liquido": float(h.lucro_liquido or 0),
+            "margem_liquida_pct": float(h.margem_liquida_pct or 0),
+            "saldo_caixa_projetado_30d": float(h.saldo_caixa_projetado_30d or 0),
+            "taxa_inadimplencia_pct": float(h.taxa_inadimplencia_pct or 0),
+            "ticket_medio": float(h.ticket_medio or 0),
+            "taxa_conversao_funil_pct": float(h.taxa_conversao_funil_pct or 0),
+            "giro_estoque": float(h.giro_estoque or 0),
+            "ocupacao_armazem_pct": float(h.ocupacao_armazem_pct or 0),
+            "itens_ruptura_estoque": int(h.itens_ruptura_estoque or 0),
+        }
+        for h in historico
+    ]
+
     return jsonify({
+        "periodo": {
+            "data_inicio": dt_inicio.isoformat() if dt_inicio else None,
+            "data_fim": dt_fim.isoformat() if dt_fim else None,
+            "competencia_inicio": comp_inicio,
+            "competencia_fim": comp_fim,
+        },
         "diagnostico": {
             "id": diag.id,
             "competencia": diag.competencia,
@@ -90,15 +176,16 @@ def resumo_360():
             "resumo_executivo": diag.resumo_executivo,
             "parecer_consultor": diag.parecer_consultor,
         },
+        "indicadores": indicadores_serializados,
         "evolucao": [
             {
-                "competencia": h.competencia,
-                "faturamento": float(h.faturamento_bruto or 0),
-                "lucro_liquido": float(h.lucro_liquido or 0),
-                "margem_liquida_pct": float(h.margem_liquida_pct or 0),
-                "inadimplencia_pct": float(h.taxa_inadimplencia_pct or 0),
+                "competencia": h["competencia"],
+                "faturamento": h["faturamento_bruto"],
+                "lucro_liquido": h["lucro_liquido"],
+                "margem_liquida_pct": h["margem_liquida_pct"],
+                "inadimplencia_pct": h["taxa_inadimplencia_pct"],
             }
-            for h in historico
+            for h in indicadores_serializados
         ],
         "plano_acao_resumo": resumo_acoes,
         "acoes": [
@@ -139,12 +226,27 @@ def resumo_360():
 @csrf_required
 def recalcular_360():
     payload = request.get_json(silent=True) or {}
-    competencia = payload.get("competencia") or date.today().strftime("%Y-%m")
-    diag = DiagnosticoEngine.consolidar_competencia(g.empresa_id, competencia)
+    hoje = date.today()
+
+    dt_inicio = _parse_iso_date(payload.get("data_inicio"))
+    dt_fim = _parse_iso_date(payload.get("data_fim"))
+    comp_fim = (
+        dt_fim.strftime("%Y-%m")
+        if dt_fim
+        else (payload.get("competencia") or hoje.strftime("%Y-%m"))[:7]
+    )
+    comp_inicio = dt_inicio.strftime("%Y-%m") if dt_inicio else comp_fim
+
+    competencias = _listar_competencias_intervalo(comp_inicio, comp_fim)
+    diag = None
+    for comp in competencias:
+        diag = DiagnosticoEngine.consolidar_competencia(g.empresa_id, comp)
+
     return jsonify({
         "ok": True,
-        "competencia": diag.competencia,
-        "score_geral": float(diag.score_geral),
+        "competencias_recalculadas": competencias,
+        "competencia": diag.competencia if diag else comp_fim,
+        "score_geral": float(diag.score_geral) if diag else 0.0,
     })
 
 
