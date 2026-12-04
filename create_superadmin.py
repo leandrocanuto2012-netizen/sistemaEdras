@@ -1,41 +1,20 @@
-# -*- coding: utf-8 -*-
-"""Cria o primeiro usuário SUPERADMIN do EDRAS sem senha padrão embutida."""
-from getpass import getpass
-
+import getpass
 from werkzeug.security import generate_password_hash
-from app import create_app
-from models import db, SaasUsuario
+from app import app
+from models import db, Usuario
 
-
-def main():
-    email = input('E-mail do SUPERADMIN: ').strip().lower()
-    nome = input('Nome do responsável: ').strip()
-    senha = getpass('Senha (mínimo 12 caracteres): ')
-    confirmacao = getpass('Confirme a senha: ')
-
-    if not email or not nome:
-        raise SystemExit('Nome e e-mail são obrigatórios.')
-    if len(senha) < 12:
-        raise SystemExit('Use uma senha com pelo menos 12 caracteres.')
-    if senha != confirmacao:
-        raise SystemExit('As senhas não conferem.')
-
-    app = create_app()
+if __name__ == "__main__":
     with app.app_context():
-        if SaasUsuario.query.filter_by(email=email).first():
-            raise SystemExit('Já existe um usuário com este e-mail.')
-        admin = SaasUsuario(
-            empresa_id=None,
-            nome=nome,
-            email=email,
-            senha_hash=generate_password_hash(senha),
-            perfil='SUPERADMIN',
-            ativo=True,
-        )
-        db.session.add(admin)
+        db.create_all()
+        nome = input("Nome do SUPERADMIN EDRAS: ").strip()
+        email = input("E-mail do SUPERADMIN: ").strip().lower()
+        senha = getpass.getpass("Senha: ")
+
+        usr = Usuario.query.filter_by(email=email).first()
+        if not usr:
+            usr = Usuario(nome=nome, email=email, perfil="SUPERADMIN", ativo=True)
+            db.session.add(usr)
+        usr.senha_hash = generate_password_hash(senha)
+        usr.perfil = "SUPERADMIN"
         db.session.commit()
-        print('SUPERADMIN criado com sucesso. Acesse / para entrar no EDRAS Admin.')
-
-
-if __name__ == '__main__':
-    main()
+        print(f"SUPERADMIN {email} configurado com sucesso.")
