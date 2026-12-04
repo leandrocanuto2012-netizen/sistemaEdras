@@ -151,7 +151,7 @@
         </div>
       </div>
 
-      <!-- Nova Tabela Transparente dos Dados Considerados -->
+      <!-- Tabela Transparente dos Dados Considerados -->
       <div class="card" style="margin-top:18px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <div>
@@ -241,9 +241,9 @@
     const dataInicioInput = document.getElementById('filtro-data-inicio');
     const dataFimInput = document.getElementById('filtro-data-fim');
 
-    // Inicializa intervalo padrão: últimos 90 dias até hoje
+    // Inicializa intervalo padrão abrangendo os últimos 4 meses (2026-09 a 2026-12)
     const hoje = new Date();
-    const inicioPadrao = new Date(hoje.getFullYear(), hoje.getMonth() - 2, 1);
+    const inicioPadrao = new Date(hoje.getFullYear(), hoje.getMonth() - 3, 1);
     dataInicioInput.value = inicioPadrao.toISOString().slice(0, 10);
     dataFimInput.value = hoje.toISOString().slice(0, 10);
 
@@ -378,10 +378,8 @@
       const tbody = document.getElementById('tabela-dados-body');
       const badge = document.getElementById('badge-qtd-registros');
 
-      // Aceita tanto data.indicadores (lista completa) quanto data.evolucao (fallback)
       let linhas = Array.isArray(data.indicadores) ? data.indicadores : (Array.isArray(data.evolucao) ? data.evolucao : []);
 
-      // Filtra estritamente pelo intervalo de datas selecionado (YYYY-MM)
       if (compInicio && compFim) {
         linhas = linhas.filter(item => {
           const c = item.competencia || '';
@@ -465,7 +463,6 @@
         diag.parecer_consultor || diag.resumo_executivo ||
         'Diagnóstico calculado automaticamente com base nos dados reais do ERP, CRM, WMS e SAP.';
 
-      // Renderiza a tabela dos dados considerados e usa as linhas filtradas no gráfico de evolução
       const linhasFiltradas = renderizarTabelaDados(data, compInicio, compFim);
 
       if (charts.saude) charts.saude.destroy();
@@ -557,7 +554,7 @@
       }
       document.getElementById('usuario-logado-nome').textContent = `${sessao.usuario.nome} (${sessao.usuario.perfil})`;
       ocultarAuth();
-      await recalcular360();
+      await carregarTudo();
     }
 
     iniciarApp();
