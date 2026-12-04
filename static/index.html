@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EDRAS 360° — Consultoria Empresarial, Tesouraria & Governança</title>
+  <title>EDRAS 360° — Análise de Crédito, BACEN/SCR, Tesouraria & Governança</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     :root {
@@ -35,7 +35,7 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* TELA DE LOGIN DEDICADA */
+    /* TELA DE LOGIN DEDICADA COM TERMO LGPD */
     #tela-login {
       min-height: 100vh;
       display: flex;
@@ -48,16 +48,16 @@
       background: #ffffff;
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 32px;
+      padding: 30px;
       width: 100%;
-      max-width: 420px;
+      max-width: 450px;
       box-shadow: var(--shadow-md);
     }
     .role-selector {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 8px;
-      margin-bottom: 18px;
+      margin-bottom: 16px;
       background: var(--bg-box);
       padding: 4px;
       border-radius: 10px;
@@ -78,6 +78,16 @@
       background: #ffffff;
       color: var(--accent);
       box-shadow: var(--shadow-sm);
+    }
+    .lgpd-box {
+      background: #f8fafc;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+      font-size: 11px;
+      color: var(--text-secondary);
+      line-height: 1.45;
     }
 
     /* TOPBAR LIMPA */
@@ -178,7 +188,7 @@
       background: var(--bg-box);
       color: var(--text-secondary);
       border: 1px solid var(--border-strong);
-      padding: 8px 14px;
+      padding: 8px 13px;
       border-radius: 8px;
       font-size: 12px;
       font-weight: 600;
@@ -288,6 +298,17 @@
     }
     .chk-item.done { opacity: 0.65; border-color: #6ee7b7; background: #f0fdf4; }
 
+    .parecer-credito-box {
+      background: #ffffff;
+      border: 1px solid var(--border-strong);
+      border-left: 4px solid var(--accent);
+      border-radius: 8px;
+      padding: 16px;
+      font-size: 13px;
+      line-height: 1.65;
+      color: var(--text-secondary);
+    }
+
     table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
     th, td { padding: 11px 10px; border-bottom: 1px solid var(--border); }
     th { color: var(--text-muted); font-weight: 600; background: #f8fafc; }
@@ -309,13 +330,13 @@
 <body>
 
   <!-- ===================================================================== -->
-  <!-- 1. TELA DE LOGIN (SEPARA CLIENTE DE ADMINISTRADOR)                    -->
+  <!-- 1. TELA DE LOGIN (CLIENTE x ADMIN + CONSENTIMENTO LGPD)               -->
   <!-- ===================================================================== -->
   <div id="tela-login">
     <div class="login-card">
-      <div style="text-align:center; margin-bottom:20px;">
+      <div style="text-align:center; margin-bottom:18px;">
         <div class="brand" style="font-size:26px;">EDRAS <span>360°</span></div>
-        <p style="margin:6px 0 0 0; font-size:13px; color:var(--text-muted);">Plataforma de Consultoria Empresarial, Tesouraria & Governança</p>
+        <p style="margin:6px 0 0 0; font-size:13px; color:var(--text-muted);">Consultoria Empresarial, Análise de Crédito, BACEN & Governança</p>
       </div>
 
       <label class="label">Selecione o Perfil de Acesso</label>
@@ -329,9 +350,18 @@
         <input type="email" id="login-email" class="input" placeholder="seuemail@empresa.com.br" value="leandro@edras.com.br" />
       </div>
 
-      <div style="margin-bottom:18px;">
+      <div style="margin-bottom:14px;">
         <label class="label">Senha de Acesso</label>
         <input type="password" id="login-senha" class="input" placeholder="••••••••" value="123456" />
+      </div>
+
+      <div class="lgpd-box">
+        <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; margin:0;">
+          <input type="checkbox" id="login-aceite-lgpd" checked style="margin-top:2px;" />
+          <span>
+            <strong>Termo de Consentimento LGPD (Lei nº 13.709/2018):</strong> Autorizo o tratamento seguro e criptografado dos dados fiscais (e-CAC), bancários (Open Finance), BACEN/SCR e IRPF exclusivamente para diagnóstico empresarial, modelagem de risco e parecer de crédito no EDRAS 360°, com direito de revogação a qualquer momento.
+          </span>
+        </label>
       </div>
 
       <button type="button" class="btn" style="width:100%; padding:12px; font-size:14px;" onclick="realizarLogin()">
@@ -357,7 +387,8 @@
           <input type="date" id="filtro-data-fim" value="2026-12-04" onchange="carregarResumo360()" />
         </div>
         <button class="btn" id="btn-recalcular-topo" onclick="recalcularConsultoria()">Recalcular 360°</button>
-        <button class="btn-outline" id="btn-atalho-config" onclick="abrirFichario(5)">Configurações & Conectores</button>
+        <button class="btn-outline" id="btn-atalho-config" onclick="abrirFichario(5)">Configurações & BACEN</button>
+        <span id="badge-lgpd-topo" class="badge badge-green" title="Conformidade Lei 13.709/2018">LGPD Ativo</span>
         <span id="badge-perfil-logado" class="badge badge-blue">Cliente</span>
         <button class="btn-outline" onclick="sairDoSistema()">Sair</button>
       </div>
@@ -366,26 +397,33 @@
     <main class="container">
 
       <!-- =================================================================== -->
-      <!-- VISÃO EXCLUSIVA DO CLIENTE (ORGANIZADA EM 6 FICHÁRIOS)              -->
+      <!-- VISÃO EXCLUSIVA DO CLIENTE (ORGANIZADA EM 5 FICHÁRIOS)              -->
       <!-- =================================================================== -->
       <div id="visao-cliente" style="display:none;">
 
-        <!-- BARRA DE FICHÁRIOS -->
         <div class="fichario-bar">
-          <button class="ficha-tab active" id="tab-ficha-1" onclick="abrirFichario(1)">1. Visão Geral & Gráficos</button>
-          <button class="ficha-tab" id="tab-ficha-2" onclick="abrirFichario(2)">2. e-CAC & Open Finance</button>
-          <button class="ficha-tab" id="tab-ficha-3" onclick="abrirFichario(3)">3. Tesouraria & Governança</button>
-          <button class="ficha-tab" id="tab-ficha-5" onclick="abrirFichario(5)">4. Config: Banco / IRPF / Recebíveis / Livro</button>
-          <button class="ficha-tab" id="tab-ficha-6" onclick="abrirFichario(6)">5. Relatório Executivo & PDF</button>
+          <button class="ficha-tab active" id="tab-ficha-1" onclick="abrirFichario(1)">1. Visão Geral, Score Atual × Futuro</button>
+          <button class="ficha-tab" id="tab-ficha-2" onclick="abrirFichario(2)">2. e-CAC, BACEN & Open Finance</button>
+          <button class="ficha-tab" id="tab-ficha-3" onclick="abrirFichario(3)">3. Tesouraria, Risco & Governança</button>
+          <button class="ficha-tab" id="tab-ficha-5" onclick="abrirFichario(5)">4. Config: Banco / BACEN / IRPF / Livro / LGPD</button>
+          <button class="ficha-tab" id="tab-ficha-6" onclick="abrirFichario(6)">5. Relatório Crédito, Risco & PDF</button>
         </div>
 
-        <!-- FICHÁRIO 1: VISÃO GERAL & GRÁFICOS -->
+        <!-- FICHÁRIO 1: VISÃO GERAL, SCORE ATUAL x FUTURO & GRÁFICOS -->
         <div id="ficha-1" class="ficha-pane">
           <div class="grid-4">
             <div class="card" style="margin-bottom:0;">
-              <span class="label">Score Geral 360°</span>
-              <div class="kpi" id="kpi-score-geral" style="color:var(--accent);">-- / 100</div>
-              <span id="badge-status-empresa" class="badge badge-blue">Sincronizado</span>
+              <span class="label">Score Atual vs. Score Futuro (Projeto)</span>
+              <div style="display:flex; align-items:baseline; gap:10px; margin:4px 0;">
+                <span class="kpi" id="kpi-score-geral" style="color:var(--accent);">--</span>
+                <span style="font-size:14px; font-weight:700; color:var(--green);" id="kpi-score-futuro">→ -- / 100</span>
+              </div>
+              <span id="badge-status-empresa" class="badge badge-green">Potencial de Alta com Projeto</span>
+            </div>
+            <div class="card" style="margin-bottom:0;">
+              <span class="label">Risco de Negócio & Rating Crédito</span>
+              <div class="kpi" id="kpi-risco-negocio" style="color:var(--amber);">0,0%</div>
+              <span id="kpi-rating-bacen" style="font-size:12px; color:var(--text-muted);">Rating BACEN: B • Risco Moderado</span>
             </div>
             <div class="card" style="margin-bottom:0;">
               <span class="label">Receita Bruta do Período</span>
@@ -397,16 +435,11 @@
               <div class="kpi" id="kpi-margem-mes">0,0%</div>
               <span id="kpi-ebitda-mes" style="font-size:12px; color:var(--text-muted);">Alíquota e-CAC descontada</span>
             </div>
-            <div class="card" style="margin-bottom:0;">
-              <span class="label">Alertas & Planos Ativos</span>
-              <div class="kpi" id="kpi-alertas-ativos" style="color:var(--amber);">0</div>
-              <span style="font-size:12px; color:var(--text-muted);">Diagnóstico 360°</span>
-            </div>
           </div>
 
           <div class="grid-3">
             <div class="card" style="margin-bottom:0;">
-              <h3 style="margin:0 0 12px 0; font-size:15px;">Radar de Maturidade Empresarial</h3>
+              <h3 style="margin:0 0 12px 0; font-size:15px;">Radar de Maturidade: Atual × Pós-Projeto</h3>
               <canvas id="chartRadar" height="220"></canvas>
             </div>
             <div class="card" style="margin-bottom:0;">
@@ -438,16 +471,17 @@
           </div>
         </div>
 
-        <!-- FICHÁRIO 2: e-CAC & OPEN FINANCE -->
+        <!-- FICHÁRIO 2: e-CAC, BACEN & OPEN FINANCE -->
         <div id="ficha-2" class="ficha-pane" style="display:none;">
           <div class="card">
             <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; border-bottom:1px solid var(--border); padding-bottom:14px; margin-bottom:18px;">
               <div>
-                <h2 style="margin:0 0 4px 0; font-size:18px;">Captação de Dados Fiscais (e-CAC) & Bancários (Open Finance)</h2>
-                <p style="margin:0; font-size:13px; color:var(--text-muted);">Alimente sua posição tributária e saldos consolidados para cálculo exato da margem líquida.</p>
+                <h2 style="margin:0 0 4px 0; font-size:18px;">Captação Fiscal (e-CAC), BACEN (SCR) & Open Finance</h2>
+                <p style="margin:0; font-size:13px; color:var(--text-muted);">Sincronize passivos tributários, exposição no Sistema Financeiro Nacional (SCR) e saldos bancários.</p>
               </div>
-              <div style="display:flex; gap:8px;">
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <span id="status-sync-ecac" class="badge badge-amber">e-CAC: Pendente Arquivo</span>
+                <span id="status-sync-bacen" class="badge badge-green">BACEN SCR: Sincronizado</span>
                 <span id="status-sync-of" class="badge badge-green">Open Finance: Ativo</span>
               </div>
             </div>
@@ -501,8 +535,8 @@
 
               <div class="box">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-                  <h3 style="margin:0; font-size:15px;">2. Contas & Limites (Open Finance)</h3>
-                  <button class="btn-outline" onclick="abrirFichario(5); abrirSubConfig('banco')">Configurar Conector Banco</button>
+                  <h3 style="margin:0; font-size:15px;">2. Contas, Limites & BACEN (SCR / Open Finance)</h3>
+                  <button class="btn-outline" onclick="abrirFichario(5); abrirSubConfig('bacen')">Configurar BACEN / SCR</button>
                 </div>
 
                 <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-bottom:14px;">
@@ -511,12 +545,12 @@
                     <div id="of-saldo-total" style="font-size:16px; font-weight:700; color:var(--green);">R$ 42.800,00</div>
                   </div>
                   <div style="background:#ffffff; border:1px solid var(--border); padding:10px; border-radius:8px;">
-                    <span class="label">Crédito Disponível</span>
-                    <div id="of-limite-total" style="font-size:16px; font-weight:700; color:var(--accent);">R$ 150.000,00</div>
+                    <span class="label">Endividamento SCR</span>
+                    <div id="scr-divida-resumo" style="font-size:16px; font-weight:700; color:var(--amber);">R$ 68.000,00</div>
                   </div>
                   <div style="background:#ffffff; border:1px solid var(--border); padding:10px; border-radius:8px;">
                     <span class="label">CET Médio</span>
-                    <div id="of-cet-medio" style="font-size:16px; font-weight:700; color:var(--amber);">1,89% a.m.</div>
+                    <div id="of-cet-medio" style="font-size:16px; font-weight:700; color:var(--accent);">1,89% a.m.</div>
                   </div>
                 </div>
 
@@ -557,13 +591,13 @@
           </div>
         </div>
 
-        <!-- FICHÁRIO 3: TESOURARIA (MP x DÓLAR x REAL x OURO) & GOVERNANÇA -->
+        <!-- FICHÁRIO 3: TESOURARIA, SCORE ATUAL x FUTURO & GOVERNANÇA -->
         <div id="ficha-3" class="ficha-pane" style="display:none;">
           <div class="card">
             <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 20px;">
               <div>
                 <h2 style="margin: 0 0 4px 0; font-size: 19px;">Estratégia Mercado Pago × Dólar × Real × Ouro & Governança</h2>
-                <p style="margin: 0; font-size: 13px; color: var(--text-muted);">Preencha os parâmetros e clique em Calcular para atualizar o confronto de ativos e o relatório final.</p>
+                <p style="margin: 0; font-size: 13px; color: var(--text-muted);">Calcule os parâmetros para projetar o Score Futuro, o Risco de Negócio e o Relatório de Analista de Crédito.</p>
               </div>
               <div style="min-width: 280px;">
                 <label class="label">Objetivo Estratégico</label>
@@ -621,12 +655,39 @@
 
               <div class="box" style="display:flex; flex-direction:column; justify-content:space-between; background:#ffffff; border:1px solid #bae6fd;">
                 <div>
-                  <span class="label" style="color:var(--accent);">Executar Cálculo dos Parâmetros</span>
-                  <p style="margin:4px 0 12px 0; font-size:13px; color:var(--text-secondary);">Clique no botão abaixo para processar os valores informados e atualizar o Relatório Executivo.</p>
+                  <span class="label" style="color:var(--accent);">Executar Cálculo & Modelagem de Crédito</span>
+                  <p style="margin:4px 0 12px 0; font-size:13px; color:var(--text-secondary);">Calcula o Score Atual × Futuro, a % de Risco de Negócio e atualiza o Relatório Padronizado de Analista de Crédito.</p>
                 </div>
                 <div>
-                  <button type="button" class="btn-green" onclick="executarCalculoComFeedback()">Calcular Estratégia & Governança</button>
+                  <button type="button" class="btn-green" onclick="executarCalculoComFeedback()">Calcular Estratégia, Score & Risco</button>
                   <div id="feedback-calculo" style="font-size:11px; color:var(--green); font-weight:600; text-align:center; margin-top:8px; min-height:16px;"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SIMULADOR SCORE ATUAL x SCORE FUTURO & % RISCO DE NEGÓCIO -->
+            <div class="box" style="margin-bottom: 20px; background:#ffffff; border:1px solid #bae6fd;">
+              <h3 style="margin:0 0 12px 0; font-size:16px;">Projeção de Score (Atual × Pós-Projeto) & Matriz de Risco de Negócio</h3>
+              <div class="grid-4" style="margin-bottom:0;">
+                <div class="box">
+                  <span class="label">Score Atual (Hoje)</span>
+                  <div id="box-score-atual" class="kpi" style="color:var(--accent);">76 / 100</div>
+                  <span style="font-size:11px; color:var(--text-muted);">Base BACEN + e-CAC + Caixa</span>
+                </div>
+                <div class="box" style="background:#f0fdf4; border-color:#bbf7d0;">
+                  <span class="label" style="color:#065f46;">Score Futuro (Com Projeto)</span>
+                  <div id="box-score-futuro" class="kpi" style="color:var(--green);">91 / 100</div>
+                  <span id="box-ganho-score" style="font-size:11px; color:#065f46; font-weight:600;">+15 pts após implantação</span>
+                </div>
+                <div class="box">
+                  <span class="label">% Risco de Negócio Atual</span>
+                  <div id="box-risco-atual-pct" class="kpi" style="color:var(--amber);">21,5%</div>
+                  <span id="box-risco-futuro-pct" style="font-size:11px; color:var(--green); font-weight:600;">Cai para 8,4% com o projeto</span>
+                </div>
+                <div class="box">
+                  <span class="label">Rating BACEN & Capacidade</span>
+                  <div id="box-rating-cmn" class="kpi" style="color:var(--text-main);">B → AA</div>
+                  <span id="box-parcela-max" style="font-size:11px; color:var(--text-muted);">Parcela segura: R$ 0,00/mês</span>
                 </div>
               </div>
             </div>
@@ -683,25 +744,26 @@
         </div>
 
         <!-- ================================================================= -->
-        <!-- FICHÁRIO 5: MENU CONFIGURAÇÃO (CONECTOR BANCO / IRPF / RECEBÍVEIS / LIVRO) -->
+        <!-- FICHÁRIO 5: CONFIGURAÇÃO (BANCO / BACEN / IRPF / RECEBÍVEIS / LIVRO / LGPD) -->
         <!-- ================================================================= -->
         <div id="ficha-5" class="ficha-pane" style="display:none;">
           <div class="card">
             <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px;">
               <div>
-                <span class="badge badge-blue">CENTRAL DE INTEGRAÇÕES & PARÂMETROS</span>
-                <h2 style="margin:6px 0 4px 0; font-size:19px;">Configurações: Conector Banco, IRPF Carteira, Recebíveis & Livro Eletrônico</h2>
-                <p style="margin:0; font-size:13px; color:var(--text-muted);">Configure as fontes oficiais que alimentam o motor financeiro, patrimonial e contábil.</p>
+                <span class="badge badge-blue">CENTRAL DE INTEGRAÇÕES, BACEN & GOVERNANÇA LGPD</span>
+                <h2 style="margin:6px 0 4px 0; font-size:19px;">Configurações: Banco, BACEN/SCR, IRPF Carteira, Recebíveis, Livro & LGPD</h2>
+                <p style="margin:0; font-size:13px; color:var(--text-muted);">Gerencie todas as conexões oficiais e o termo de consentimento LGPD do cliente.</p>
               </div>
-              <span id="status-geral-conectores" class="badge badge-green">4 Conectores Prontos</span>
+              <span class="badge badge-green">Conformidade LGPD Lei 13.709/2018</span>
             </div>
 
-            <!-- SUB-MENU DE NAVEGAÇÃO DOS 4 CONECTORES -->
             <div class="subtab-bar">
-              <button type="button" class="subtab-btn active" id="subbtn-banco" onclick="abrirSubConfig('banco')">1. Conector Banco (Open Finance / API)</button>
-              <button type="button" class="subtab-btn" id="subbtn-irpf" onclick="abrirSubConfig('irpf')">2. IRPF & Carteira dos Sócios</button>
-              <button type="button" class="subtab-btn" id="subbtn-recebiveis" onclick="abrirSubConfig('recebiveis')">3. Recebíveis & Registradoras (CERC/CIP)</button>
-              <button type="button" class="subtab-btn" id="subbtn-livro" onclick="abrirSubConfig('livro')">4. Livro Eletrônico & SPED Contábil</button>
+              <button type="button" class="subtab-btn active" id="subbtn-banco" onclick="abrirSubConfig('banco')">1. Conector Banco</button>
+              <button type="button" class="subtab-btn" id="subbtn-bacen" onclick="abrirSubConfig('bacen')">2. BACEN / SCR & Registrato</button>
+              <button type="button" class="subtab-btn" id="subbtn-irpf" onclick="abrirSubConfig('irpf')">3. IRPF & Carteira</button>
+              <button type="button" class="subtab-btn" id="subbtn-recebiveis" onclick="abrirSubConfig('recebiveis')">4. Recebíveis</button>
+              <button type="button" class="subtab-btn" id="subbtn-livro" onclick="abrirSubConfig('livro')">5. Livro Eletrônico</button>
+              <button type="button" class="subtab-btn" id="subbtn-lgpd" onclick="abrirSubConfig('lgpd')">6. Termo & Auditoria LGPD</button>
             </div>
 
             <!-- SUB-PAINEL 1: CONECTOR BANCO -->
@@ -717,7 +779,6 @@
                       <option value="Itaú Empresas">Itaú Empresas (Open Finance / Pix API)</option>
                       <option value="Banco do Brasil PJ">Banco do Brasil PJ</option>
                       <option value="Sicoob / Sicredi PJ">Sicoob / Sicredi Cooperativa</option>
-                      <option value="Inter Empresas">Banco Inter Empresas</option>
                     </select>
                   </div>
                   <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
@@ -744,8 +805,8 @@
                 </div>
 
                 <div class="box">
-                  <h3 style="margin:0 0 12px 0; font-size:15px;">Contas Bancárias Ativas no Sistema</h3>
-                  <div style="overflow-x:auto; background:#ffffff; border:1px solid var(--border); border-radius:8px; margin-bottom:12px;">
+                  <h3 style="margin:0 0 12px 0; font-size:15px;">Contas Bancárias Ativas</h3>
+                  <div style="overflow-x:auto; background:#ffffff; border:1px solid var(--border); border-radius:8px;">
                     <table>
                       <thead>
                         <tr>
@@ -771,14 +832,86 @@
                       </tbody>
                     </table>
                   </div>
-                  <div style="font-size:12px; color:var(--text-muted);">
-                    * Todos os saldos bancários conectados atualizam automaticamente o <strong>Caixa Consolidado</strong> na Tesouraria.
-                  </div>
                 </div>
               </div>
             </div>
 
-            <!-- SUB-PAINEL 2: IRPF & CARTEIRA DOS SÓCIOS -->
+            <!-- SUB-PAINEL 2: BACEN / SCR & REGISTRATO -->
+            <div id="subpane-bacen" class="subpane-config" style="display:none;">
+              <div class="grid-2" style="margin-bottom:0;">
+                <div class="box">
+                  <h3 style="margin:0 0 12px 0; font-size:15px;">Conector BACEN — SCR (Sistema de Informações de Créditos)</h3>
+                  <div style="border: 1px dashed var(--border-strong); border-radius: 10px; padding: 12px; text-align: center; background: #ffffff; margin-bottom: 12px;">
+                    <p style="margin:0 0 6px 0; font-size:12px; color:var(--text-secondary);">Importar Relatório <strong>Registrato / SCR BACEN (PDF ou JSON)</strong></p>
+                    <input type="file" id="arquivo-bacen" accept=".pdf,.json,.xml,.txt" style="display:none;" onchange="document.getElementById('nome-arq-bacen').innerText = 'SCR BACEN carregado: ' + this.files[0].name" />
+                    <button type="button" class="btn-outline" onclick="document.getElementById('arquivo-bacen').click()">Subir Relatório SCR BACEN</button>
+                    <div id="nome-arq-bacen" style="font-size:11px; color:var(--green); margin-top:5px; font-weight:600;"></div>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+                    <div>
+                      <label class="label">Carteira Ativa SCR Total (R$)</label>
+                      <input type="number" id="cfg-bacen-divida" class="input" value="68000" />
+                    </div>
+                    <div>
+                      <label class="label">Parcela Mensal Dívidas SFN (R$)</label>
+                      <input type="number" id="cfg-bacen-parcela" class="input" value="4200" />
+                    </div>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:14px;">
+                    <div>
+                      <label class="label">Crédito Vencido / Atraso SCR (R$)</label>
+                      <input type="number" id="cfg-bacen-vencido" class="input" value="0" />
+                    </div>
+                    <div>
+                      <label class="label">Prejuízo / Restritivo BACEN</label>
+                      <select id="cfg-bacen-prejuizo" class="select">
+                        <option value="NAO">Não (0 ocorrências)</option>
+                        <option value="SIM">Sim (Apontamento ativo)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <button type="button" class="btn" style="width:100%;" onclick="salvarConfigBacen()">Sincronizar SCR BACEN & Recalcular Risco</button>
+                </div>
+
+                <div class="box">
+                  <h3 style="margin:0 0 12px 0; font-size:15px;">Posição Consolidada no Sistema Financeiro Nacional (BACEN)</h3>
+                  <div style="overflow-x:auto; background:#ffffff; border:1px solid var(--border); border-radius:8px; margin-bottom:12px;">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Modalidade SCR</th>
+                          <th>Saldo Devedor</th>
+                          <th>Vencido</th>
+                          <th>Classificação</th>
+                        </tr>
+                      </thead>
+                      <tbody id="tabela-bacen-scr">
+                        <tr>
+                          <td><strong>Capital de Giro / Pronampe</strong></td>
+                          <td>R$ 52.000,00</td>
+                          <td style="color:var(--green);">R$ 0,00</td>
+                          <td><span class="badge badge-green">Normal (A)</span></td>
+                        </tr>
+                        <tr>
+                          <td><strong>Antecipação / Cartão PJ</strong></td>
+                          <td>R$ 16.000,00</td>
+                          <td style="color:var(--green);">R$ 0,00</td>
+                          <td><span class="badge badge-green">Normal (A)</span></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <p style="font-size:12px; color:var(--text-muted); line-height:1.5; margin:0;">
+                    Os dados do <strong>SCR BACEN</strong> alimentam diretamente o índice de alavancagem, o comprometimento de renda (DSCR) e a nota de Rating do Relatório de Analista de Crédito.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- SUB-PAINEL 3: IRPF & CARTEIRA -->
             <div id="subpane-irpf" class="subpane-config" style="display:none;">
               <div class="grid-2" style="margin-bottom:0;">
                 <div class="box">
@@ -824,21 +957,18 @@
                     </div>
                     <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
                       <span style="font-size:13px; color:var(--text-secondary);">Bens Imóveis & Quotas Empresariais:</span>
-                      <strong id="resumo-irpf-imo">R$ 620.000,00</strong>
+                      <strong id="resumo-irpf-imo" style="color:var(--text-main);">R$ 620.000,00</strong>
                     </div>
                     <div style="border-top:1px solid var(--border); padding-top:8px; display:flex; justify-content:space-between;">
                       <span style="font-size:13px; font-weight:700;">Patrimônio Líquido Declarado IRPF:</span>
                       <strong id="resumo-irpf-total" style="color:var(--green); font-size:15px;">R$ 805.000,00</strong>
                     </div>
                   </div>
-                  <p style="font-size:12px; color:var(--text-muted); line-height:1.5; margin:0;">
-                    O cruzamento entre a <strong>Carteira IRPF</strong> e o <strong>Pró-Labore / Distribuição de Lucros</strong> garante lastro fiscal 100% compatível com a Receita Federal (Malha Fina Zero).
-                  </p>
                 </div>
               </div>
             </div>
 
-            <!-- SUB-PAINEL 3: RECEBÍVEIS & REGISTRADORAS -->
+            <!-- SUB-PAINEL 4: RECEBÍVEIS -->
             <div id="subpane-recebiveis" class="subpane-config" style="display:none;">
               <div class="grid-2" style="margin-bottom:0;">
                 <div class="box">
@@ -861,7 +991,6 @@
                       </select>
                     </div>
                   </div>
-
                   <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:14px;">
                     <div>
                       <label class="label">Agenda Futura a Receber (R$)</label>
@@ -872,7 +1001,6 @@
                       <input type="number" id="cfg-rec-taxa" class="input" value="1.79" step="0.01" />
                     </div>
                   </div>
-
                   <button type="button" class="btn" style="width:100%;" onclick="salvarConfigRecebiveis()">Sincronizar Agenda de Recebíveis</button>
                 </div>
 
@@ -889,24 +1017,9 @@
                         </tr>
                       </thead>
                       <tbody id="tabela-recebiveis-curva">
-                        <tr>
-                          <td><strong>Até 30 dias</strong></td>
-                          <td>R$ 29.025,00</td>
-                          <td>R$ 0,00</td>
-                          <td style="color:var(--green); font-weight:600;">R$ 29.025,00</td>
-                        </tr>
-                        <tr>
-                          <td><strong>31 a 60 dias</strong></td>
-                          <td>R$ 22.575,00</td>
-                          <td>R$ 0,00</td>
-                          <td style="color:var(--green); font-weight:600;">R$ 22.575,00</td>
-                        </tr>
-                        <tr>
-                          <td><strong>61 a 90 dias</strong></td>
-                          <td>R$ 12.900,00</td>
-                          <td>R$ 0,00</td>
-                          <td style="color:var(--green); font-weight:600;">R$ 12.900,00</td>
-                        </tr>
+                        <tr><td><strong>Até 30 dias</strong></td><td>R$ 29.025,00</td><td>R$ 0,00</td><td style="color:var(--green); font-weight:600;">R$ 29.025,00</td></tr>
+                        <tr><td><strong>31 a 60 dias</strong></td><td>R$ 22.575,00</td><td>R$ 0,00</td><td style="color:var(--green); font-weight:600;">R$ 22.575,00</td></tr>
+                        <tr><td><strong>61 a 90 dias</strong></td><td>R$ 12.900,00</td><td>R$ 0,00</td><td style="color:var(--green); font-weight:600;">R$ 12.900,00</td></tr>
                       </tbody>
                     </table>
                   </div>
@@ -914,7 +1027,7 @@
               </div>
             </div>
 
-            <!-- SUB-PAINEL 4: LIVRO ELETRÔNICO & SPED -->
+            <!-- SUB-PAINEL 5: LIVRO ELETRÔNICO -->
             <div id="subpane-livro" class="subpane-config" style="display:none;">
               <div class="grid-2" style="margin-bottom:0;">
                 <div class="box">
@@ -928,14 +1041,12 @@
                       <option value="LIVRO_ISS">Livro Eletrônico de Serviços (NFS-e / ISS)</option>
                     </select>
                   </div>
-
                   <div style="border: 1px dashed var(--border-strong); border-radius: 10px; padding: 12px; text-align: center; background: #ffffff; margin-bottom: 12px;">
                     <p style="margin:0 0 6px 0; font-size:12px; color:var(--text-secondary);">Subir arquivo do Livro Eletrônico (<strong>.TXT SPED / .XML / .CSV</strong>)</p>
                     <input type="file" id="arquivo-livro" accept=".txt,.xml,.csv,.xlsx" style="display:none;" onchange="document.getElementById('nome-arq-livro').innerText = 'Livro carregado: ' + this.files[0].name" />
                     <button type="button" class="btn-outline" onclick="document.getElementById('arquivo-livro').click()">Selecionar Arquivo do Livro</button>
                     <div id="nome-arq-livro" style="font-size:11px; color:var(--green); margin-top:5px; font-weight:600;"></div>
                   </div>
-
                   <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:14px;">
                     <div>
                       <label class="label">Contador Responsável (CRC)</label>
@@ -946,12 +1057,11 @@
                       <input type="month" id="cfg-livro-comp" class="input" value="2026-11" />
                     </div>
                   </div>
-
                   <button type="button" class="btn" style="width:100%;" onclick="salvarConfigLivro()">Gravar & Validar Livro Eletrônico</button>
                 </div>
 
                 <div class="box">
-                  <h3 style="margin:0 0 12px 0; font-size:15px;">Status dos Livros Eletrônicos & Conciliação</h3>
+                  <h3 style="margin:0 0 12px 0; font-size:15px;">Status dos Livros Eletrônicos</h3>
                   <div style="overflow-x:auto; background:#ffffff; border:1px solid var(--border); border-radius:8px;">
                     <table>
                       <thead>
@@ -962,23 +1072,55 @@
                         </tr>
                       </thead>
                       <tbody id="tabela-livros-status">
-                        <tr>
-                          <td><strong>Livro Caixa Eletrônico</strong></td>
-                          <td>11/2026</td>
-                          <td><span class="badge badge-green">Escriturado</span></td>
-                        </tr>
-                        <tr>
-                          <td><strong>SPED Contábil (ECD)</strong></td>
-                          <td>Anual 2025</td>
-                          <td><span class="badge badge-green">Transmitido</span></td>
-                        </tr>
-                        <tr>
-                          <td><strong>Livro Eletrônico ISS / NF-e</strong></td>
-                          <td>11/2026</td>
-                          <td><span class="badge badge-blue">Sincronizado</span></td>
-                        </tr>
+                        <tr><td><strong>Livro Caixa Eletrônico</strong></td><td>11/2026</td><td><span class="badge badge-green">Escriturado</span></td></tr>
+                        <tr><td><strong>SPED Contábil (ECD)</strong></td><td>Anual 2025</td><td><span class="badge badge-green">Transmitido</span></td></tr>
+                        <tr><td><strong>Livro Eletrônico ISS / NF-e</strong></td><td>11/2026</td><td><span class="badge badge-blue">Sincronizado</span></td></tr>
                       </tbody>
                     </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SUB-PAINEL 6: TERMO & AUDITORIA LGPD -->
+            <div id="subpane-lgpd" class="subpane-config" style="display:none;">
+              <div class="grid-2" style="margin-bottom:0;">
+                <div class="box">
+                  <h3 style="margin:0 0 12px 0; font-size:15px;">Governança de Dados & Consentimento LGPD (Lei nº 13.709/2018)</h3>
+                  <div style="background:#ffffff; border:1px solid var(--border); padding:14px; border-radius:8px; font-size:12px; line-height:1.6; color:var(--text-secondary); margin-bottom:14px;">
+                    <p style="margin:0 0 8px 0;"><strong>Controlador / Operador:</strong> EDRAS Inteligência Empresarial & Consultoria 360°.</p>
+                    <p style="margin:0 0 8px 0;"><strong>Base Legal (Art. 7º, I e V):</strong> Consentimento expresso do titular/representante legal e execução de procedimentos preliminares relacionados a contrato e análise de crédito.</p>
+                    <p style="margin:0;"><strong>Escopo de Compartilhamento Autorizado:</strong> Leitura criptografada TLS 1.3 de Open Finance, SCR BACEN, e-CAC, Registradoras CERC/CIP, Livro Eletrônico e IRPF.</p>
+                  </div>
+
+                  <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px; font-size:13px;">
+                    <label style="display:flex; align-items:center; gap:8px;">
+                      <input type="checkbox" id="lgpd-perm-bacen" checked onchange="atualizarStatusLgpd()" />
+                      <span>Autorizo consulta e leitura de SCR BACEN & Open Finance</span>
+                    </label>
+                    <label style="display:flex; align-items:center; gap:8px;">
+                      <input type="checkbox" id="lgpd-perm-fiscal" checked onchange="atualizarStatusLgpd()" />
+                      <span>Autorizo processamento de e-CAC, Livro Eletrônico & IRPF</span>
+                    </label>
+                    <label style="display:flex; align-items:center; gap:8px;">
+                      <input type="checkbox" id="lgpd-perm-credito" checked onchange="atualizarStatusLgpd()" />
+                      <span>Autorizo geração de Parecer de Analista de Crédito para instituições parceiras</span>
+                    </label>
+                  </div>
+
+                  <div style="display:flex; gap:10px;">
+                    <button type="button" class="btn" style="flex:1;" onclick="registrarConsentimentoLgpd()">Registrar Aceite LGPD</button>
+                    <button type="button" class="btn-outline" style="color:var(--red); border-color:#fca5a5;" onclick="revogarConsentimentoLgpd()">Revogar / Anonimizar</button>
+                  </div>
+                </div>
+
+                <div class="box">
+                  <h3 style="margin:0 0 12px 0; font-size:15px;">Log de Auditoria & Protocolo LGPD</h3>
+                  <div style="background:#ffffff; border:1px solid var(--border); padding:14px; border-radius:8px; font-size:12px; line-height:1.7;">
+                    <div><strong>Status Atual:</strong> <span id="lgpd-status-texto" class="badge badge-green">Consentimento Ativo & Assinado</span></div>
+                    <div><strong>Protocolo Hash LGPD:</strong> <span id="lgpd-hash-protocolo" style="font-family:monospace;">LGPD-EDRAS-2026-98F4A2C1</span></div>
+                    <div><strong>Data/Hora do Registro:</strong> <span id="lgpd-data-registro">--</span></div>
+                    <div><strong>Retenção & Criptografia:</strong> AES-256 em repouso + RLS Supabase por Empresa</div>
                   </div>
                 </div>
               </div>
@@ -988,45 +1130,63 @@
         </div>
 
         <!-- ================================================================= -->
-        <!-- FICHÁRIO 6: RELATÓRIO EXECUTIVO & EXPORTAÇÃO PDF (ÚLTIMA PÁGINA)  -->
+        <!-- FICHÁRIO 6: RELATÓRIO PADRONIZADO DE ANALISTA DE CRÉDITO & RISCO  -->
         <!-- ================================================================= -->
         <div id="ficha-6" class="ficha-pane" style="display:none;">
           <div id="area-relatorio-executivo" class="card">
             <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; border-bottom:2px solid var(--border); padding-bottom:16px; margin-bottom:20px;">
               <div>
-                <span class="badge badge-blue">DOCUMENTO EXECUTIVO CONSOLIDADO</span>
-                <h2 style="margin:6px 0 4px 0; font-size:22px;">Relatório 360° — Diagnóstico, Tesouraria, Fiscal & Governança</h2>
+                <span class="badge badge-blue">DOSSIÊ PADRONIZADO DE ANALISTA DE CRÉDITO, RISCO & GOVERNANÇA</span>
+                <h2 style="margin:6px 0 4px 0; font-size:21px;">Relatório Executivo 360° — Cliente Completo, BACEN/SCR & Projeção de Score</h2>
                 <span id="data-relatorio" style="font-size:13px; color:var(--text-muted);"></span>
               </div>
               <div class="no-print" style="display:flex; gap:10px; flex-wrap:wrap;">
-                <button type="button" class="btn-outline" onclick="baixarRelatorioTxt()">Baixar Arquivo (.TXT)</button>
+                <button type="button" class="btn-outline" onclick="baixarRelatorioTxt()">Baixar Dossiê (.TXT)</button>
                 <button type="button" class="btn" onclick="imprimirRelatorioPDF()">Exportar / Imprimir PDF</button>
               </div>
             </div>
 
+            <!-- IDENTIFICAÇÃO DO CLIENTE COMPLETO -->
+            <div class="box" style="margin-bottom:18px; background:#ffffff;">
+              <span class="label" style="color:var(--accent);">1. Identificação do Cliente & Fontes Integradas</span>
+              <div id="rel-identificacao-cliente" style="font-size:13px; line-height:1.65; color:var(--text-secondary);"></div>
+            </div>
+
+            <!-- INDICADORES DE SCORE ATUAL x FUTURO & RISCO DE NEGÓCIO -->
             <div class="grid-4" style="margin-bottom:20px;">
               <div class="box">
-                <span class="label">Score Geral 360°</span>
-                <div id="rel-kpi-score" style="font-size:20px; font-weight:700; color:var(--accent);">--</div>
+                <span class="label">Score Atual vs. Futuro</span>
+                <div id="rel-kpi-score" style="font-size:20px; font-weight:700; color:var(--accent);">76 → 91 / 100</div>
+                <span style="font-size:11px; color:var(--green); font-weight:600;">Elevação projetada c/ projeto</span>
               </div>
               <div class="box">
-                <span class="label">Faturamento Analisado</span>
-                <div id="rel-kpi-fat" style="font-size:20px; font-weight:700; color:var(--text-main);">R$ 0,00</div>
+                <span class="label">% Risco de Negócio (Atual → Futuro)</span>
+                <div id="rel-kpi-risco" style="font-size:20px; font-weight:700; color:var(--amber);">21,5% → 8,4%</div>
+                <span id="rel-kpi-rating" style="font-size:11px; color:var(--text-muted);">Rating BACEN: B → AA</span>
               </div>
               <div class="box">
-                <span class="label">Lucro Líquido Real</span>
+                <span class="label">Lucro Líquido & Capacidade (DSCR)</span>
                 <div id="rel-kpi-lucro" style="font-size:20px; font-weight:700; color:var(--green);">R$ 0,00</div>
+                <span id="rel-kpi-dscr" style="font-size:11px; color:var(--text-muted);">DSCR: 0,00x</span>
               </div>
               <div class="box">
-                <span class="label">Reserva Governança (<span id="rel-kpi-anos">10</span>a)</span>
+                <span class="label">Patrimônio Governança (<span id="rel-kpi-anos">10</span>a)</span>
                 <div id="rel-kpi-patrimonio" style="font-size:20px; font-weight:700; color:var(--accent);">R$ 0,00</div>
+                <span style="font-size:11px; color:var(--text-muted);">Lastro PF/PJ integrado</span>
               </div>
             </div>
 
-            <div id="conteudo-relatorio" style="font-size:14px; line-height:1.7; color:var(--text-secondary); margin-bottom:22px;"></div>
+            <!-- PARECER PADRONIZADO DE ANALISTA DE CRÉDITO & PROJEÇÃO DE RISCO -->
+            <h3 style="font-size:16px; margin:0 0 10px 0;">2. Parecer Técnico de Analista de Crédito & Projeção de Risco (BACEN / e-CAC / Open Finance)</h3>
+            <div id="rel-parecer-credito" class="parecer-credito-box" style="margin-bottom:20px;"></div>
 
-            <h3 style="font-size:16px; margin:0 0 10px 0;">Plano de Alocação Patrimonial & Caixa</h3>
-            <div style="overflow-x:auto; border:1px solid var(--border); border-radius:8px; margin-bottom:22px;">
+            <!-- DIAGNÓSTICO FINANCEIRO, MACRO & GOVERNANÇA -->
+            <h3 style="font-size:16px; margin:0 0 10px 0;">3. Análise Macroeconômica (Mercado Pago × Dólar × Real × Ouro) & Governança</h3>
+            <div id="conteudo-relatorio" style="font-size:13px; line-height:1.7; color:var(--text-secondary); margin-bottom:20px;"></div>
+
+            <!-- TABELA DE ALOCAÇÃO NO RELATÓRIO -->
+            <h3 style="font-size:16px; margin:0 0 10px 0;">4. Plano de Alocação Patrimonial & Reserva de Liquidez</h3>
+            <div style="overflow-x:auto; border:1px solid var(--border); border-radius:8px; margin-bottom:20px;">
               <table>
                 <thead>
                   <tr>
@@ -1041,8 +1201,14 @@
               </table>
             </div>
 
-            <h3 style="font-size:16px; margin:0 0 10px 0;">Cronograma de Implantação</h3>
-            <div id="rel-lista-cronograma" style="font-size:13px; line-height:1.8; color:var(--text-secondary);"></div>
+            <!-- CRONOGRAMA DE EXECUÇÃO NO RELATÓRIO -->
+            <h3 style="font-size:16px; margin:0 0 10px 0;">5. Cronograma de Implantação para Atingimento do Score Futuro</h3>
+            <div id="rel-lista-cronograma" style="font-size:13px; line-height:1.8; color:var(--text-secondary); margin-bottom:20px;"></div>
+
+            <!-- CLÁUSULA DE CONFORMIDADE LGPD NO RODAPÉ DO PDF -->
+            <div style="border-top:1px solid var(--border); padding-top:12px; font-size:11px; color:var(--text-muted); line-height:1.5;">
+              <strong>Conformidade LGPD (Lei nº 13.709/2018):</strong> Este relatório foi gerado mediante consentimento expresso do titular/representante legal (<span id="rel-rodape-lgpd">Protocolo LGPD-EDRAS-2026-98F4A2C1</span>), utilizando dados criptografados de e-CAC, SCR BACEN, Open Finance, CERC/CIP, Livro Eletrônico e IRPF exclusivamente para fins de consultoria financeira e análise de crédito.
+            </div>
           </div>
         </div>
 
@@ -1114,9 +1280,14 @@
 
   <script>
     // =========================================================================
-    // 1. CONTROLE DE LOGIN & SEPARAÇÃO DE PERFIL (CLIENTE x ADMIN)
+    // 1. CONTROLE DE LOGIN, SEPARAÇÃO DE PERFIL & LGPD
     // =========================================================================
     let perfilSelecionadoLogin = 'CLIENTE';
+    let clienteAtualInfo = {
+      nome: 'Empresa Cliente EDRAS 360°',
+      cnpj: '48.120.394/0001-10',
+      setor: 'Comércio & Serviços'
+    };
 
     function selecionarPerfilLogin(perfil) {
       perfilSelecionadoLogin = perfil;
@@ -1127,11 +1298,16 @@
     async function realizarLogin() {
       const email = document.getElementById('login-email').value.trim();
       const senha = document.getElementById('login-senha').value.trim();
+      const aceiteLgpd = document.getElementById('login-aceite-lgpd').checked;
       const erroEl = document.getElementById('login-erro');
       erroEl.innerText = '';
 
       if (!email || !senha) {
         erroEl.innerText = 'Informe seu e-mail e senha.';
+        return;
+      }
+      if (!aceiteLgpd) {
+        erroEl.innerText = 'É obrigatório aceitar o Termo de Consentimento LGPD (Lei nº 13.709/2018) para prosseguir.';
         return;
       }
 
@@ -1140,7 +1316,7 @@
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, senha, password: senha, role: perfilSelecionadoLogin })
+          body: JSON.stringify({ email, senha, password: senha, role: perfilSelecionadoLogin, lgpd_aceite: true })
         });
         const data = await res.json();
         if (res.ok && (data.token || data.access_token)) {
@@ -1148,8 +1324,11 @@
         }
       } catch (e) {}
 
+      const dataReg = new Date().toLocaleString('pt-BR');
       localStorage.setItem('edras_role', perfilSelecionadoLogin);
       localStorage.setItem('edras_email', email);
+      localStorage.setItem('edras_lgpd_aceite', 'ATIVO');
+      localStorage.setItem('edras_lgpd_data', dataReg);
       aplicarSessaoNaTela();
     }
 
@@ -1164,6 +1343,7 @@
 
       document.getElementById('tela-login').style.display = 'none';
       document.getElementById('app-shell').style.display = 'block';
+      document.getElementById('lgpd-data-registro').innerText = localStorage.getItem('edras_lgpd_data') || new Date().toLocaleString('pt-BR');
 
       if (role === 'ADMIN') {
         document.getElementById('badge-perfil-logado').innerText = `ADM • ${email}`;
@@ -1210,14 +1390,14 @@
     }
 
     function abrirSubConfig(chave) {
-      ['banco', 'irpf', 'recebiveis', 'livro'].forEach(k => {
+      ['banco', 'bacen', 'irpf', 'recebiveis', 'livro', 'lgpd'].forEach(k => {
         document.getElementById(`subpane-${k}`).style.display = (k === chave) ? 'block' : 'none';
         document.getElementById(`subbtn-${k}`).classList.toggle('active', k === chave);
       });
     }
 
     // =========================================================================
-    // 3. FUNÇÕES DO MENU CONFIGURAÇÃO (BANCO / IRPF / RECEBÍVEIS / LIVRO)
+    // 3. FUNÇÕES DO MENU CONFIGURAÇÃO (BANCO / BACEN / IRPF / RECEBÍVEIS / LIVRO / LGPD)
     // =========================================================================
     let bancosConectados = [
       { banco: 'Mercado Pago PJ', tipo: 'API Direta', saldo: 28000, limite: 45000, cet: '1,69% a.m.' },
@@ -1233,13 +1413,10 @@
       bancosConectados.push({ banco: inst, tipo: conta, saldo, limite, cet: '1,75% a.m.' });
 
       const saldoTotal = bancosConectados.reduce((acc, b) => acc + b.saldo, 0);
-      const limiteTotal = bancosConectados.reduce((acc, b) => acc + b.limite, 0);
-
       document.getElementById('of-saldo-total').innerText = formatBRL(saldoTotal);
-      document.getElementById('of-limite-total').innerText = formatBRL(limiteTotal);
       document.getElementById('mp-saldo-medio').value = saldoTotal;
 
-      const htmlLinhas = bancosConectados.map(b => `
+      document.getElementById('lista-cfg-bancos').innerHTML = bancosConectados.map(b => `
         <tr>
           <td><strong>${b.banco}</strong><br><span style="font-size:11px; color:var(--text-muted);">${b.tipo}</span></td>
           <td style="color:var(--green); font-weight:600;">${formatBRL(b.saldo)}</td>
@@ -1248,7 +1425,6 @@
         </tr>
       `).join('');
 
-      document.getElementById('lista-cfg-bancos').innerHTML = htmlLinhas;
       document.getElementById('tbody-bancos-conectados').innerHTML = bancosConectados.map(b => `
         <tr>
           <td><strong>${b.banco}</strong></td>
@@ -1259,7 +1435,28 @@
       `).join('');
 
       recalcularEstrategiaEdras();
-      alert(`Conector "${inst}" sincronizado! Saldo consolidado atualizado para ${formatBRL(saldoTotal)}.`);
+      alert(`Conector "${inst}" sincronizado! Saldo consolidado: ${formatBRL(saldoTotal)}.`);
+    }
+
+    function salvarConfigBacen() {
+      const divida = parseFloat(document.getElementById('cfg-bacen-divida').value) || 0;
+      const vencido = parseFloat(document.getElementById('cfg-bacen-vencido').value) || 0;
+      const prej = document.getElementById('cfg-bacen-prejuizo').value;
+
+      document.getElementById('scr-divida-resumo').innerText = formatBRL(divida);
+      document.getElementById('status-sync-bacen').className = (vencido > 0 || prej === 'SIM') ? 'badge badge-red' : 'badge badge-green';
+      document.getElementById('status-sync-bacen').innerText = (vencido > 0 || prej === 'SIM') ? 'BACEN SCR: Alerta Restritivo' : 'BACEN SCR: Regular';
+
+      document.getElementById('tabela-bacen-scr').innerHTML = `
+        <tr>
+          <td><strong>Carteira Consolidada SFN (SCR)</strong></td>
+          <td>${formatBRL(divida)}</td>
+          <td style="color:${vencido > 0 ? 'var(--red)' : 'var(--green)'}; font-weight:600;">${formatBRL(vencido)}</td>
+          <td><span class="badge ${vencido > 0 || prej === 'SIM' ? 'badge-red' : 'badge-green'}">${vencido > 0 || prej === 'SIM' ? 'Risco D-H' : 'Normal (AA-A)'}</span></td>
+        </tr>
+      `;
+      recalcularEstrategiaEdras();
+      alert('Dados do SCR BACEN sincronizados e aplicados na matriz de risco!');
     }
 
     function salvarConfigIrpf() {
@@ -1269,21 +1466,19 @@
       document.getElementById('resumo-irpf-imo').innerText = formatBRL(imo);
       document.getElementById('resumo-irpf-total').innerText = formatBRL(fin + imo);
       recalcularEstrategiaEdras();
-      alert('Carteira IRPF vinculada com sucesso ao painel de Governança!');
+      alert('Carteira IRPF vinculada à Governança e Análise de Crédito!');
     }
 
     function salvarConfigRecebiveis() {
       const agenda = parseFloat(document.getElementById('cfg-rec-agenda').value) || 0;
       const reg = document.getElementById('cfg-rec-registradora').value;
-      const p1 = agenda * 0.45;
-      const p2 = agenda * 0.35;
-      const p3 = agenda * 0.20;
-
+      const p1 = agenda * 0.45, p2 = agenda * 0.35, p3 = agenda * 0.20;
       document.getElementById('tabela-recebiveis-curva').innerHTML = `
         <tr><td><strong>Até 30 dias (${reg})</strong></td><td>${formatBRL(p1)}</td><td>R$ 0,00</td><td style="color:var(--green); font-weight:600;">${formatBRL(p1)}</td></tr>
         <tr><td><strong>31 a 60 dias (${reg})</strong></td><td>${formatBRL(p2)}</td><td>R$ 0,00</td><td style="color:var(--green); font-weight:600;">${formatBRL(p2)}</td></tr>
         <tr><td><strong>61 a 90 dias (${reg})</strong></td><td>${formatBRL(p3)}</td><td>R$ 0,00</td><td style="color:var(--green); font-weight:600;">${formatBRL(p3)}</td></tr>
       `;
+      recalcularEstrategiaEdras();
       alert(`Agenda de recebíveis (${formatBRL(agenda)}) sincronizada via ${reg}!`);
     }
 
@@ -1291,15 +1486,32 @@
       const tipoSel = document.getElementById('cfg-livro-tipo');
       const nomeLivro = tipoSel.options[tipoSel.selectedIndex].text;
       const comp = document.getElementById('cfg-livro-comp').value || '2026-11';
-      const tbody = document.getElementById('tabela-livros-status');
-      tbody.insertAdjacentHTML('afterbegin', `
-        <tr>
-          <td><strong>${nomeLivro}</strong></td>
-          <td>${comp}</td>
-          <td><span class="badge badge-green">Validado Agora</span></td>
-        </tr>
+      document.getElementById('tabela-livros-status').insertAdjacentHTML('afterbegin', `
+        <tr><td><strong>${nomeLivro}</strong></td><td>${comp}</td><td><span class="badge badge-green">Validado Agora</span></td></tr>
       `);
-      alert('Livro Eletrônico validado e integrado à base contábil!');
+      alert('Livro Eletrônico validado e integrado!');
+    }
+
+    function registrarConsentimentoLgpd() {
+      const agora = new Date().toLocaleString('pt-BR');
+      const hash = 'LGPD-EDRAS-' + Math.random().toString(36).substring(2, 10).toUpperCase();
+      document.getElementById('lgpd-status-texto').className = 'badge badge-green';
+      document.getElementById('lgpd-status-texto').innerText = 'Consentimento Ativo & Assinado';
+      document.getElementById('lgpd-hash-protocolo').innerText = hash;
+      document.getElementById('lgpd-data-registro').innerText = agora;
+      document.getElementById('badge-lgpd-topo').className = 'badge badge-green';
+      document.getElementById('badge-lgpd-topo').innerText = 'LGPD Ativo';
+      document.getElementById('rel-rodape-lgpd').innerText = `Protocolo ${hash} em ${agora}`;
+      alert(`Consentimento LGPD registrado sob protocolo ${hash}.`);
+    }
+
+    function revogarConsentimentoLgpd() {
+      if (!confirm('Deseja revogar o consentimento LGPD e encerrar a sessão?')) return;
+      document.getElementById('lgpd-status-texto').className = 'badge badge-red';
+      document.getElementById('lgpd-status-texto').innerText = 'Consentimento Revogado pelo Titular';
+      document.getElementById('badge-lgpd-topo').className = 'badge badge-red';
+      document.getElementById('badge-lgpd-topo').innerText = 'LGPD Revogado';
+      alert('Consentimento revogado conforme Art. 18, IX da Lei nº 13.709/2018.');
     }
 
     // =========================================================================
@@ -1328,8 +1540,9 @@
 
     let chartRadarInstance, chartEvolucaoInstance, chartComposicaoInstance;
 
-    function renderizarGraficos(dados) {
-      const scores = dados.scores_pilares || [78, 72, 68, 81, 75];
+    function renderizarGraficos(dados, scoreAtual = 76, scoreFuturo = 91) {
+      const scores = dados.scores_pilares || [scoreAtual, 72, 68, 81, 75];
+      const scoresProjetados = scores.map(s => Math.min(98, Math.round(s + (scoreFuturo - scoreAtual))));
       const meses = dados.historico_meses || ['Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
       const receitas = dados.historico_receitas || [72000, 76500, 74000, 81000, 83500, 85000];
       const custos = dados.historico_custos || [59000, 62000, 61500, 66000, 68000, 69500];
@@ -1338,19 +1551,20 @@
       chartRadarInstance = new Chart(document.getElementById('chartRadar'), {
         type: 'radar',
         data: {
-          labels: ['Financeiro', 'Comercial', 'Estoque', 'Operacional', 'Governança'],
+          labels: ['Financeiro', 'Comercial', 'Estoque', 'Crédito/BACEN', 'Governança'],
           datasets: [{
-            label: 'Empresa',
+            label: 'Score Atual',
             data: scores,
-            backgroundColor: 'rgba(2, 132, 199, 0.15)',
+            backgroundColor: 'rgba(2, 132, 199, 0.14)',
             borderColor: '#0284c7',
             pointBackgroundColor: '#0284c7'
           }, {
-            label: 'Benchmark',
-            data: [90, 88, 85, 89, 92],
-            backgroundColor: 'rgba(5, 150, 105, 0.06)',
+            label: 'Score Futuro (Com Projeto)',
+            data: scoresProjetados,
+            backgroundColor: 'rgba(5, 150, 105, 0.10)',
             borderColor: '#059669',
-            borderDash: [4, 4]
+            borderDash: [4, 4],
+            pointBackgroundColor: '#059669'
           }]
         },
         options: {
@@ -1393,6 +1607,8 @@
       });
     }
 
+    let scoreBaseApi = 76;
+
     async function carregarResumo360() {
       const per = obterPeriodoSelecionado();
       document.getElementById('kpi-dias-periodo').innerText = per.label;
@@ -1404,29 +1620,19 @@
 
         const receita = Number(data.receita_bruta || 85000);
         const margem = Number(data.margem_operacional || 23.0);
-        const score = Number(data.score_geral || 76);
+        scoreBaseApi = Number(data.score_geral || 76);
 
-        document.getElementById('kpi-score-geral').innerText = `${score} / 100`;
-        document.getElementById('rel-kpi-score').innerText = `${score} / 100`;
-        document.getElementById('badge-status-empresa').innerText = score >= 75 ? 'Saudável / Em Escala' : 'Atenção Operacional';
         document.getElementById('kpi-receita-mes').innerText = formatBRL(receita);
-
         document.getElementById('mp-faturamento').value = receita;
         document.getElementById('margem-atual').value = margem;
 
-        const problemas = data.problemas || [];
-        document.getElementById('kpi-alertas-ativos').innerText = problemas.length || 3;
-        renderizarTabelaDiagnosticos(problemas);
-        renderizarGraficos(data);
-        recalcularEstrategiaEdras();
+        renderizarTabelaDiagnosticos(data.problemas || []);
+        recalcularEstrategiaEdras(data);
       } catch (err) {
-        document.getElementById('kpi-score-geral').innerText = '76 / 100';
-        document.getElementById('rel-kpi-score').innerText = '76 / 100';
+        scoreBaseApi = 76;
         document.getElementById('kpi-receita-mes').innerText = formatBRL(85000);
-        document.getElementById('kpi-alertas-ativos').innerText = '3';
         renderizarTabelaDiagnosticos([]);
-        renderizarGraficos({});
-        recalcularEstrategiaEdras();
+        recalcularEstrategiaEdras({});
       }
     }
 
@@ -1445,7 +1651,7 @@
       const tbody = document.getElementById('tabela-diagnosticos-body');
       const itens = lista.length ? lista : [
         { pilar: 'FINANCEIRO / MP', severidade: 'ALTA', titulo: 'Custo de Antecipação Mercado Pago acima de 1,65% a.m.', acao: 'Migrar 25% do checkout para Pix com desconto de 4% e manter saldo em CDI.', prazo: '15 dias' },
-        { pilar: 'OPEN FINANCE', severidade: 'MEDIA', titulo: 'Spread bancário médio de 1,89% a.m. em linhas de giro pulverizadas', acao: 'Consolidar passivos de curto prazo via crédito estruturado de menor CET.', prazo: '30 dias' },
+        { pilar: 'BACEN SCR / OF', severidade: 'MEDIA', titulo: 'Spread bancário médio de 1,89% a.m. em linhas de giro pulverizadas', acao: 'Consolidar passivos de curto prazo via crédito estruturado de menor CET.', prazo: '30 dias' },
         { pilar: 'FISCAL / e-CAC', severidade: 'OPORTUNIDADE', titulo: 'Alíquota efetiva e parcelamentos sincronizados no fluxo de caixa', acao: 'Provisionar guia DAS/DARF automaticamente sobre o faturamento líquido diário.', prazo: 'Imediato' }
       ];
       tbody.innerHTML = itens.map(i => `
@@ -1485,7 +1691,7 @@
       try {
         await apiFetch('/api/integracoes/ecac', { method: 'POST', body: JSON.stringify(payload) });
       } catch (e) {}
-      alert('Posição fiscal e-CAC atualizada no cálculo!');
+      alert('Posição fiscal e-CAC atualizada!');
     }
 
     async function importarExtratoOFX(input) {
@@ -1495,7 +1701,7 @@
     }
 
     // =========================================================================
-    // 5. MOTOR TESOURARIA, GOVERNANÇA, CHECKLIST & RELATÓRIO PDF
+    // 5. MOTOR SCORE ATUAL x FUTURO, RISCO DE NEGÓCIO & RELATÓRIO CRÉDITO
     // =========================================================================
     const CHECKLISTS_POR_OBJETIVO = {
       LUCRO: [
@@ -1541,7 +1747,7 @@
 
     function executarCalculoComFeedback() {
       recalcularEstrategiaEdras();
-      document.getElementById('feedback-calculo').innerText = `✓ Calculado às ${new Date().toLocaleTimeString('pt-BR')} — Relatório atualizado na última aba`;
+      document.getElementById('feedback-calculo').innerText = `✓ Score Atual/Futuro, Risco e Parecer de Crédito atualizados às ${new Date().toLocaleTimeString('pt-BR')}`;
     }
 
     function calcularDataPrazo(dataBaseStr, diasAdicionar) {
@@ -1584,7 +1790,6 @@
             </div>
           </label>
         `;
-
         htmlRelatorioCrono += `<div>• <strong>[${checked ? 'CONCLUÍDO' : 'PENDENTE — ' + dataFormatada}]</strong> ${item.texto}</div>`;
       });
 
@@ -1593,7 +1798,16 @@
       document.getElementById('progresso-checklist').innerText = `${Math.round((concluidos / itens.length) * 100)}% Concluído`;
     }
 
-    function recalcularEstrategiaEdras() {
+    function classificarRatingBacen(score) {
+      if (score >= 90) return 'AA';
+      if (score >= 82) return 'A';
+      if (score >= 74) return 'B';
+      if (score >= 65) return 'C';
+      if (score >= 55) return 'D';
+      return 'E-H';
+    }
+
+    function recalcularEstrategiaEdras(dadosApi = null) {
       const per = obterPeriodoSelecionado();
       const obj = document.getElementById('objetivo-estrategico').value;
       const fat = parseFloat(document.getElementById('mp-faturamento').value) || 0;
@@ -1606,13 +1820,24 @@
       const anos = parseInt(document.getElementById('gov-anos').value) || 10;
       const expDolar = parseFloat(document.getElementById('exposicao-dolar').value) || 0;
 
+      // e-CAC
       const aliqEcac = (parseFloat(document.getElementById('ecac-aliquota').value) || 0) / 100;
       const parcelamentoEcac = parseFloat(document.getElementById('ecac-parcelamento').value) || 0;
+      const debitosEcac = parseFloat(document.getElementById('ecac-debitos').value) || 0;
       const cndStatus = document.getElementById('ecac-cnd').value;
 
+      // BACEN SCR
+      const dividaScr = parseFloat(document.getElementById('cfg-bacen-divida').value) || 0;
+      const parcelaScr = parseFloat(document.getElementById('cfg-bacen-parcela').value) || 0;
+      const vencidoScr = parseFloat(document.getElementById('cfg-bacen-vencido').value) || 0;
+      const prejuizoScr = document.getElementById('cfg-bacen-prejuizo').value;
+
+      // IRPF & Recebíveis
+      const socioNome = document.getElementById('cfg-irpf-socio').value;
       const carteiraIrpf = (parseFloat(document.getElementById('cfg-irpf-carteira').value) || 0) + (parseFloat(document.getElementById('cfg-irpf-imoveis').value) || 0);
       const agendaRecebiveis = parseFloat(document.getElementById('cfg-rec-agenda').value) || 0;
 
+      // Eficiência Mercado Pago + CDI
       const volumeMigradoPix = fat * pctCred * 0.25;
       const economiaTaxasMP = volumeMigradoPix * (0.0379 - 0.0049);
       const rendimentoMensalCDI = saldoCaixa * (0.1175 / 12) * 1.05;
@@ -1623,9 +1848,56 @@
       const lucroOtimizado = lucroLiquidoBase + economiaTaxasMP + rendimentoMensalCDI;
       const margemLiquidaRealPct = fat > 0 ? (lucroOtimizado / fat) * 100 : 0;
 
+      // =====================================================================
+      // MODELO DE SCORE ATUAL vs. SCORE FUTURO & % DE RISCO DE NEGÓCIO
+      // =====================================================================
+      let penalidadeRisco = 0;
+      if (cndStatus !== 'REGULAR') penalidadeRisco += 12;
+      if (debitosEcac > 0) penalidadeRisco += 6;
+      if (vencidoScr > 0) penalidadeRisco += 15;
+      if (prejuizoScr === 'SIM') penalidadeRisco += 18;
+      if (margemLiquidaRealPct < 10) penalidadeRisco += 8;
+      if (fat > 0 && (dividaScr / (fat * 12)) > 0.25) penalidadeRisco += 7;
+
+      const scoreAtual = Math.max(32, Math.min(94, Math.round(scoreBaseApi - (penalidadeRisco * 0.5))));
+      // Score Futuro caso o cliente execute o projeto EDRAS (regularização CND + otimização MP + reserva CDI + governança)
+      const ganhoProjeto = Math.min(24, Math.round(11 + (penalidadeRisco * 0.45) + (economiaTaxasMP > 400 ? 4 : 2)));
+      const scoreFuturo = Math.min(98, scoreAtual + ganhoProjeto);
+
+      // % de Risco de Negócio (Probabilidade de Default / Estresse de Caixa)
+      const riscoAtualPct = Math.max(5.5, Math.min(78.0, Number((100 - scoreAtual) * 0.88 + (penalidadeRisco * 0.35)).toFixed(1)));
+      const riscoFuturoPct = Math.max(3.2, Number((riscoAtualPct * 0.42).toFixed(1)));
+
+      const ratingAtual = classificarRatingBacen(scoreAtual);
+      const ratingFuturo = classificarRatingBacen(scoreFuturo);
+
+      // DSCR (Índice de Cobertura do Serviço da Dívida) & Parcela Máxima Segura
+      const servicoDividaAtual = Math.max(1, parcelaScr + parcelamentoEcac);
+      const dscrAtual = (lucroLiquidoBase + servicoDividaAtual) / servicoDividaAtual;
+      const parcelaMaximaSegura = Math.max(0, lucroOtimizado * 0.45);
+      const limiteCreditoSugerido = Math.round((parcelaMaximaSegura * 36) + (agendaRecebiveis * 0.65) + (carteiraIrpf * 0.25));
+
+      // Atualiza KPIs de Score e Risco
+      document.getElementById('kpi-score-geral').innerText = `${scoreAtual}`;
+      document.getElementById('kpi-score-futuro').innerText = `→ ${scoreFuturo} / 100`;
+      document.getElementById('kpi-risco-negocio').innerText = `${riscoAtualPct.toFixed(1)}% → ${riscoFuturoPct.toFixed(1)}%`;
+      document.getElementById('kpi-rating-bacen').innerText = `Rating BACEN: ${ratingAtual} → ${ratingFuturo} (c/ Projeto)`;
       document.getElementById('kpi-margem-mes').innerText = `${margemLiquidaRealPct.toFixed(1)}%`;
       document.getElementById('kpi-ebitda-mes').innerText = `Tributos e-CAC: ${formatBRL(impostosEcac + parcelamentoEcac)}/mês`;
 
+      document.getElementById('box-score-atual').innerText = `${scoreAtual} / 100`;
+      document.getElementById('box-score-futuro').innerText = `${scoreFuturo} / 100`;
+      document.getElementById('box-ganho-score').innerText = `+${scoreFuturo - scoreAtual} pts após implantação do projeto`;
+      document.getElementById('box-risco-atual-pct').innerText = `${riscoAtualPct.toFixed(1)}%`;
+      document.getElementById('box-risco-futuro-pct').innerText = `Cai para ${riscoFuturoPct.toFixed(1)}% com o projeto`;
+      document.getElementById('box-rating-cmn').innerText = `${ratingAtual} → ${ratingFuturo}`;
+      document.getElementById('box-parcela-max').innerText = `Parcela segura: ${formatBRL(parcelaMaximaSegura)}/mês`;
+
+      if (dadosApi) {
+        renderizarGraficos(dadosApi, scoreAtual, scoreFuturo);
+      }
+
+      // Alocação Macro Real x Dólar x Ouro
       const matrizPesos = {
         LUCRO:      { real: 0.70, dolar: 0.20, ouro: 0.10, norte: "Foco em conversão Pix (taxa 0,49%), fim da antecipação onerosa e arbitragem de prazo em CDI." },
         BLINDAGEM:  { real: 0.55, dolar: 0.25, ouro: 0.20, norte: "Blindagem tricotômica: liquidez imediata em Real (CDI) + proteção cambial em Dólar + reserva sistêmica em Ouro." },
@@ -1633,9 +1905,7 @@
         ESCALA:     { real: 0.80, dolar: 0.15, ouro: 0.05, norte: "Máxima liquidez em Real para compra à vista com desconto de fornecedores e reinvestimento comercial." }
       }[obj];
 
-      let pDolar = matrizPesos.dolar;
-      let pReal = matrizPesos.real;
-      let pOuro = matrizPesos.ouro;
+      let pDolar = matrizPesos.dolar, pReal = matrizPesos.real, pOuro = matrizPesos.ouro;
       if (expDolar > 30) {
         pDolar = Math.min(0.45, pDolar + 0.10);
         pReal = Math.max(0.35, pReal - 0.10);
@@ -1643,13 +1913,8 @@
 
       const excedenteGov = Math.max(0, lucroOtimizado - prolabore);
       const baseTotal = saldoCaixa + excedenteGov;
-
-      const valReal = baseTotal * pReal;
-      const valDolar = baseTotal * pDolar;
-      const valOuro = baseTotal * pOuro;
-
-      const equivUSD = valDolar / dolar;
-      const equivOuroG = valOuro / ouro;
+      const valReal = baseTotal * pReal, valDolar = baseTotal * pDolar, valOuro = baseTotal * pOuro;
+      const equivUSD = valDolar / dolar, equivOuroG = valOuro / ouro;
 
       const linhasTabelaAtivos = `
         <tr>
@@ -1680,7 +1945,7 @@
 
       document.getElementById('texto-norte-estrategico').innerHTML = `
         <strong style="color:var(--text-main);">Norte Estratégico (${per.label}):</strong> ${matrizPesos.norte}
-        Com o ajuste de mix no Mercado Pago e remuneração do saldo consolidado Open Finance, a empresa recupera <strong>${formatBRL(economiaTaxasMP + rendimentoMensalCDI)}/mês</strong> direto na última linha do DRE (já descontados ${formatBRL(impostosEcac + parcelamentoEcac)} de carga tributária e-CAC).
+        Com o ajuste de mix no Mercado Pago e remuneração do saldo consolidado Open Finance, a empresa recupera <strong>${formatBRL(economiaTaxasMP + rendimentoMensalCDI)}/mês</strong> direto na última linha do DRE.
       `;
 
       const aporteGovMensal = excedenteGov * 0.45;
@@ -1697,11 +1962,6 @@
       document.getElementById('lbl-anos').innerText = anos;
       document.getElementById('kpi-patrimonio-futuro').innerText = formatBRL(patrimonioFuturo);
 
-      document.getElementById('rel-kpi-fat').innerText = formatBRL(fat);
-      document.getElementById('rel-kpi-lucro').innerText = formatBRL(lucroOtimizado);
-      document.getElementById('rel-kpi-anos').innerText = anos;
-      document.getElementById('rel-kpi-patrimonio').innerText = formatBRL(patrimonioFuturo);
-
       document.getElementById('detalhe-governanca').innerHTML = `
         <div>• <strong>Pró-Labore Fixo (Governança PF):</strong> ${formatBRL(prolabore)}/mês</div>
         <div>• <strong>Aporte Previdência & Blindagem (45% excedente):</strong> ${formatBRL(aporteGovMensal)}/mês</div>
@@ -1711,12 +1971,35 @@
 
       renderizarChecklistComDatas(obj);
 
+      // =====================================================================
+      // PREENCHIMENTO DO RELATÓRIO PADRONIZADO DE ANALISTA DE CRÉDITO & RISCO
+      // =====================================================================
       const nomeObj = document.getElementById('objetivo-estrategico').selectedOptions[0].text;
-      document.getElementById('data-relatorio').innerText = `Período analisado: ${per.label} • Emitido em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR')}`;
+      document.getElementById('data-relatorio').innerText = `Período: ${per.label} • Emitido em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR')}`;
+
+      document.getElementById('rel-identificacao-cliente').innerHTML = `
+        <div><strong>Empresa / Proponente:</strong> ${clienteAtualInfo.nome} • <strong>CNPJ:</strong> ${clienteAtualInfo.cnpj} • <strong>Setor:</strong> ${clienteAtualInfo.setor}</div>
+        <div><strong>Sócio Titular / Avalista (IRPF):</strong> ${socioNome} • <strong>Patrimônio Declarado PF:</strong> ${formatBRL(carteiraIrpf)}</div>
+        <div><strong>Fontes Auditadas:</strong> Portal e-CAC (CND: ${cndStatus} | Alíquota ${(aliqEcac * 100).toFixed(1)}%), SCR BACEN (Carteira ${formatBRL(dividaScr)} | Vencido ${formatBRL(vencidoScr)}), Open Finance (${formatBRL(saldoCaixa)}), Agenda CERC/CIP (${formatBRL(agendaRecebiveis)}) e Livro Eletrônico.</div>
+      `;
+
+      document.getElementById('rel-kpi-score').innerText = `${scoreAtual} → ${scoreFuturo} / 100`;
+      document.getElementById('rel-kpi-risco').innerText = `${riscoAtualPct.toFixed(1)}% → ${riscoFuturoPct.toFixed(1)}%`;
+      document.getElementById('rel-kpi-rating').innerText = `Rating BACEN: ${ratingAtual} → ${ratingFuturo}`;
+      document.getElementById('rel-kpi-lucro').innerText = `${formatBRL(lucroOtimizado)}/mês`;
+      document.getElementById('rel-kpi-dscr').innerText = `DSCR: ${dscrAtual.toFixed(2)}x • Parcela max: ${formatBRL(parcelaMaximaSegura)}`;
+      document.getElementById('rel-kpi-anos').innerText = anos;
+      document.getElementById('rel-kpi-patrimonio').innerText = formatBRL(patrimonioFuturo);
+
+      document.getElementById('rel-parecer-credito').innerHTML = `
+        <p style="margin:0 0 8px 0;"><strong>PARECER TÉCNICO DE CRÉDITO & ANÁLISE DE RISCO (PADRÃO COMITÊ BANCÁRIO):</strong></p>
+        <p style="margin:0 0 8px 0;"><strong>• Avaliação Atual (Baseline):</strong> A proponente apresenta faturamento mensal recorrente de <strong>${formatBRL(fat)}</strong>, geração de caixa operacional líquida pós-tributos de <strong>${formatBRL(lucroLiquidoBase)}/mês</strong> e índice de cobertura do serviço da dívida (DSCR) de <strong>${dscrAtual.toFixed(2)}x</strong> frente aos compromissos atuais no SCR BACEN (${formatBRL(parcelaScr)}/mês) e parcelamentos federais (${formatBRL(parcelamentoEcac)}/mês). O Score Atual é de <strong>${scoreAtual}/100 (Rating ${ratingAtual})</strong>, com Risco de Negócio estimado em <strong>${riscoAtualPct.toFixed(1)}%</strong>.</p>
+        <p style="margin:0 0 8px 0;"><strong>• Projeção Pós-Implantação do Projeto EDRAS:</strong> Com a execução do plano estratégico (otimização de checkout Mercado Pago com ganho de ${formatBRL(economiaTaxasMP)}/mês, arbitragem de caixa em 105% CDI rendendo ${formatBRL(rendimentoMensalCDI)}/mês, manutenção da CND Federal Regular e segregação patrimonial), o lucro líquido recorrente eleva-se para <strong>${formatBRL(lucroOtimizado)}/mês</strong>. O Score Futuro projetado atinge <strong>${scoreFuturo}/100 (Rating ${ratingFuturo})</strong>, reduzindo o Risco de Negócio de <strong>${riscoAtualPct.toFixed(1)}% para ${riscoFuturoPct.toFixed(1)}%</strong>.</p>
+        <p style="margin:0;"><strong>• Limite de Crédito Estruturado Recomendado:</strong> Capacidade máxima de pagamento mensal segura de <strong>${formatBRL(parcelaMaximaSegura)}/mês</strong>, suportando linha de crédito estruturada / capital de giro ou Home Equity de até <strong>${formatBRL(limiteCreditoSugerido)}</strong> (lastreado em agenda de recebíveis de ${formatBRL(agendaRecebiveis)} e patrimônio IRPF de ${formatBRL(carteiraIrpf)}).</p>
+      `;
+
       document.getElementById('conteudo-relatorio').innerHTML = `
-        <p><strong>1. Posição Fiscal (e-CAC), Livro Eletrônico & Lucratividade Real:</strong> Sobre um faturamento base de <strong>${formatBRL(fat)}</strong>, descontando a alíquota efetiva apurada no e-CAC de ${(aliqEcac * 100).toFixed(1)}% (${formatBRL(impostosEcac)}) e parcelamentos federais (${formatBRL(parcelamentoEcac)} | CND: <strong>${cndStatus}</strong>), o lucro líquido otimizado atinge <strong>${formatBRL(lucroOtimizado)}/mês</strong> (${margemLiquidaRealPct.toFixed(1)}% de margem líquida real).</p>
-        <p><strong>2. Alocação Macroeconômica & Recebíveis (${nomeObj}):</strong> Sobre a base consolidada de caixa bancário (${formatBRL(saldoCaixa)}) e agenda de recebíveis (${formatBRL(agendaRecebiveis)}), recomenda-se manter <strong>${formatBRL(valReal)} (${(pReal * 100).toFixed(0)}%)</strong> em Real/CDI, <strong>${formatBRL(valDolar)} (US$ ${equivUSD.toFixed(2)})</strong> em Dólar e <strong>${formatBRL(valOuro)} (${equivOuroG.toFixed(2)} g)</strong> em Ouro.</p>
-        <p><strong>3. Governança, IRPF Carteira & Sucessão:</strong> Integrado ao patrimônio declarado no IRPF (<strong>${formatBRL(carteiraIrpf)}</strong>) e respeitando o Pró-Labore de ${formatBRL(prolabore)}, o aporte disciplinado de <strong>${formatBRL(aporteGovMensal)}/mês</strong> projeta uma reserva patrimonial adicional de <strong>${formatBRL(patrimonioFuturo)}</strong> em ${anos} anos.</p>
+        <p><strong>Alocação de Caixa & Tesouraria (${nomeObj}):</strong> Sobre a base consolidada de liquidez bancária (${formatBRL(saldoCaixa)}) somada ao excedente mensal, recomenda-se alocar <strong>${formatBRL(valReal)} (${(pReal * 100).toFixed(0)}%)</strong> em Real/CDI, <strong>${formatBRL(valDolar)} (US$ ${equivUSD.toFixed(2)})</strong> em Dólar e <strong>${formatBRL(valOuro)} (${equivOuroG.toFixed(2)} g)</strong> em Ouro. Respeitando o Pró-Labore de ${formatBRL(prolabore)}/mês, o aporte disciplinado de <strong>${formatBRL(aporteGovMensal)}/mês</strong> projeta uma reserva patrimonial de <strong>${formatBRL(patrimonioFuturo)}</strong> em ${anos} anos.</p>
       `;
     }
 
@@ -1728,19 +2011,25 @@
     function baixarRelatorioTxt() {
       abrirFichario(6);
       const texto = [
-        "RELATÓRIO EXECUTIVO EDRAS 360°",
+        "DOSSIÊ PADRONIZADO DE ANALISTA DE CRÉDITO, RISCO & GOVERNANÇA — EDRAS 360°",
         document.getElementById('data-relatorio').innerText,
+        "--------------------------------------------------",
+        document.getElementById('rel-identificacao-cliente').innerText,
+        "--------------------------------------------------",
+        document.getElementById('rel-parecer-credito').innerText,
         "--------------------------------------------------",
         document.getElementById('conteudo-relatorio').innerText,
         "--------------------------------------------------",
         "CRONOGRAMA DE IMPLANTAÇÃO:",
-        document.getElementById('rel-lista-cronograma').innerText
+        document.getElementById('rel-lista-cronograma').innerText,
+        "--------------------------------------------------",
+        document.getElementById('rel-rodape-lgpd').innerText
       ].join("\n\n");
 
       const blob = new Blob([texto], { type: "text/plain;charset=utf-8" });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = `Relatorio_EDRAS_360_${new Date().toISOString().split('T')[0]}.txt`;
+      link.download = `Dossie_Credito_Risco_EDRAS_${new Date().toISOString().split('T')[0]}.txt`;
       link.click();
     }
 
@@ -1864,7 +2153,7 @@
           </td>
           <td><strong style="color:var(--green); font-size:14px;">${formatBRL(emp.potencial_receita_edras)}</strong></td>
           <td>
-            <button class="btn-outline" onclick="inspecionarClienteComoAdmin('${emp.nome}', ${emp.faturamento_mensal}, ${emp.saldo_caixa})">
+            <button class="btn-outline" onclick="inspecionarClienteComoAdmin('${emp.nome}', '${emp.cnpj}', '${emp.setor}', ${emp.faturamento_mensal}, ${emp.saldo_caixa})">
               Abrir 360°
             </button>
           </td>
@@ -1872,7 +2161,8 @@
       `).join('');
     }
 
-    function inspecionarClienteComoAdmin(nome, fat, caixa) {
+    function inspecionarClienteComoAdmin(nome, cnpj, setor, fat, caixa) {
+      clienteAtualInfo = { nome, cnpj, setor };
       document.getElementById('mp-faturamento').value = fat;
       document.getElementById('mp-saldo-medio').value = caixa;
       document.getElementById('visao-admin').style.display = 'none';
@@ -1882,7 +2172,7 @@
       document.getElementById('btn-atalho-config').style.display = 'inline-block';
       document.getElementById('badge-perfil-logado').innerHTML = `ADM inspecionando: <strong>${nome}</strong> <a href="#" onclick="aplicarSessaoNaTela(); return false;" style="margin-left:6px; color:var(--accent);">[Voltar Carteira]</a>`;
       abrirFichario(1);
-      recalcularEstrategiaEdras();
+      recalcularEstrategiaEdras({});
     }
 
     window.addEventListener('DOMContentLoaded', () => {
