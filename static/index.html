@@ -34,7 +34,6 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* TOPBAR CLEAN */
     .topbar {
       background: var(--bg-card);
       border-bottom: 1px solid var(--border);
@@ -80,7 +79,6 @@
     }
     .container { max-width: 1400px; margin: 0 auto; padding: 24px 20px; }
 
-    /* ALERTA SESSÃO / AUTH */
     #auth-banner {
       display: none;
       background: var(--red-soft);
@@ -95,7 +93,6 @@
       gap: 10px;
     }
 
-    /* CARDS & GRIDS */
     .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 20px; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-bottom: 20px; }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 20px; margin-bottom: 20px; }
@@ -218,7 +215,6 @@
 </head>
 <body>
 
-  <!-- BARRA SUPERIOR -->
   <header class="topbar">
     <div class="brand">
       EDRAS <span>360°</span>
@@ -243,7 +239,6 @@
 
   <main class="container">
 
-    <!-- BANNER DE SESSÃO / LOGIN RÁPIDO -->
     <div id="auth-banner">
       <div>
         <strong>Sessão não autenticada (Erro 401):</strong> Faça login abaixo para sincronizar os dados reais do Supabase, e-CAC, Open Finance e Mercado Pago, ou opere o simulador normalmente.
@@ -255,12 +250,9 @@
       </div>
     </div>
 
-    <!-- ===================================================================== -->
-    <!-- VISÃO 1: PORTAL DO CLIENTE 360°                                       -->
-    <!-- ===================================================================== -->
+    <!-- VISÃO 1: PORTAL DO CLIENTE 360° -->
     <div id="visao-cliente">
 
-      <!-- KPIs PRINCIPAIS DO MÊS -->
       <div class="grid-4">
         <div class="card" style="margin-bottom:0;">
           <span class="label">Score Geral 360°</span>
@@ -284,7 +276,6 @@
         </div>
       </div>
 
-      <!-- GRÁFICOS CHART.JS -->
       <div class="grid-3">
         <div class="card" style="margin-bottom:0;">
           <h3 style="margin:0 0 12px 0; font-size:15px; color:var(--text-main);">Radar de Maturidade Empresarial 360°</h3>
@@ -300,9 +291,7 @@
         </div>
       </div>
 
-      <!-- =================================================================== -->
-      <!-- CENTRAL DE DADOS: e-CAC (RECEITA FEDERAL) & OPEN FINANCE            -->
-      <!-- =================================================================== -->
+      <!-- CENTRAL e-CAC & OPEN FINANCE -->
       <section id="modulo-ecac-openfinance" class="card">
         <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; border-bottom:1px solid var(--border); padding-bottom:14px; margin-bottom:18px;">
           <div>
@@ -317,7 +306,6 @@
         </div>
 
         <div class="grid-2" style="margin-bottom:0;">
-          <!-- BLOCO 1: PORTAL e-CAC -->
           <div class="box">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
               <h3 style="margin:0; font-size:15px;">1. Dados do e-CAC (Situação Fiscal & Tributos)</h3>
@@ -370,7 +358,6 @@
             <button class="btn" style="width:100%;" onclick="salvarDadosEcac()">Gravar Posição Fiscal e-CAC no Supabase</button>
           </div>
 
-          <!-- BLOCO 2: OPEN FINANCE -->
           <div class="box">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
               <h3 style="margin:0; font-size:15px;">2. Open Finance (Contas, Extratos & Limites PJ)</h3>
@@ -428,7 +415,7 @@
         </div>
       </section>
 
-      <!-- DIAGNÓSTICOS E PLANOS DE AÇÃO DO BANCO -->
+      <!-- DIAGNÓSTICOS E PLANOS DE AÇÃO -->
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
           <h3 style="margin:0; font-size:16px;">Diagnósticos Automáticos & Planos de Ação (EDRAS Brain)</h3>
@@ -454,9 +441,7 @@
         </div>
       </div>
 
-      <!-- =================================================================== -->
-      <!-- MÓDULO ACOPLADO: MERCADO PAGO x DÓLAR x REAL x OURO & GOVERNANÇA    -->
-      <!-- =================================================================== -->
+      <!-- MERCADO PAGO x DÓLAR x REAL x OURO & GOVERNANÇA -->
       <section id="modulo-governanca-macro" class="card">
         <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 20px;">
           <div>
@@ -475,7 +460,6 @@
           </div>
         </div>
 
-        <!-- ENTRADAS DE DADOS DO MERCADO PAGO & MACRO -->
         <div class="grid-3">
           <div class="box">
             <label class="label">Faturamento Mensal Mercado Pago (R$)</label>
@@ -520,7 +504,6 @@
           </div>
         </div>
 
-        <!-- CONFRONTO: REAL (MP/CDI) x DÓLAR x OURO -->
         <div class="box" style="margin-bottom: 20px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
             <h3 style="margin:0; font-size:16px;">Confronto Estratégico de Ativos & Eficiência de Caixa (12 Meses)</h3>
@@ -543,7 +526,6 @@
           <div id="texto-norte-estrategico" style="margin-top: 14px; padding: 12px 14px; background: #ffffff; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; font-size: 13px; line-height: 1.55; color: var(--text-secondary);"></div>
         </div>
 
-        <!-- CALCULADORA DE GOVERNANÇA ACOPLADA + CHECKLIST COM DATAS -->
         <div class="grid-2">
           <div class="box">
             <h3 style="margin: 0 0 12px 0; font-size: 16px;">Calculadora de Governança, Distribuição & Previdência PJ</h3>
@@ -577,7 +559,6 @@
           </div>
         </div>
 
-        <!-- RELATÓRIO EXECUTIVO EXPORTÁVEL -->
         <div id="area-relatorio-executivo" class="box" style="background: #ffffff; border: 1px solid #bae6fd;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap:wrap; gap:10px;">
             <div>
@@ -591,9 +572,7 @@
       </section>
     </div>
 
-    <!-- ===================================================================== -->
-    <!-- VISÃO 2: EDRAS ADMINISTRADOR (CARTEIRA & OPORTUNIDADES GRANDES)       -->
-    <!-- ===================================================================== -->
+    <!-- VISÃO 2: EDRAS ADMINISTRADOR -->
     <div id="visao-admin" style="display:none;">
       <div class="grid-4">
         <div class="card" style="margin-bottom:0;">
@@ -660,9 +639,6 @@
   </main>
 
   <script>
-    // =========================================================================
-    // 1. HELPER DE FETCH AUTENTICADO
-    // =========================================================================
     async function apiFetch(url, options = {}) {
       const token = localStorage.getItem('edras_token') || localStorage.getItem('access_token');
       const headers = {
@@ -723,9 +699,6 @@
       }
     }
 
-    // =========================================================================
-    // 2. GRÁFICOS CHART.JS (PALETA CLEAN LIGHT)
-    // =========================================================================
     let chartRadarInstance, chartEvolucaoInstance, chartComposicaoInstance;
 
     function renderizarGraficos(dados) {
@@ -865,9 +838,6 @@
       `).join('');
     }
 
-    // =========================================================================
-    // 3. INTEGRAÇÕES e-CAC & OPEN FINANCE
-    // =========================================================================
     let saldoConsolidadoOpenFinance = 42800;
 
     async function processarArquivoEcac(input) {
@@ -951,9 +921,6 @@
       recalcularEstrategiaEdras();
     }
 
-    // =========================================================================
-    // 4. MOTOR MERCADO PAGO x DÓLAR x REAL x OURO + CHECKLIST COM DATAS
-    // =========================================================================
     const CHECKLISTS_POR_OBJETIVO = {
       LUCRO: [
         { dias: 2,  texto: "Desativar antecipação automática de parcelas no Mercado Pago para vendas com margem < 22%." },
@@ -1161,9 +1128,6 @@
       `;
     }
 
-    // =========================================================================
-    // 5. VISÃO ADMINISTRADOR (EMPRESAS CONECTADAS & OPORTUNIDADES GRANDES)
-    // =========================================================================
     let carteiraAdminCache = [];
 
     async function carregarCarteiraAdmin() {
