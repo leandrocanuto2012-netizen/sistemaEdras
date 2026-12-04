@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EDRAS Administrador — Carteira de Consultoria 360°</title>
+  <style>
+    :root { --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #64748b; --primary: #0f172a; --accent: #1d4ed8; --border: #e2e8f0; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header { background: var(--primary); color: #fff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
+    main { max-width: 1280px; margin: 24px auto; padding: 0 20px; display: grid; gap: 20px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; margin-top: 4px; }
+    button { background: var(--accent); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; cursor: pointer; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>EDRAS Administrador — Consultoria Empresarial 360°</strong>
+    <div>
+      <input type="month" id="comp-admin" style="width:auto; display:inline-block;" onchange="carregarCarteira()" />
+    </div>
+  </header>
+
+  <main>
+    <div class="card">
+      <h2 style="margin-top:0;">Carteira de Empresas Clientes</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Empresa</th>
+            <th>Plano</th>
+            <th>Assinatura</th>
+            <th>Score 360°</th>
+            <th>Status Diagnóstico</th>
+            <th>Ações Abertas / Atrasadas</th>
+            <th>Ação</th>
+          </tr>
+        </thead>
+        <tbody id="tabela-carteira"></tbody>
+      </table>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3 style="margin-top:0;">Publicar Parecer do Consultor</h3>
+        <label>Empresa ID <input type="number" id="parecer-emp-id" /></label>
+        <label>Resumo Executivo <textarea id="parecer-resumo" rows="2"></textarea></label>
+        <label>Parecer Técnico EDRAS <textarea id="parecer-texto" rows="3"></textarea></label>
+        <div style="margin-top:12px;">
+          <button onclick="publicarParecer()">Consolidar & Publicar no Portal do Cliente</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Nova Tarefa no Plano de Ação</h3>
+        <label>Empresa ID <input type="number" id="acao-emp-id" /></label>
+        <label>Pilar
+          <select id="acao-pilar">
+            <option value="FINANCEIRO">FINANCEIRO</option>
+            <option value="COMERCIAL">COMERCIAL</option>
+            <option value="OPERACIONAL">OPERACIONAL</option>
+            <option value="ADMINISTRATIVO">ADMINISTRATIVO</option>
+          </select>
+        </label>
+        <label>Título da Ação <input type="text" id="acao-titulo" /></label>
+        <label>Responsável <input type="text" id="acao-resp" value="Gestor Financeiro" /></label>
+        <label>Prioridade
+          <select id="acao-prio">
+            <option value="URGENTE">URGENTE</option>
+            <option value="ALTA" selected>ALTA</option>
+            <option value="MEDIA">MEDIA</option>
+          </select>
+        </label>
+        <label>Prazo <input type="date" id="acao-prazo" /></label>
+        <div style="margin-top:12px;">
+          <button onclick="criarAcao()">Adicionar ao Plano de Ação</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const compEl = document.getElementById('comp-admin');
+    compEl.value = new Date().toISOString().slice(0, 7);
+
+    function getCsrf() {
+      const m = document.cookie.match(/csrf_token=([^;]+)/);
+      return m ? decodeURIComponent(m[1]) : '';
+    }
+
+    async function carregarCarteira() {
+      const r = await fetch(`/api/admin/consultoria/carteira?competencia=${compEl.value}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      document.getElementById('tabela-carteira').innerHTML = d.clientes.map(c => `
+        <tr>
+          <td><strong>${c.nome}</strong> (ID ${c.empresa_id})</td>
+          <td>${c.plano}</td>
+          <td>${c.status_assinatura}</td>
+          <td>${c.score_geral !== null ? c.score_geral.toFixed(1) : '--'}</td>
+          <td>${c.status_diagnostico}</td>
+          <td>${c.acoes_abertas} abertas / ${c.acoes_atrasadas} atrasadas</td>
+          <td><button onclick="selecionarEmpresa(${c.empresa_id})">Selecionar</button></td>
+        </tr>`).join('');
+    }
+
+    function selecionarEmpresa(id) {
+      document.getElementById('parecer-emp-id').value = id;
+      document.getElementById('acao-emp-id').value = id;
+    }
+
+    async function publicarParecer() {
+      const id = document.getElementById('parecer-emp-id').value;
+      if (!id) return alert('Informe o Empresa ID.');
+      await fetch(`/api/admin/consultoria/${id}/parecer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrf() },
+        body: JSON.stringify({
+          competencia: compEl.value,
+          resumo_executivo: document.getElementById('parecer-resumo').value,
+          parecer_consultor: document.getElementById('parecer-texto').value,
+          publicar: true
+        })
+      });
+      alert('Parecer publicado com sucesso!');
+      carregarCarteira();
+    }
+
+    async function criarAcao() {
+      const id = document.getElementById('acao-emp-id').value;
+      if (!id) return alert('Informe o Empresa ID.');
+      await fetch(`/api/admin/consultoria/${id}/acoes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrf() },
+        body: JSON.stringify({
+          pilar: document.getElementById('acao-pilar').value,
+          titulo: document.getElementById('acao-titulo').value,
+          responsavel_nome: document.getElementById('acao-resp').value,
+          prioridade: document.getElementById('acao-prio').value,
+          prazo: document.getElementById('acao-prazo').value
+        })
+      });
+      alert('Ação adicionada ao plano do cliente!');
+      carregarCarteira();
+    }
+
+    carregarCarteira();
+  </script>
+</body>
+</html>
