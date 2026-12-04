@@ -2,14 +2,14 @@ import os
 import secrets
 from datetime import timedelta
 from functools import wraps
-from flask import Flask, request, jsonify, session, render_template, send_from_directory
+from flask import Flask, request, jsonify, session, send_from_directory
 from dotenv import load_dotenv
 import psycopg
 from psycopg.rows import dict_row
 
 load_dotenv()
 
-app = Flask(__name__, template_folder="templates", static_folder="static")
+app = Flask(__name__, static_folder="static", static_url_path="/static")
 
 app.secret_key = os.getenv("SECRET_KEY", "edras-saas-prod-secret-key-2026-fixed")
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
@@ -31,9 +31,6 @@ def get_db():
     return psycopg.connect(DATABASE_URL, row_factory=dict_row)
 
 
-# ============================================================================
-# CORS NATIVO NO FLASK (NÃO EXIGE PACOTE flask-cors NO requirements.txt)
-# ============================================================================
 @app.after_request
 def adicionar_headers_cors(response):
     origin = request.headers.get("Origin", "*")
@@ -44,9 +41,6 @@ def adicionar_headers_cors(response):
     return response
 
 
-# ============================================================================
-# AUTENTICAÇÃO UNIFICADA (ARMAZENADA EM app.config PARA EVITAR IMPORT CIRCULAR)
-# ============================================================================
 def extrair_contexto_usuario():
     if session.get("usuario_id"):
         return {
@@ -88,16 +82,23 @@ app.config["LOGIN_REQUIRED_API"] = login_required_api
 app.config["GET_DB"] = get_db
 
 
-# ============================================================================
-# ROTAS BASE & LOGIN
-# ============================================================================
 @app.route("/")
 def home():
-    if os.path.exists(os.path.join("templates", "index.html")):
-        return render_template("index.html")
-    if os.path.exists("index.html"):
-        return send_from_directory(".", "index.html")
-    return jsonify({"status": "EDRAS 360° Online", "versao": "2.1"}), 200
+    caminhos_possiveis = [
+        os.path.join("static", "index.html"),
+        os.path.join("templates", "index.html"),
+        "index.html",
+    ]
+    for caminho in caminhos_possiveis:
+        if os.path.exists(caminho):
+            with open(caminho, "r", encoding="utf-8") as f:
+                return f.read(), 200, {"Content-Type": "text/html; charset=utf-8"}
+
+    return jsonify({
+        "status": "EDRAS 360° Online",
+        "versao": "2.2",
+        "aviso": "index.html não encontrado em static/index.html"
+    }), 200
 
 
 @app.route("/health")
@@ -180,9 +181,6 @@ def api_logout():
     return jsonify({"ok": True}), 200
 
 
-# ============================================================================
-# REGISTRO SEGURO DO BLUEPRINT DE CONSULTORIA (SEM IMPORTAÇÃO CIRCULAR)
-# ============================================================================
 try:
     from routes_consultoria import consultoria_bp
     app.register_blueprint(consultoria_bp)
