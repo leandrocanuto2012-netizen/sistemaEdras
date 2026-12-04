@@ -21,7 +21,7 @@
     body { margin: 0; background: var(--bg); color: var(--text); display: flex; min-height: 100vh; }
     aside {
       width: 240px; background: #0f172a; color: #f8fafc; padding: 20px 14px;
-      display: flex; flex-direction: column; gap: 8px;
+      display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;
     }
     .brand { font-size: 1.15rem; font-weight: 700; margin-bottom: 14px; padding: 0 8px; }
     .nav-btn {
@@ -29,11 +29,16 @@
       padding: 10px 12px; border-radius: 8px; cursor: pointer; font-size: 0.92rem;
     }
     .nav-btn.active, .nav-btn:hover { background: #1e293b; color: #fff; }
-    main { flex: 1; padding: 24px; max-width: 1360px; margin: 0 auto; width: 100%; }
+    main { flex: 1; padding: 24px; max-width: 1400px; margin: 0 auto; width: 100%; overflow-x: hidden; }
     .topbar {
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
       gap: 12px; margin-bottom: 20px;
     }
+    .filter-group {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      background: var(--card); border: 1px solid var(--border); padding: 8px 12px; border-radius: 10px;
+    }
+    .filter-label { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 18px; margin-top: 18px; }
     .card {
@@ -45,15 +50,15 @@
       font-weight: 700; padding: 4px 10px; border-radius: 999px; font-size: 0.9rem;
     }
     button.btn {
-      background: var(--primary); color: #fff; border: none; padding: 9px 14px;
-      border-radius: 8px; cursor: pointer; font-size: 0.88rem; font-weight: 600;
+      background: var(--primary); color: #fff; border: none; padding: 8px 14px;
+      border-radius: 8px; cursor: pointer; font-size: 0.86rem; font-weight: 600;
     }
     button.btn.secondary { background: #e2e8f0; color: var(--text); }
-    input[type="month"], input[type="email"], input[type="password"], input[type="text"] {
-      padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px;
-      background: #fff; color: var(--text); font-size: 0.9rem; width: 100%;
+    input[type="date"], input[type="email"], input[type="password"], input[type="text"] {
+      padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px;
+      background: #fff; color: var(--text); font-size: 0.86rem;
     }
-    .topbar input[type="month"] { width: auto; }
+    .auth-box input { width: 100%; padding: 9px 12px; }
     .item-row {
       border-bottom: 1px solid var(--border); padding: 10px 0;
       display: flex; justify-content: space-between; gap: 10px; align-items: flex-start;
@@ -63,6 +68,22 @@
     .badge-crit { background: #fee2e2; color: var(--danger); }
     .badge-opp { background: #dcfce7; color: var(--success); }
     .badge-ok { background: #e0f2fe; color: #0369a1; }
+
+    /* Tabela de Dados Considerados */
+    .table-wrap { width: 100%; overflow-x: auto; margin-top: 12px; }
+    table.data-table {
+      width: 100%; border-collapse: collapse; font-size: 0.84rem; text-align: left;
+    }
+    table.data-table th {
+      background: #f8fafc; color: var(--muted); font-weight: 600;
+      padding: 10px 12px; border-bottom: 2px solid var(--border); white-space: nowrap;
+    }
+    table.data-table td {
+      padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap;
+    }
+    table.data-table tr:hover td { background: #f8fafc; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+
     .auth-overlay {
       display: none; position: fixed; inset: 0; background: #0f172a;
       align-items: center; justify-content: center; z-index: 9999; padding: 16px;
@@ -94,10 +115,13 @@
     <div class="topbar">
       <div>
         <h1 style="margin:0; font-size:1.4rem;">Portal do Cliente — Consultoria Empresarial 360°</h1>
-        <small style="color:var(--muted);">Dados reais consolidados dos módulos ERP, CRM, WMS e SAP</small>
+        <small style="color:var(--muted);">Período analisado: <strong id="label-periodo-ativo">—</strong></small>
       </div>
-      <div class="no-print" style="display:flex; gap:8px; align-items:center;">
-        <input type="month" id="filtro-competencia" onchange="carregarTudo()" />
+      <div class="no-print filter-group">
+        <span class="filter-label">De:</span>
+        <input type="date" id="filtro-data-inicio" onchange="carregarTudo()" />
+        <span class="filter-label">Até:</span>
+        <input type="date" id="filtro-data-fim" onchange="carregarTudo()" />
         <button class="btn" onclick="recalcular360()">Recalcular Diagnóstico</button>
         <button class="btn secondary" onclick="window.print()">Relatório PDF</button>
       </div>
@@ -124,6 +148,41 @@
         <div class="card">
           <h3 style="margin-top:0; font-size:1rem;">Plano de Ação</h3>
           <canvas id="graficoPlano"></canvas>
+        </div>
+      </div>
+
+      <!-- Nova Tabela Transparente dos Dados Considerados -->
+      <div class="card" style="margin-top:18px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div>
+            <h3 style="margin:0; font-size:1rem;">Base de Dados Considerada no Diagnóstico (ERP · CRM · WMS · SAP)</h3>
+            <small style="color:var(--muted);">Indicadores mensais consolidados dentro do intervalo de datas selecionado</small>
+          </div>
+          <span id="badge-qtd-registros" class="badge badge-ok">0 competências</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Competência</th>
+                <th class="num">Faturamento Bruto</th>
+                <th class="num">CMV / Custos Var.</th>
+                <th class="num">Despesas Oper.</th>
+                <th class="num">Lucro Líquido</th>
+                <th class="num">Margem Líq.</th>
+                <th class="num">Caixa Proj. 30d</th>
+                <th class="num">Inadimplência</th>
+                <th class="num">Ticket Médio</th>
+                <th class="num">Conv. CRM</th>
+                <th class="num">Giro Estoque</th>
+                <th class="num">Ocup. WMS</th>
+                <th class="num">Rupturas</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-dados-body">
+              <tr><td colspan="13" style="color:var(--muted);">Carregando base de cálculo...</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
 
@@ -179,8 +238,24 @@
 
   <script>
     const charts = {};
-    const compInput = document.getElementById('filtro-competencia');
-    compInput.value = new Date().toISOString().slice(0, 7);
+    const dataInicioInput = document.getElementById('filtro-data-inicio');
+    const dataFimInput = document.getElementById('filtro-data-fim');
+
+    // Inicializa intervalo padrão: últimos 90 dias até hoje
+    const hoje = new Date();
+    const inicioPadrao = new Date(hoje.getFullYear(), hoje.getMonth() - 2, 1);
+    dataInicioInput.value = inicioPadrao.toISOString().slice(0, 10);
+    dataFimInput.value = hoje.toISOString().slice(0, 10);
+
+    const fmtMoeda = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const fmtPct = (v) => `${Number(v || 0).toFixed(2)}%`;
+    const fmtNum = (v) => Number(v || 0).toFixed(2);
+
+    function formatarDataBR(isoDate) {
+      if (!isoDate) return '—';
+      const [y, m, d] = isoDate.split('-');
+      return `${d}/${m}/${y}`;
+    }
 
     function getCsrfToken() {
       const m = document.cookie.match(/csrf_token=([^;]+)/);
@@ -264,11 +339,19 @@
     }
 
     async function recalcular360() {
+      const dataInicio = dataInicioInput.value;
+      const dataFim = dataFimInput.value;
+      const competencia = (dataFim || new Date().toISOString().slice(0, 10)).slice(0, 7);
+
       const resp = await fetch('/api/consultoria/recalcular', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrfToken() },
-        body: JSON.stringify({ competencia: compInput.value })
+        body: JSON.stringify({
+          data_inicio: dataInicio,
+          data_fim: dataFim,
+          competencia: competencia
+        })
       });
       if (resp.status === 401) {
         mostrarAuth('Sessão expirada. Entre novamente.');
@@ -291,9 +374,80 @@
       await carregarTudo();
     }
 
+    function renderizarTabelaDados(data, compInicio, compFim) {
+      const tbody = document.getElementById('tabela-dados-body');
+      const badge = document.getElementById('badge-qtd-registros');
+
+      // Aceita tanto data.indicadores (lista completa) quanto data.evolucao (fallback)
+      let linhas = Array.isArray(data.indicadores) ? data.indicadores : (Array.isArray(data.evolucao) ? data.evolucao : []);
+
+      // Filtra estritamente pelo intervalo de datas selecionado (YYYY-MM)
+      if (compInicio && compFim) {
+        linhas = linhas.filter(item => {
+          const c = item.competencia || '';
+          return c >= compInicio && c <= compFim;
+        });
+      }
+
+      badge.textContent = `${linhas.length} competência(s) no período`;
+
+      if (!linhas.length) {
+        tbody.innerHTML = `<tr><td colspan="13" style="color:var(--muted);">Nenhum indicador consolidado encontrado entre ${formatarDataBR(dataInicioInput.value)} e ${formatarDataBR(dataFimInput.value)}.</td></tr>`;
+        return linhas;
+      }
+
+      tbody.innerHTML = linhas.map(r => {
+        const fat = r.faturamento_bruto ?? r.faturamento ?? 0;
+        const cmv = r.custos_variaveis_cmv ?? r.cmv ?? 0;
+        const desp = r.despesas_operacionais ?? r.despesas ?? 0;
+        const lucro = r.lucro_liquido ?? 0;
+        const margem = r.margem_liquida_pct ?? (fat > 0 ? (lucro / fat) * 100 : 0);
+        const caixa = r.saldo_caixa_projetado_30d ?? 0;
+        const inad = r.taxa_inadimplencia_pct ?? 0;
+        const ticket = r.ticket_medio ?? 0;
+        const conv = r.taxa_conversao_funil_pct ?? 0;
+        const giro = r.giro_estoque ?? 0;
+        const ocup = r.ocupacao_armazem_pct ?? 0;
+        const rupt = r.itens_ruptura_estoque ?? 0;
+
+        return `
+          <tr>
+            <td><strong>${r.competencia || '—'}</strong></td>
+            <td class="num">${fmtMoeda(fat)}</td>
+            <td class="num">${fmtMoeda(cmv)}</td>
+            <td class="num">${fmtMoeda(desp)}</td>
+            <td class="num" style="font-weight:600; color:${lucro >= 0 ? 'var(--success)' : 'var(--danger)'};">${fmtMoeda(lucro)}</td>
+            <td class="num">${fmtPct(margem)}</td>
+            <td class="num">${fmtMoeda(caixa)}</td>
+            <td class="num" style="color:${inad > 5 ? 'var(--danger)' : 'inherit'};">${fmtPct(inad)}</td>
+            <td class="num">${fmtMoeda(ticket)}</td>
+            <td class="num">${fmtPct(conv)}</td>
+            <td class="num">${fmtNum(giro)}x</td>
+            <td class="num">${fmtPct(ocup)}</td>
+            <td class="num">${rupt}</td>
+          </tr>
+        `;
+      }).join('');
+
+      return linhas;
+    }
+
     async function carregarTudo() {
-      const comp = compInput.value;
-      const resp = await fetch(`/api/consultoria/resumo-360?competencia=${encodeURIComponent(comp)}`, {
+      const dataInicio = dataInicioInput.value;
+      const dataFim = dataFimInput.value;
+      const compInicio = dataInicio ? dataInicio.slice(0, 7) : '';
+      const compFim = dataFim ? dataFim.slice(0, 7) : '';
+
+      document.getElementById('label-periodo-ativo').textContent =
+        `${formatarDataBR(dataInicio)} até ${formatarDataBR(dataFim)}`;
+
+      const params = new URLSearchParams({
+        data_inicio: dataInicio,
+        data_fim: dataFim,
+        competencia: compFim
+      });
+
+      const resp = await fetch(`/api/consultoria/resumo-360?${params.toString()}`, {
         credentials: 'include'
       });
       if (resp.status === 401) {
@@ -311,6 +465,9 @@
         diag.parecer_consultor || diag.resumo_executivo ||
         'Diagnóstico calculado automaticamente com base nos dados reais do ERP, CRM, WMS e SAP.';
 
+      // Renderiza a tabela dos dados considerados e usa as linhas filtradas no gráfico de evolução
+      const linhasFiltradas = renderizarTabelaDados(data, compInicio, compFim);
+
       if (charts.saude) charts.saude.destroy();
       charts.saude = new Chart(document.getElementById('graficoSaude'), {
         type: 'radar',
@@ -326,15 +483,25 @@
         options: { scales: { r: { min: 0, max: 100 } } }
       });
 
-      const evolucao = Array.isArray(data.evolucao) ? data.evolucao : [];
+      const evolucaoBase = linhasFiltradas.length ? linhasFiltradas : (Array.isArray(data.evolucao) ? data.evolucao : []);
       if (charts.evolucao) charts.evolucao.destroy();
       charts.evolucao = new Chart(document.getElementById('graficoEvolucao'), {
         type: 'bar',
         data: {
-          labels: evolucao.map(x => x.competencia),
+          labels: evolucaoBase.map(x => x.competencia),
           datasets: [
-            { label: 'Faturamento (R$)', data: evolucao.map(x => x.faturamento || 0), backgroundColor: 'rgba(29, 78, 216, 0.7)' },
-            { label: 'Lucro Líquido (R$)', data: evolucao.map(x => x.lucro_liquido || 0), type: 'line', borderColor: '#059669', backgroundColor: '#059669' }
+            {
+              label: 'Faturamento (R$)',
+              data: evolucaoBase.map(x => x.faturamento_bruto ?? x.faturamento ?? 0),
+              backgroundColor: 'rgba(29, 78, 216, 0.7)'
+            },
+            {
+              label: 'Lucro Líquido (R$)',
+              data: evolucaoBase.map(x => x.lucro_liquido || 0),
+              type: 'line',
+              borderColor: '#059669',
+              backgroundColor: '#059669'
+            }
           ]
         }
       });
@@ -363,7 +530,7 @@
               </div>
               <small style="color:var(--muted);">${a.pilar}</small>
             </div>`).join('')
-        : '<p style="color:var(--muted);">Nenhum alerta automático pendente para esta competência.</p>';
+        : '<p style="color:var(--muted);">Nenhum alerta automático pendente para este período.</p>';
 
       const acoes = Array.isArray(data.acoes) ? data.acoes : [];
       const acEl = document.getElementById('lista-acoes');
