@@ -45,14 +45,15 @@
       font-weight: 700; padding: 4px 10px; border-radius: 999px; font-size: 0.9rem;
     }
     button.btn {
-      background: var(--primary); color: #fff; border: none; padding: 8px 14px;
-      border-radius: 8px; cursor: pointer; font-size: 0.88rem;
+      background: var(--primary); color: #fff; border: none; padding: 9px 14px;
+      border-radius: 8px; cursor: pointer; font-size: 0.88rem; font-weight: 600;
     }
     button.btn.secondary { background: #e2e8f0; color: var(--text); }
-    select, input[type="month"], input[type="email"], input[type="password"] {
-      padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px;
-      background: #fff; color: var(--text); font-size: 0.88rem;
+    input[type="month"], input[type="email"], input[type="password"], input[type="text"] {
+      padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px;
+      background: #fff; color: var(--text); font-size: 0.9rem; width: 100%;
     }
+    .topbar input[type="month"] { width: auto; }
     .item-row {
       border-bottom: 1px solid var(--border); padding: 10px 0;
       display: flex; justify-content: space-between; gap: 10px; align-items: flex-start;
@@ -62,20 +63,17 @@
     .badge-crit { background: #fee2e2; color: var(--danger); }
     .badge-opp { background: #dcfce7; color: var(--success); }
     .badge-ok { background: #e0f2fe; color: #0369a1; }
-    .alert-banner {
-      display: none; background: #fef3c7; border: 1px solid #f59e0b; color: #92400e;
-      padding: 12px 16px; border-radius: 10px; margin-bottom: 16px;
-      justify-content: space-between; align-items: center; gap: 12px;
-    }
-    .modal-backdrop {
-      display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.65);
+    .auth-overlay {
+      display: none; position: fixed; inset: 0; background: #0f172a;
       align-items: center; justify-content: center; z-index: 9999; padding: 16px;
     }
-    .modal-card {
-      background: #fff; border-radius: 14px; padding: 24px; max-width: 400px; width: 100%;
-      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2);
+    .auth-box {
+      background: #fff; border-radius: 14px; padding: 28px; max-width: 420px; width: 100%;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.45);
     }
-    @media print { aside, .no-print, .modal-backdrop { display: none !important; } main { padding: 0; } }
+    .auth-tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+    .auth-tabs button { flex: 1; }
+    @media print { aside, .no-print, .auth-overlay { display: none !important; } main { padding: 0; } }
   </style>
 </head>
 <body>
@@ -86,27 +84,19 @@
     <button class="nav-btn" onclick="mudarAba('crm', this)">CRM</button>
     <button class="nav-btn" onclick="mudarAba('wms', this)">WMS</button>
     <button class="nav-btn" onclick="mudarAba('sap', this)">SAP Contábil</button>
-    <div style="margin-top:auto; padding-top:12px; border-top:1px solid #1e293b;">
-      <button class="nav-btn" style="width:100%;" onclick="abrirModalLogin()">Trocar Sessão / Login</button>
+    <div style="margin-top:auto; padding-top:12px; border-top:1px solid #1e293b; font-size:0.8rem; color:#94a3b8;">
+      <div id="usuario-logado-nome" style="margin-bottom:8px;">Não autenticado</div>
+      <button class="nav-btn" style="width:100%; background:#1e293b;" onclick="sair()">Sair / Trocar Conta</button>
     </div>
   </aside>
 
   <main>
-    <div id="banner-status" class="alert-banner no-print">
-      <span id="banner-mensagem">Sessão não autenticada no servidor.</span>
-      <button class="btn" onclick="abrirModalLogin()">Fazer Login</button>
-    </div>
-
     <div class="topbar">
       <div>
         <h1 style="margin:0; font-size:1.4rem;">Portal do Cliente — Consultoria Empresarial 360°</h1>
         <small style="color:var(--muted);">Dados reais consolidados dos módulos ERP, CRM, WMS e SAP</small>
       </div>
-      <div class="no-print" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-        <select id="filtro-empresa" onchange="carregarTudo()" title="Selecionar Empresa">
-          <option value="1">Empresa 1 — Assados & Empório SJP</option>
-          <option value="2">Empresa 2 — TransSul Logística</option>
-        </select>
+      <div class="no-print" style="display:flex; gap:8px; align-items:center;">
         <input type="month" id="filtro-competencia" onchange="carregarTudo()" />
         <button class="btn" onclick="recalcular360()">Recalcular Diagnóstico</button>
         <button class="btn secondary" onclick="window.print()">Relatório PDF</button>
@@ -155,25 +145,41 @@
     <section id="tab-sap" style="display:none;"><div class="card"><h3>Módulo SAP Contábil & Fiscal</h3><p style="color:var(--muted);">Partidas dobradas, fechamento por competência, balancete e DRE.</p></div></section>
   </main>
 
-  <!-- Modal de Autenticação para resolver erro 401 -->
-  <div id="modal-login" class="modal-backdrop">
-    <div class="modal-card">
-      <h3 style="margin-top:0;">Acesso ao EDRAS SaaS</h3>
-      <p style="font-size:0.86rem; color:var(--muted);">Entre com o usuário cadastrado para liberar a consulta à API.</p>
-      <div style="display:flex; flex-direction:column; gap:10px; margin-top:14px;">
-        <input type="email" id="login-email" value="consultoria@edras.com.br" placeholder="E-mail" />
-        <input type="password" id="login-senha" value="123456" placeholder="Senha" />
-        <div id="login-erro" style="color:var(--danger); font-size:0.82rem; display:none;"></div>
-        <button class="btn" onclick="efetuarLogin()">Entrar no Sistema</button>
-        <button class="btn secondary" onclick="fecharModalLogin()">Fechar</button>
+  <!-- Tela de Login / Cadastro integrada ao saas.py -->
+  <div id="auth-overlay" class="auth-overlay">
+    <div class="auth-box">
+      <h2 style="margin:0 0 6px;">EDRAS SaaS 360°</h2>
+      <p style="margin:0 0 16px; color:var(--muted); font-size:0.88rem;">Acesse o painel da sua empresa ou crie uma conta Trial.</p>
+
+      <div class="auth-tabs">
+        <button id="btn-tab-login" class="btn" onclick="alternarAuth('login')">Entrar</button>
+        <button id="btn-tab-reg" class="btn secondary" onclick="alternarAuth('registro')">Criar Conta</button>
       </div>
+
+      <div id="form-login" style="display:flex; flex-direction:column; gap:10px;">
+        <input type="email" id="login-email" value="financeiro@assadossjp.com.br" placeholder="E-mail" />
+        <input type="password" id="login-senha" value="123456" placeholder="Senha" />
+        <button class="btn" onclick="fazerLogin()">Entrar no Portal</button>
+        <small style="color:var(--muted); font-size:0.78rem;">
+          Cliente: <code>financeiro@assadossjp.com.br</code> · Consultor: <code>consultoria@edras.com.br</code> · Senha: <code>123456</code>
+        </small>
+      </div>
+
+      <div id="form-registro" style="display:none; flex-direction:column; gap:10px;">
+        <input type="text" id="reg-empresa" placeholder="Nome da Empresa" />
+        <input type="text" id="reg-nome" placeholder="Seu Nome Completo" />
+        <input type="email" id="reg-email" placeholder="E-mail corporativo" />
+        <input type="password" id="reg-senha" placeholder="Senha (mín. 6 caracteres)" />
+        <button class="btn" onclick="fazerRegistro()">Criar Conta Grátis (14 dias)</button>
+      </div>
+
+      <div id="auth-erro" style="color:var(--danger); font-size:0.84rem; margin-top:12px; display:none;"></div>
     </div>
   </div>
 
   <script>
     const charts = {};
     const compInput = document.getElementById('filtro-competencia');
-    const empresaSelect = document.getElementById('filtro-empresa');
     compInput.value = new Date().toISOString().slice(0, 7);
 
     function getCsrfToken() {
@@ -181,52 +187,73 @@
       return m ? decodeURIComponent(m[1]) : '';
     }
 
-    function abrirModalLogin(msg) {
+    function alternarAuth(modo) {
+      const isLogin = modo === 'login';
+      document.getElementById('form-login').style.display = isLogin ? 'flex' : 'none';
+      document.getElementById('form-registro').style.display = isLogin ? 'none' : 'flex';
+      document.getElementById('btn-tab-login').className = isLogin ? 'btn' : 'btn secondary';
+      document.getElementById('btn-tab-reg').className = isLogin ? 'btn secondary' : 'btn';
+      document.getElementById('auth-erro').style.display = 'none';
+    }
+
+    function mostrarAuth(msg) {
+      const err = document.getElementById('auth-erro');
       if (msg) {
-        const errEl = document.getElementById('login-erro');
-        errEl.textContent = msg;
-        errEl.style.display = 'block';
+        err.textContent = msg;
+        err.style.display = 'block';
+      } else {
+        err.style.display = 'none';
       }
-      document.getElementById('modal-login').style.display = 'flex';
+      document.getElementById('auth-overlay').style.display = 'flex';
     }
 
-    function fecharModalLogin() {
-      document.getElementById('modal-login').style.display = 'none';
+    function ocultarAuth() {
+      document.getElementById('auth-overlay').style.display = 'none';
     }
 
-    function mostrarBanner(msg) {
-      const b = document.getElementById('banner-status');
-      document.getElementById('banner-mensagem').textContent = msg;
-      b.style.display = 'flex';
-    }
-
-    function ocultarBanner() {
-      document.getElementById('banner-status').style.display = 'none';
-    }
-
-    async function efetuarLogin() {
+    async function fazerLogin() {
       const email = document.getElementById('login-email').value.trim();
       const senha = document.getElementById('login-senha').value;
-      const empresa_id = Number(empresaSelect.value || 1);
-
-      const rotasLogin = ['/api/login', '/api/auth/login', '/login'];
-      for (const rota of rotasLogin) {
-        try {
-          const r = await fetch(rota, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrfToken() },
-            body: JSON.stringify({ email, senha, password: senha, empresa_id })
-          });
-          if (r.ok) {
-            fecharModalLogin();
-            ocultarBanner();
-            await carregarTudo();
-            return;
-          }
-        } catch (e) { /* tenta próxima rota */ }
+      const resp = await fetch('/api/saas/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, senha })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        mostrarAuth(data.erro || 'Falha ao autenticar.');
+        return;
       }
-      abrirModalLogin('Não foi possível autenticar. Verifique a rota de login no app.py.');
+      ocultarAuth();
+      await iniciarApp();
+    }
+
+    async function fazerRegistro() {
+      const payload = {
+        nome_empresa: document.getElementById('reg-empresa').value.trim(),
+        nome_usuario: document.getElementById('reg-nome').value.trim(),
+        email: document.getElementById('reg-email').value.trim(),
+        senha: document.getElementById('reg-senha').value
+      };
+      const resp = await fetch('/api/saas/registro', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        mostrarAuth(data.erro || 'Não foi possível criar a conta.');
+        return;
+      }
+      ocultarAuth();
+      await iniciarApp();
+    }
+
+    async function sair() {
+      await fetch('/api/saas/logout', { method: 'POST', credentials: 'include' });
+      mostrarAuth();
     }
 
     function mudarAba(aba, btn) {
@@ -240,18 +267,11 @@
       const resp = await fetch('/api/consultoria/recalcular', {
         method: 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRF-Token': getCsrfToken(),
-          'X-Empresa-Id': empresaSelect.value
-        },
-        body: JSON.stringify({
-          competencia: compInput.value,
-          empresa_id: Number(empresaSelect.value)
-        })
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrfToken() },
+        body: JSON.stringify({ competencia: compInput.value })
       });
       if (resp.status === 401) {
-        abrirModalLogin('Sessão expirada (401). Faça login para recalcular.');
+        mostrarAuth('Sessão expirada. Entre novamente.');
         return;
       }
       await carregarTudo();
@@ -261,15 +281,11 @@
       const resp = await fetch(`/api/consultoria/acoes/${id}/progresso`, {
         method: 'PATCH',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRF-Token': getCsrfToken(),
-          'X-Empresa-Id': empresaSelect.value
-        },
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrfToken() },
         body: JSON.stringify({ status, percentual_conclusao: pct })
       });
       if (resp.status === 401) {
-        abrirModalLogin('Sessão expirada (401). Faça login para atualizar a ação.');
+        mostrarAuth('Sessão expirada. Entre novamente.');
         return;
       }
       await carregarTudo();
@@ -277,110 +293,107 @@
 
     async function carregarTudo() {
       const comp = compInput.value;
-      const empId = empresaSelect.value;
-
-      try {
-        const resp = await fetch(`/api/consultoria/resumo-360?competencia=${encodeURIComponent(comp)}&empresa_id=${encodeURIComponent(empId)}`, {
-          credentials: 'include',
-          headers: { 'X-Empresa-Id': empId }
-        });
-
-        if (resp.status === 401) {
-          document.getElementById('parecer-texto').textContent = 'Acesso bloqueado (401). Autentique-se para carregar os indicadores.';
-          mostrarBanner('Você não está autenticado (HTTP 401). Clique em "Fazer Login" para iniciar a sessão.');
-          abrirModalLogin();
-          return;
-        }
-
-        if (!resp.ok) {
-          document.getElementById('parecer-texto').textContent = `Erro ao carregar dados da API (HTTP ${resp.status}).`;
-          return;
-        }
-
-        ocultarBanner();
-        const data = await resp.json();
-        const diag = data.diagnostico || {};
-        const p = diag.pilares || { financeiro: 0, comercial: 0, operacional: 0, administrativo: 0 };
-
-        document.getElementById('score-geral').textContent = Number(diag.score_geral || 0).toFixed(1);
-        document.getElementById('parecer-texto').textContent =
-          diag.parecer_consultor || diag.resumo_executivo ||
-          'Diagnóstico calculado automaticamente com base nos dados reais do ERP, CRM, WMS e SAP.';
-
-        if (charts.saude) charts.saude.destroy();
-        charts.saude = new Chart(document.getElementById('graficoSaude'), {
-          type: 'radar',
-          data: {
-            labels: ['Financeiro', 'Comercial', 'Operacional', 'Administrativo'],
-            datasets: [{
-              label: 'Pontuação (0-100)',
-              data: [p.financeiro || 0, p.comercial || 0, p.operacional || 0, p.administrativo || 0],
-              backgroundColor: 'rgba(29, 78, 216, 0.18)',
-              borderColor: '#1d4ed8'
-            }]
-          },
-          options: { scales: { r: { min: 0, max: 100 } } }
-        });
-
-        const evolucao = Array.isArray(data.evolucao) ? data.evolucao : [];
-        if (charts.evolucao) charts.evolucao.destroy();
-        charts.evolucao = new Chart(document.getElementById('graficoEvolucao'), {
-          type: 'bar',
-          data: {
-            labels: evolucao.map(x => x.competencia),
-            datasets: [
-              { label: 'Faturamento (R$)', data: evolucao.map(x => x.faturamento || 0), backgroundColor: 'rgba(29, 78, 216, 0.7)' },
-              { label: 'Lucro Líquido (R$)', data: evolucao.map(x => x.lucro_liquido || 0), type: 'line', borderColor: '#059669', backgroundColor: '#059669' }
-            ]
-          }
-        });
-
-        const pa = data.plano_acao_resumo || { CONCLUIDO: 0, EM_ANDAMENTO: 0, PENDENTE: 0, ATRASADO: 0 };
-        if (charts.plano) charts.plano.destroy();
-        charts.plano = new Chart(document.getElementById('graficoPlano'), {
-          type: 'doughnut',
-          data: {
-            labels: ['Concluídas', 'Em Andamento', 'Pendentes', 'Atrasadas'],
-            datasets: [{
-              data: [pa.CONCLUIDO || 0, pa.EM_ANDAMENTO || 0, pa.PENDENTE || 0, pa.ATRASADO || 0],
-              backgroundColor: ['#059669', '#2563eb', '#d97706', '#dc2626']
-            }]
-          }
-        });
-
-        const achados = Array.isArray(data.achados) ? data.achados : [];
-        const achEl = document.getElementById('lista-achados');
-        achEl.innerHTML = achados.length
-          ? achados.map(a => `
-              <div class="item-row">
-                <div>
-                  <strong>${a.titulo}</strong> <span class="badge ${a.tipo === 'OPORTUNIDADE' ? 'badge-opp' : 'badge-crit'}">${a.tipo}</span>
-                  <div style="font-size:0.86rem; color:var(--muted); margin-top:4px;">${a.descricao}</div>
-                </div>
-                <small style="color:var(--muted);">${a.pilar}</small>
-              </div>`).join('')
-          : '<p style="color:var(--muted);">Nenhum alerta automático pendente para esta competência.</p>';
-
-        const acoes = Array.isArray(data.acoes) ? data.acoes : [];
-        const acEl = document.getElementById('lista-acoes');
-        acEl.innerHTML = acoes.length
-          ? acoes.map(c => `
-              <div class="item-row">
-                <div>
-                  <strong>${c.titulo}</strong> <span class="badge badge-ok">${c.prioridade}</span>
-                  <div style="font-size:0.84rem; color:var(--muted); margin-top:4px;">
-                    Resp.: ${c.responsavel_nome} · Prazo: ${c.prazo} · Status: <strong>${c.status}</strong> (${c.percentual_conclusao}%)
-                  </div>
-                </div>
-                <button class="btn secondary" onclick="atualizarProgresso(${c.id}, 'CONCLUIDO', 100)">Concluir</button>
-              </div>`).join('')
-          : '<p style="color:var(--muted);">Nenhuma ação cadastrada no plano de ação.</p>';
-      } catch (err) {
-        document.getElementById('parecer-texto').textContent = 'Falha de comunicação com o servidor Flask.';
+      const resp = await fetch(`/api/consultoria/resumo-360?competencia=${encodeURIComponent(comp)}`, {
+        credentials: 'include'
+      });
+      if (resp.status === 401) {
+        mostrarAuth();
+        return;
       }
+      if (!resp.ok) return;
+
+      const data = await resp.json();
+      const diag = data.diagnostico || {};
+      const p = diag.pilares || { financeiro: 0, comercial: 0, operacional: 0, administrativo: 0 };
+
+      document.getElementById('score-geral').textContent = Number(diag.score_geral || 0).toFixed(1);
+      document.getElementById('parecer-texto').textContent =
+        diag.parecer_consultor || diag.resumo_executivo ||
+        'Diagnóstico calculado automaticamente com base nos dados reais do ERP, CRM, WMS e SAP.';
+
+      if (charts.saude) charts.saude.destroy();
+      charts.saude = new Chart(document.getElementById('graficoSaude'), {
+        type: 'radar',
+        data: {
+          labels: ['Financeiro', 'Comercial', 'Operacional', 'Administrativo'],
+          datasets: [{
+            label: 'Pontuação (0-100)',
+            data: [p.financeiro || 0, p.comercial || 0, p.operacional || 0, p.administrativo || 0],
+            backgroundColor: 'rgba(29, 78, 216, 0.18)',
+            borderColor: '#1d4ed8'
+          }]
+        },
+        options: { scales: { r: { min: 0, max: 100 } } }
+      });
+
+      const evolucao = Array.isArray(data.evolucao) ? data.evolucao : [];
+      if (charts.evolucao) charts.evolucao.destroy();
+      charts.evolucao = new Chart(document.getElementById('graficoEvolucao'), {
+        type: 'bar',
+        data: {
+          labels: evolucao.map(x => x.competencia),
+          datasets: [
+            { label: 'Faturamento (R$)', data: evolucao.map(x => x.faturamento || 0), backgroundColor: 'rgba(29, 78, 216, 0.7)' },
+            { label: 'Lucro Líquido (R$)', data: evolucao.map(x => x.lucro_liquido || 0), type: 'line', borderColor: '#059669', backgroundColor: '#059669' }
+          ]
+        }
+      });
+
+      const pa = data.plano_acao_resumo || { CONCLUIDO: 0, EM_ANDAMENTO: 0, PENDENTE: 0, ATRASADO: 0 };
+      if (charts.plano) charts.plano.destroy();
+      charts.plano = new Chart(document.getElementById('graficoPlano'), {
+        type: 'doughnut',
+        data: {
+          labels: ['Concluídas', 'Em Andamento', 'Pendentes', 'Atrasadas'],
+          datasets: [{
+            data: [pa.CONCLUIDO || 0, pa.EM_ANDAMENTO || 0, pa.PENDENTE || 0, pa.ATRASADO || 0],
+            backgroundColor: ['#059669', '#2563eb', '#d97706', '#dc2626']
+          }]
+        }
+      });
+
+      const achados = Array.isArray(data.achados) ? data.achados : [];
+      const achEl = document.getElementById('lista-achados');
+      achEl.innerHTML = achados.length
+        ? achados.map(a => `
+            <div class="item-row">
+              <div>
+                <strong>${a.titulo}</strong> <span class="badge ${a.tipo === 'OPORTUNIDADE' ? 'badge-opp' : 'badge-crit'}">${a.tipo}</span>
+                <div style="font-size:0.86rem; color:var(--muted); margin-top:4px;">${a.descricao}</div>
+              </div>
+              <small style="color:var(--muted);">${a.pilar}</small>
+            </div>`).join('')
+        : '<p style="color:var(--muted);">Nenhum alerta automático pendente para esta competência.</p>';
+
+      const acoes = Array.isArray(data.acoes) ? data.acoes : [];
+      const acEl = document.getElementById('lista-acoes');
+      acEl.innerHTML = acoes.length
+        ? acoes.map(c => `
+            <div class="item-row">
+              <div>
+                <strong>${c.titulo}</strong> <span class="badge badge-ok">${c.prioridade}</span>
+                <div style="font-size:0.84rem; color:var(--muted); margin-top:4px;">
+                  Resp.: ${c.responsavel_nome} · Prazo: ${c.prazo} · Status: <strong>${c.status}</strong> (${c.percentual_conclusao}%)
+                </div>
+              </div>
+              <button class="btn secondary" onclick="atualizarProgresso(${c.id}, 'CONCLUIDO', 100)">Concluir</button>
+            </div>`).join('')
+        : '<p style="color:var(--muted);">Nenhuma ação cadastrada no plano de ação.</p>';
     }
 
-    carregarTudo();
+    async function iniciarApp() {
+      const sResp = await fetch('/api/saas/sessao', { credentials: 'include' });
+      const sessao = await sResp.json().catch(() => ({}));
+      if (!sessao.autenticado) {
+        mostrarAuth();
+        return;
+      }
+      document.getElementById('usuario-logado-nome').textContent = `${sessao.usuario.nome} (${sessao.usuario.perfil})`;
+      ocultarAuth();
+      await recalcular360();
+    }
+
+    iniciarApp();
   </script>
 </body>
 </html>
