@@ -1,6 +1,5 @@
 import os
 import re
-import json
 from functools import wraps
 from datetime import datetime
 from flask import Blueprint, request, jsonify, current_app
@@ -48,9 +47,6 @@ def _resolver_empresa_id(cur):
     return os.getenv("DEFAULT_EMPRESA_ID", "00000000-0000-0000-0000-000000000001")
 
 
-# ============================================================================
-# MOTOR DE INTELIGÊNCIA EMPRESARIAL 360° (EDRAS BRAIN + ERP + e-CAC + OF)
-# ============================================================================
 class DiagnosticoEngine:
     def __init__(self, conn, empresa_id: str, competencia: str):
         self.conn = conn
@@ -260,9 +256,6 @@ class DiagnosticoEngine:
             }
 
 
-# ============================================================================
-# ENDPOINTS API CONSULTORIA 360°
-# ============================================================================
 @consultoria_bp.route("/api/consultoria/resumo-360", methods=["GET", "OPTIONS"])
 @login_required_api
 def resumo_360():
@@ -294,9 +287,6 @@ def recalcular_360():
         return jsonify({"erro": str(e)}), 500
 
 
-# ============================================================================
-# ENDPOINTS API INTEGRAÇÕES: e-CAC & OPEN FINANCE
-# ============================================================================
 @consultoria_bp.route("/api/integracoes/ecac", methods=["POST", "OPTIONS"])
 @login_required_api
 def salvar_ecac():
@@ -374,9 +364,6 @@ def upload_ofx_open_finance():
     }), 200
 
 
-# ============================================================================
-# ENDPOINT ADMINISTRADOR: CARTEIRA 360° & RADAR DE OPORTUNIDADES GRANDES
-# ============================================================================
 @consultoria_bp.route("/api/admin/carteira-360", methods=["GET", "OPTIONS"])
 @login_required_api
 def admin_carteira_360():
