@@ -47,11 +47,15 @@ def _resolver_empresa_id(cur):
     return os.getenv("DEFAULT_EMPRESA_ID", "00000000-0000-0000-0000-000000000001")
 
 
+# ============================================================================
+# MOTOR DE INTELIGÊNCIA EMPRESARIAL 360° (EDRAS BRAIN + ERP + e-CAC + OF)
+# ============================================================================
 class DiagnosticoEngine:
-    def __init__(self, conn, empresa_id: str, competencia: str):
+    def __init__(self, conn, empresa_id: str, data_inicio: str, data_fim: str):
         self.conn = conn
         self.empresa_id = empresa_id
-        self.competencia = competencia
+        self.data_inicio = data_inicio
+        self.data_fim = data_fim
 
     def _tabela_existe(self, cur, nome_tabela: str) -> bool:
         cur.execute("SELECT to_regclass(%s) AS reg", (f"public.{nome_tabela}",))
@@ -90,8 +94,9 @@ class DiagnosticoEngine:
                     COALESCE(SUM(CASE WHEN tipo IN ('DESPESA', 'DEBITO', 'CUSTO') THEN valor ELSE 0 END), 0) AS despesas
                 FROM public.lancamentos_contabeis
                 WHERE empresa_id::text = %s
-                  AND TO_CHAR(data_lancamento, 'YYYY-MM') = %s
-            """, (self.empresa_id, self.competencia))
+                  AND data_lancamento >= %s::date
+                  AND data_lancamento <= %s::date
+            """, (self.empresa_id, self.data_inicio, self.data_fim))
             row = cur.fetchone()
             if row and float(row["receitas"]) > 0:
                 metricas["receita_bruta"] = float(row["receitas"])
@@ -229,7 +234,8 @@ class DiagnosticoEngine:
             return {
                 "ok": True,
                 "empresa_id": self.empresa_id,
-                "competencia": self.competencia,
+                "data_inicio": self.data_inicio,
+                "data_fim": self.data_fim,
                 "score_geral": score_geral,
                 "scores_pilares": scores_pilares,
                 "receita_bruta": m["receita_bruta"],
@@ -256,15 +262,19 @@ class DiagnosticoEngine:
             }
 
 
+# ============================================================================
+# ENDPOINTS API CONSULTORIA 360°
+# ============================================================================
 @consultoria_bp.route("/api/consultoria/resumo-360", methods=["GET", "OPTIONS"])
 @login_required_api
 def resumo_360():
-    competencia = request.args.get("competencia") or datetime.now().strftime("%Y-%m")
+    data_inicio = request.args.get("data_inicio") or "2026-09-01"
+    data_fim = request.args.get("data_fim") or datetime.now().strftime("%Y-%m-%d")
     try:
         with get_db() as conn:
             with conn.cursor() as cur:
                 empresa_id = _resolver_empresa_id(cur)
-            engine = DiagnosticoEngine(conn, empresa_id, competencia)
+            engine = DiagnosticoEngine(conn, empresa_id, data_inicio, data_fim)
             resultado = engine.executar_diagnostico_360()
             return jsonify(resultado), 200
     except Exception as e:
@@ -275,23 +285,28 @@ def resumo_360():
 @login_required_api
 def recalcular_360():
     data = request.get_json(silent=True) or {}
-    competencia = data.get("competencia") or datetime.now().strftime("%Y-%m")
+    data_inicio = data.get("data_inicio") or "2026-09-01"
+    data_fim = data.get("data_fim") or datetime.now().strftime("%Y-%m-%d")
     try:
         with get_db() as conn:
             with conn.cursor() as cur:
                 empresa_id = _resolver_empresa_id(cur)
-            engine = DiagnosticoEngine(conn, empresa_id, competencia)
+            engine = DiagnosticoEngine(conn, empresa_id, data_inicio, data_fim)
             resultado = engine.executar_diagnostico_360()
             return jsonify(resultado), 200
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
 
 
+# ============================================================================
+# ENDPOINTS API INTEGRAÇÕES: e-CAC & OPEN FINANCE
+# ============================================================================
 @consultoria_bp.route("/api/integracoes/ecac", methods=["POST", "OPTIONS"])
 @login_required_api
 def salvar_ecac():
     data = request.get_json(silent=True) or {}
-    competencia = data.get("competencia") or datetime.now().strftime("%Y-%m")
+    data_fim = data.get("data_fim") or datetime.now().strftime("%Y-%m-%d")
+    competencia = data.get("competencia") or data_fim[:7]
     regime = data.get("regime_tributario", "SIMPLES_NACIONAL")
     aliquota = float(data.get("aliquota_efetiva_pct", 8.5))
     status_cnd = data.get("status_cnd", "REGULAR")
@@ -364,10 +379,16 @@ def upload_ofx_open_finance():
     }), 200
 
 
+# ============================================================================
+# ENDPOINT ADMINISTRADOR: CARTEIRA 360° & RADAR DE OPORTUNIDADES GRANDES
+# ============================================================================
 @consultoria_bp.route("/api/admin/carteira-360", methods=["GET", "OPTIONS"])
 @login_required_api
 def admin_carteira_360():
+    data_inicio = request.args.get("data_inicio") or "2026-09-01"
+    data_fim = request.args.get("data_fim") or datetime.now().strftime("%Y-%m-%d")
     empresas_resultado = []
+
     try:
         with get_db() as conn, conn.cursor() as cur:
             cur.execute("SELECT to_regclass('public.empresas') AS exists")
@@ -379,7 +400,7 @@ def admin_carteira_360():
 
             for emp in lista_emp:
                 emp_id = str(emp["id"])
-                engine = DiagnosticoEngine(conn, emp_id, datetime.now().strftime("%Y-%m"))
+                engine = DiagnosticoEngine(conn, emp_id, data_inicio, data_fim)
                 diag = engine.executar_diagnostico_360()
 
                 fat = diag["receita_bruta"]
