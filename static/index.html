@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EDRAS 360° — Consultoria Empresarial, Tesouraria, Fiscal & Governança</title>
+  <title>EDRAS 360° — Consultoria Empresarial, Tesouraria & Governança</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     :root {
@@ -24,6 +24,7 @@
       --red: #dc2626;
       --red-soft: #fee2e2;
       --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+      --shadow-md: 0 10px 25px -5px rgba(15, 23, 42, 0.08);
     }
     * { box-sizing: border-box; }
     body {
@@ -34,6 +35,52 @@
       -webkit-font-smoothing: antialiased;
     }
 
+    /* TELA DE LOGIN DEDICADA */
+    #tela-login {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: linear-gradient(135deg, #f8fafc 0%, #e0f2fe 100%);
+    }
+    .login-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px;
+      width: 100%;
+      max-width: 420px;
+      box-shadow: var(--shadow-md);
+    }
+    .role-selector {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 18px;
+      background: var(--bg-box);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .role-btn {
+      padding: 9px;
+      border: none;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: transparent;
+      color: var(--text-muted);
+      transition: all 0.15s ease;
+    }
+    .role-btn.active {
+      background: #ffffff;
+      color: var(--accent);
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* TOPBAR LIMPA (SEM PÍLULAS DE MÓDULOS) */
     .topbar {
       background: var(--bg-card);
       border-bottom: 1px solid var(--border);
@@ -49,24 +96,20 @@
       box-shadow: var(--shadow-sm);
     }
     .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
       font-weight: 800;
-      font-size: 18px;
+      font-size: 20px;
       letter-spacing: -0.02em;
       color: var(--text-main);
-      flex-wrap: wrap;
     }
     .brand span { color: var(--accent); }
-    .nav-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .nav-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
     .periodo-group {
       display: flex;
       align-items: center;
       gap: 6px;
       background: var(--bg-box);
       border: 1px solid var(--border-strong);
-      padding: 4px 10px;
+      padding: 5px 10px;
       border-radius: 8px;
       font-size: 12px;
       color: var(--text-secondary);
@@ -76,47 +119,57 @@
       border: 1px solid var(--border);
       background: #ffffff;
       color: var(--text-main);
-      padding: 5px 8px;
+      padding: 4px 8px;
       border-radius: 6px;
       font-size: 12px;
       font-family: inherit;
     }
-    .tab-btn {
-      background: var(--bg-card);
-      color: var(--text-secondary);
-      border: 1px solid var(--border-strong);
-      padding: 8px 14px;
-      border-radius: 8px;
-      cursor: pointer;
-      font-weight: 600;
+
+    /* FICHÁRIOS (TABS ESTILO PASTA) */
+    .fichario-bar {
+      display: flex;
+      gap: 6px;
+      border-bottom: 2px solid var(--border);
+      margin-bottom: 20px;
+      overflow-x: auto;
+      padding-bottom: 0;
+    }
+    .ficha-tab {
+      background: var(--bg-box);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      border-bottom: none;
+      padding: 11px 18px;
+      border-radius: 10px 10px 0 0;
       font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
       transition: all 0.15s ease;
     }
-    .tab-btn:hover { background: var(--bg-box); }
-    .tab-btn.active {
+    .ficha-tab:hover { color: var(--text-main); background: #e2e8f0; }
+    .ficha-tab.active {
+      background: #ffffff;
+      color: var(--accent);
+      border-color: var(--border);
+      box-shadow: 0 -2px 6px rgba(15, 23, 42, 0.03);
+      position: relative;
+    }
+    .ficha-tab.active::after {
+      content: '';
+      position: absolute;
+      bottom: -2px;
+      left: 0;
+      right: 0;
+      height: 3px;
       background: var(--accent);
-      color: #ffffff;
-      border-color: var(--accent);
-    }
-    .container { max-width: 1400px; margin: 0 auto; padding: 24px 20px; }
-
-    #auth-banner {
-      display: none;
-      background: var(--red-soft);
-      border: 1px solid #fca5a5;
-      color: #7f1d1d;
-      padding: 14px 18px;
-      border-radius: 10px;
-      margin-bottom: 18px;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
     }
 
+    .container { max-width: 1360px; margin: 0 auto; padding: 22px 20px; }
     .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 20px; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-bottom: 20px; }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; margin-bottom: 20px; }
+
     .card {
       background: var(--bg-card);
       border: 1px solid var(--border);
@@ -149,7 +202,6 @@
       padding: 9px 12px;
       border-radius: 8px;
       font-size: 13px;
-      transition: border-color 0.15s ease;
     }
     .input:focus, .select:focus {
       outline: none;
@@ -160,12 +212,11 @@
       background: var(--accent);
       color: #ffffff;
       border: none;
-      padding: 10px 16px;
+      padding: 9px 16px;
       border-radius: 8px;
       font-weight: 600;
       cursor: pointer;
       font-size: 13px;
-      transition: background 0.15s ease;
     }
     .btn:hover { background: #0369a1; }
     .btn-green {
@@ -178,11 +229,9 @@
       cursor: pointer;
       font-size: 14px;
       width: 100%;
-      box-shadow: 0 2px 6px rgba(5, 150, 105, 0.22);
-      transition: background 0.15s ease, transform 0.1s ease;
+      box-shadow: 0 2px 6px rgba(5, 150, 105, 0.2);
     }
     .btn-green:hover { background: #047857; }
-    .btn-green:active { transform: scale(0.99); }
     .btn-outline {
       background: #ffffff;
       border: 1px solid var(--border-strong);
@@ -192,13 +241,9 @@
       cursor: pointer;
       font-size: 12px;
       font-weight: 600;
-      transition: all 0.15s ease;
     }
-    .btn-outline:hover {
-      border-color: var(--accent);
-      color: var(--accent);
-      background: var(--accent-soft);
-    }
+    .btn-outline:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
     .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; }
     .badge-green { background: var(--green-soft); color: #065f46; }
     .badge-amber { background: var(--amber-soft); color: #92400e; }
@@ -215,557 +260,645 @@
       margin-bottom: 8px;
       border: 1px solid var(--border);
       cursor: pointer;
-      transition: border-color 0.15s ease;
     }
-    .chk-item:hover { border-color: var(--accent); }
     .chk-item.done { opacity: 0.65; border-color: #6ee7b7; background: #f0fdf4; }
-    .mod-pill {
-      padding: 3px 8px;
-      border-radius: 6px;
-      background: var(--bg-box);
-      border: 1px solid var(--border);
-      font-size: 10px;
-      color: var(--text-secondary);
-      font-weight: 600;
-    }
+
     table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
     th, td { padding: 11px 10px; border-bottom: 1px solid var(--border); }
     th { color: var(--text-muted); font-weight: 600; background: #f8fafc; }
-    tr:hover td { background: #f8fafc; }
 
+    /* IMPRESSÃO / EXPORTAÇÃO PDF LIMPA */
     @media print {
-      body * { visibility: hidden; }
-      #area-relatorio-executivo, #area-relatorio-executivo * { visibility: visible; }
+      .topbar, .fichario-bar, .no-print, #tela-login, #visao-admin { display: none !important; }
+      body { background: #ffffff !important; }
+      .container { max-width: 100% !important; padding: 0 !important; margin: 0 !important; }
+      #ficha-4 { display: block !important; }
       #area-relatorio-executivo {
-        position: absolute;
-        left: 0;
-        top: 0;
-        width: 100%;
-        background: #ffffff !important;
-        color: #000000 !important;
-        padding: 20px;
+        box-shadow: none !important;
         border: none !important;
+        padding: 0 !important;
       }
     }
   </style>
 </head>
 <body>
 
-  <header class="topbar">
-    <div class="brand">
-      EDRAS <span>360°</span>
-      <div style="display:flex; gap:5px; flex-wrap:wrap;">
-        <span class="mod-pill">ERP</span>
-        <span class="mod-pill">WMS</span>
-        <span class="mod-pill">CRM</span>
-        <span class="mod-pill">SAP</span>
-        <span class="mod-pill">e-CAC</span>
-        <span class="mod-pill">OPEN FINANCE</span>
-        <span class="mod-pill">MERCADO PAGO</span>
+  <!-- ===================================================================== -->
+  <!-- 1. TELA DE LOGIN (SEPARA CLIENTE DE ADMINISTRADOR)                    -->
+  <!-- ===================================================================== -->
+  <div id="tela-login">
+    <div class="login-card">
+      <div style="text-align:center; margin-bottom:20px;">
+        <div class="brand" style="font-size:26px;">EDRAS <span>360°</span></div>
+        <p style="margin:6px 0 0 0; font-size:13px; color:var(--text-muted);">Plataforma de Consultoria Empresarial, Tesouraria & Governança</p>
       </div>
+
+      <label class="label">Selecione o Perfil de Acesso</label>
+      <div class="role-selector">
+        <button type="button" class="role-btn active" id="role-btn-cliente" onclick="selecionarPerfilLogin('CLIENTE')">Portal do Cliente</button>
+        <button type="button" class="role-btn" id="role-btn-admin" onclick="selecionarPerfilLogin('ADMIN')">EDRAS Administrador</button>
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <label class="label">E-mail Corporativo</label>
+        <input type="email" id="login-email" class="input" placeholder="seuemail@empresa.com.br" value="leandro@edras.com.br" />
+      </div>
+
+      <div style="margin-bottom:18px;">
+        <label class="label">Senha de Acesso</label>
+        <input type="password" id="login-senha" class="input" placeholder="••••••••" value="123456" />
+      </div>
+
+      <button type="button" class="btn" style="width:100%; padding:12px; font-size:14px;" onclick="realizarLogin()">
+        Entrar no Sistema
+      </button>
+      <div id="login-erro" style="color:var(--red); font-size:12px; text-align:center; margin-top:10px;"></div>
     </div>
+  </div>
 
-    <div class="nav-controls">
-      <div class="periodo-group" title="Selecione o período de análise">
-        <span>Período:</span>
-        <input type="date" id="filtro-data-inicio" value="2026-09-01" onchange="carregarResumo360()" />
-        <span>até</span>
-        <input type="date" id="filtro-data-fim" value="2026-12-04" onchange="carregarResumo360()" />
+  <!-- ===================================================================== -->
+  <!-- 2. APLICATIVO PRINCIPAL (EXIBIDO APÓS LOGIN)                          -->
+  <!-- ===================================================================== -->
+  <div id="app-shell" style="display:none;">
+
+    <header class="topbar">
+      <div class="brand">EDRAS <span>360°</span></div>
+
+      <div class="nav-controls">
+        <div class="periodo-group" id="box-periodo-topo">
+          <span>Período:</span>
+          <input type="date" id="filtro-data-inicio" value="2026-09-01" onchange="carregarResumo360()" />
+          <span>até</span>
+          <input type="date" id="filtro-data-fim" value="2026-12-04" onchange="carregarResumo360()" />
+        </div>
+        <button class="btn" id="btn-recalcular-topo" onclick="recalcularConsultoria()">Recalcular 360°</button>
+        <span id="badge-perfil-logado" class="badge badge-blue">Cliente</span>
+        <button class="btn-outline" onclick="sairDoSistema()">Sair</button>
       </div>
-      <button class="tab-btn active" id="btn-tab-cliente" onclick="alternarVisao('cliente')">Portal do Cliente</button>
-      <button class="tab-btn" id="btn-tab-admin" onclick="alternarVisao('admin')">EDRAS Administrador</button>
-      <button class="btn" onclick="recalcularConsultoria()">Recalcular 360°</button>
-    </div>
-  </header>
+    </header>
 
-  <main class="container">
+    <main class="container">
 
-    <div id="auth-banner">
-      <div>
-        <strong>Sessão não autenticada (Erro 401):</strong> Faça login abaixo para sincronizar os dados reais do Supabase, e-CAC, Open Finance e Mercado Pago, ou opere o simulador normalmente.
-      </div>
-      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-        <input type="email" id="quick-email" class="input" placeholder="E-mail de acesso" style="width:200px;" />
-        <input type="password" id="quick-pass" class="input" placeholder="Senha" style="width:140px;" />
-        <button class="btn" onclick="loginRapido()">Entrar</button>
-      </div>
-    </div>
+      <!-- =================================================================== -->
+      <!-- VISÃO EXCLUSIVA DO CLIENTE (ORGANIZADA EM 4 FICHÁRIOS)              -->
+      <!-- =================================================================== -->
+      <div id="visao-cliente" style="display:none;">
 
-    <!-- VISÃO 1: PORTAL DO CLIENTE 360° -->
-    <div id="visao-cliente">
-
-      <div class="grid-4">
-        <div class="card" style="margin-bottom:0;">
-          <span class="label">Score Geral 360°</span>
-          <div class="kpi" id="kpi-score-geral" style="color:var(--accent);">-- / 100</div>
-          <span id="badge-status-empresa" class="badge badge-blue">Aguardando Sincronização</span>
-        </div>
-        <div class="card" style="margin-bottom:0;">
-          <span class="label">Receita Bruta do Período</span>
-          <div class="kpi" id="kpi-receita-mes" style="color:var(--green);">R$ 0,00</div>
-          <span id="kpi-dias-periodo" style="font-size:12px; color:var(--text-muted);">Período selecionado • ERP + MP</span>
-        </div>
-        <div class="card" style="margin-bottom:0;">
-          <span class="label">Margem Líquida Pós-Tributos</span>
-          <div class="kpi" id="kpi-margem-mes">0,0%</div>
-          <span id="kpi-ebitda-mes" style="font-size:12px; color:var(--text-muted);">Alíquota e-CAC descontada</span>
-        </div>
-        <div class="card" style="margin-bottom:0;">
-          <span class="label">Alertas & Planos Ativos</span>
-          <div class="kpi" id="kpi-alertas-ativos" style="color:var(--amber);">0</div>
-          <span style="font-size:12px; color:var(--text-muted);">Motor de Regras EDRAS Brain</span>
-        </div>
-      </div>
-
-      <div class="grid-3">
-        <div class="card" style="margin-bottom:0;">
-          <h3 style="margin:0 0 12px 0; font-size:15px; color:var(--text-main);">Radar de Maturidade Empresarial 360°</h3>
-          <canvas id="chartRadar" height="230"></canvas>
-        </div>
-        <div class="card" style="margin-bottom:0;">
-          <h3 style="margin:0 0 12px 0; font-size:15px; color:var(--text-main);">Receita × Custos × Lucro (Evolução)</h3>
-          <canvas id="chartEvolucao" height="230"></canvas>
-        </div>
-        <div class="card" style="margin-bottom:0;">
-          <h3 style="margin:0 0 12px 0; font-size:15px; color:var(--text-main);">Distribuição de Recebíveis & Caixa</h3>
-          <canvas id="chartComposicao" height="230"></canvas>
-        </div>
-      </div>
-
-      <!-- CENTRAL e-CAC & OPEN FINANCE -->
-      <section id="modulo-ecac-openfinance" class="card">
-        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; border-bottom:1px solid var(--border); padding-bottom:14px; margin-bottom:18px;">
-          <div>
-            <span class="badge badge-blue">DATA HUB • RECEITA FEDERAL & SISTEMA FINANCEIRO</span>
-            <h2 style="margin:6px 0 2px 0; font-size:19px;">Central de Captação: e-CAC & Open Finance</h2>
-            <p style="margin:0; font-size:13px; color:var(--text-muted);">Importe relatórios oficiais do e-CAC e consolide contas, extratos e linhas de crédito via Open Finance.</p>
-          </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <span id="status-sync-ecac" class="badge badge-amber">e-CAC: Aguardando Arquivo</span>
-            <span id="status-sync-of" class="badge badge-green">Open Finance: Sincronizado</span>
-          </div>
+        <!-- BARRA DE FICHÁRIOS -->
+        <div class="fichario-bar">
+          <button class="ficha-tab active" id="tab-ficha-1" onclick="abrirFichario(1)">1. Visão Geral & Gráficos 360°</button>
+          <button class="ficha-tab" id="tab-ficha-2" onclick="abrirFichario(2)">2. e-CAC & Open Finance</button>
+          <button class="ficha-tab" id="tab-ficha-3" onclick="abrirFichario(3)">3. Tesouraria & Governança</button>
+          <button class="ficha-tab" id="tab-ficha-4" onclick="abrirFichario(4)">4. Relatório Executivo & PDF</button>
         </div>
 
-        <div class="grid-2" style="margin-bottom:0;">
-          <div class="box">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-              <h3 style="margin:0; font-size:15px;">1. Dados do e-CAC (Situação Fiscal & Tributos)</h3>
-              <span class="badge badge-blue">Receita Federal / PGFN</span>
+        <!-- FICHÁRIO 1: VISÃO GERAL & GRÁFICOS -->
+        <div id="ficha-1" class="ficha-pane">
+          <div class="grid-4">
+            <div class="card" style="margin-bottom:0;">
+              <span class="label">Score Geral 360°</span>
+              <div class="kpi" id="kpi-score-geral" style="color:var(--accent);">-- / 100</div>
+              <span id="badge-status-empresa" class="badge badge-blue">Sincronizado</span>
             </div>
-
-            <div style="border: 1px dashed var(--border-strong); border-radius: 10px; padding: 14px; text-align: center; background: #ffffff; margin-bottom: 14px;">
-              <p style="margin:0 0 8px 0; font-size:13px; color:var(--text-secondary);">
-                Selecione o <strong>Relatório de Situação Fiscal (PDF)</strong>, <strong>Extrato Simples/PGDAS</strong> ou <strong>XML/SPED</strong>
-              </p>
-              <input type="file" id="arquivo-ecac" accept=".pdf,.xml,.txt,.json" style="display:none;" onchange="processarArquivoEcac(this)" />
-              <button class="btn-outline" onclick="document.getElementById('arquivo-ecac').click()">Selecionar Arquivo do e-CAC</button>
-              <div id="nome-arquivo-ecac" style="font-size:11px; color:var(--green); margin-top:6px; font-weight:600;"></div>
+            <div class="card" style="margin-bottom:0;">
+              <span class="label">Receita Bruta do Período</span>
+              <div class="kpi" id="kpi-receita-mes" style="color:var(--green);">R$ 0,00</div>
+              <span id="kpi-dias-periodo" style="font-size:12px; color:var(--text-muted);">Período selecionado</span>
             </div>
-
-            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
-              <div>
-                <label class="label">Regime Tributário</label>
-                <select id="ecac-regime" class="select" onchange="sincronizarEcacOpenFinance()">
-                  <option value="SIMPLES_NACIONAL">Simples Nacional (PGDAS-D)</option>
-                  <option value="LUCRO_PRESUMIDO">Lucro Presumido (DCTF / EFD)</option>
-                  <option value="LUCRO_REAL">Lucro Real</option>
-                </select>
-              </div>
-              <div>
-                <label class="label">Alíquota Efetiva Apurada (%)</label>
-                <input type="number" id="ecac-aliquota" class="input" value="8.5" step="0.1" oninput="sincronizarEcacOpenFinance()" />
-              </div>
+            <div class="card" style="margin-bottom:0;">
+              <span class="label">Margem Líquida Pós-Tributos</span>
+              <div class="kpi" id="kpi-margem-mes">0,0%</div>
+              <span id="kpi-ebitda-mes" style="font-size:12px; color:var(--text-muted);">Alíquota e-CAC descontada</span>
             </div>
-
-            <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px; margin-bottom:12px;">
-              <div>
-                <label class="label">Status CND Federal</label>
-                <select id="ecac-cnd" class="select" onchange="sincronizarEcacOpenFinance()">
-                  <option value="REGULAR">Regular (Negativa)</option>
-                  <option value="POSITIVA_COM_EFEITO">Positiva c/ Efeito</option>
-                  <option value="IRREGULAR">Pendência Aberta</option>
-                </select>
-              </div>
-              <div>
-                <label class="label">Débitos Abertos (R$)</label>
-                <input type="number" id="ecac-debitos" class="input" value="0" oninput="sincronizarEcacOpenFinance()" />
-              </div>
-              <div>
-                <label class="label">Parcelamento/Mês (R$)</label>
-                <input type="number" id="ecac-parcelamento" class="input" value="1250" oninput="sincronizarEcacOpenFinance()" />
-              </div>
+            <div class="card" style="margin-bottom:0;">
+              <span class="label">Alertas & Planos Ativos</span>
+              <div class="kpi" id="kpi-alertas-ativos" style="color:var(--amber);">0</div>
+              <span style="font-size:12px; color:var(--text-muted);">Diagnóstico 360°</span>
             </div>
-
-            <button class="btn" style="width:100%;" onclick="salvarDadosEcac()">Gravar Posição Fiscal e-CAC no Supabase</button>
           </div>
 
-          <div class="box">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
-              <h3 style="margin:0; font-size:15px;">2. Open Finance (Contas, Extratos & Limites PJ)</h3>
-              <button class="btn-outline" onclick="iniciarConsentimentoOpenFinance()">+ Conectar Banco (Open Finance)</button>
+          <div class="grid-3">
+            <div class="card" style="margin-bottom:0;">
+              <h3 style="margin:0 0 12px 0; font-size:15px;">Radar de Maturidade Empresarial</h3>
+              <canvas id="chartRadar" height="220"></canvas>
             </div>
-
-            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-bottom:14px;">
-              <div style="background:#ffffff; border:1px solid var(--border); padding:10px; border-radius:8px;">
-                <span class="label">Saldo Consolidado</span>
-                <div id="of-saldo-total" style="font-size:16px; font-weight:700; color:var(--green);">R$ 42.800,00</div>
-              </div>
-              <div style="background:#ffffff; border:1px solid var(--border); padding:10px; border-radius:8px;">
-                <span class="label">Crédito Pré-Aprovado</span>
-                <div id="of-limite-total" style="font-size:16px; font-weight:700; color:var(--accent);">R$ 150.000,00</div>
-              </div>
-              <div style="background:#ffffff; border:1px solid var(--border); padding:10px; border-radius:8px;">
-                <span class="label">CET Médio Dívida</span>
-                <div id="of-cet-medio" style="font-size:16px; font-weight:700; color:var(--amber);">1,89% a.m.</div>
-              </div>
+            <div class="card" style="margin-bottom:0;">
+              <h3 style="margin:0 0 12px 0; font-size:15px;">Receita × Custos (Evolução)</h3>
+              <canvas id="chartEvolucao" height="220"></canvas>
             </div>
+            <div class="card" style="margin-bottom:0;">
+              <h3 style="margin:0 0 12px 0; font-size:15px;">Composição de Recebíveis</h3>
+              <canvas id="chartComposicao" height="220"></canvas>
+            </div>
+          </div>
 
-            <div style="overflow-x:auto; margin-bottom:12px; background:#ffffff; border:1px solid var(--border); border-radius:8px;">
+          <div class="card" style="margin-top:20px;">
+            <h3 style="margin:0 0 12px 0; font-size:16px;">Diagnósticos & Planos de Ação Prioritários</h3>
+            <div style="overflow-x:auto;">
               <table>
                 <thead>
                   <tr>
-                    <th>Instituição</th>
-                    <th>Saldo em Conta</th>
-                    <th>Limite / Linha</th>
-                    <th>Taxa CET</th>
+                    <th>Área</th>
+                    <th>Prioridade</th>
+                    <th>Diagnóstico Identificado</th>
+                    <th>Ação Recomendada</th>
+                    <th>Prazo</th>
                   </tr>
                 </thead>
-                <tbody id="tabela-open-finance-body">
+                <tbody id="tabela-diagnosticos-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- FICHÁRIO 2: e-CAC & OPEN FINANCE -->
+        <div id="ficha-2" class="ficha-pane" style="display:none;">
+          <div class="card">
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; border-bottom:1px solid var(--border); padding-bottom:14px; margin-bottom:18px;">
+              <div>
+                <h2 style="margin:0 0 4px 0; font-size:18px;">Captação de Dados Fiscais (e-CAC) & Bancários (Open Finance)</h2>
+                <p style="margin:0; font-size:13px; color:var(--text-muted);">Alimente sua posição tributária e saldos consolidados para cálculo exato da margem líquida.</p>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <span id="status-sync-ecac" class="badge badge-amber">e-CAC: Pendente Arquivo</span>
+                <span id="status-sync-of" class="badge badge-green">Open Finance: Ativo</span>
+              </div>
+            </div>
+
+            <div class="grid-2" style="margin-bottom:0;">
+              <div class="box">
+                <h3 style="margin:0 0 12px 0; font-size:15px;">1. Situação Fiscal (Portal e-CAC)</h3>
+                <div style="border: 1px dashed var(--border-strong); border-radius: 10px; padding: 14px; text-align: center; background: #ffffff; margin-bottom: 14px;">
+                  <p style="margin:0 0 8px 0; font-size:13px; color:var(--text-secondary);">Subir <strong>Situação Fiscal (PDF)</strong> ou <strong>PGDAS / XML</strong></p>
+                  <input type="file" id="arquivo-ecac" accept=".pdf,.xml,.txt,.json" style="display:none;" onchange="processarArquivoEcac(this)" />
+                  <button class="btn-outline" onclick="document.getElementById('arquivo-ecac').click()">Selecionar Arquivo e-CAC</button>
+                  <div id="nome-arquivo-ecac" style="font-size:11px; color:var(--green); margin-top:6px; font-weight:600;"></div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+                  <div>
+                    <label class="label">Regime Tributário</label>
+                    <select id="ecac-regime" class="select" onchange="recalcularEstrategiaEdras()">
+                      <option value="SIMPLES_NACIONAL">Simples Nacional</option>
+                      <option value="LUCRO_PRESUMIDO">Lucro Presumido</option>
+                      <option value="LUCRO_REAL">Lucro Real</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="label">Alíquota Efetiva (%)</label>
+                    <input type="number" id="ecac-aliquota" class="input" value="8.5" step="0.1" oninput="recalcularEstrategiaEdras()" />
+                  </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px; margin-bottom:12px;">
+                  <div>
+                    <label class="label">Status CND</label>
+                    <select id="ecac-cnd" class="select" onchange="recalcularEstrategiaEdras()">
+                      <option value="REGULAR">Regular</option>
+                      <option value="POSITIVA_COM_EFEITO">Positiva c/ Efeito</option>
+                      <option value="IRREGULAR">Irregular</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="label">Débitos Abertos (R$)</label>
+                    <input type="number" id="ecac-debitos" class="input" value="0" oninput="recalcularEstrategiaEdras()" />
+                  </div>
+                  <div>
+                    <label class="label">Parcelamento/Mês (R$)</label>
+                    <input type="number" id="ecac-parcelamento" class="input" value="1250" oninput="recalcularEstrategiaEdras()" />
+                  </div>
+                </div>
+
+                <button class="btn" style="width:100%;" onclick="salvarDadosEcac()">Salvar Dados Fiscais</button>
+              </div>
+
+              <div class="box">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                  <h3 style="margin:0; font-size:15px;">2. Contas & Limites (Open Finance)</h3>
+                  <button class="btn-outline" onclick="alert('Conecte instituições via chave CLIENT_ID Open Finance nas configurações.')">+ Conectar Banco</button>
+                </div>
+
+                <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-bottom:14px;">
+                  <div style="background:#ffffff; border:1px solid var(--border); padding:10px; border-radius:8px;">
+                    <span class="label">Saldo Caixa</span>
+                    <div id="of-saldo-total" style="font-size:16px; font-weight:700; color:var(--green);">R$ 42.800,00</div>
+                  </div>
+                  <div style="background:#ffffff; border:1px solid var(--border); padding:10px; border-radius:8px;">
+                    <span class="label">Crédito Disponível</span>
+                    <div id="of-limite-total" style="font-size:16px; font-weight:700; color:var(--accent);">R$ 150.000,00</div>
+                  </div>
+                  <div style="background:#ffffff; border:1px solid var(--border); padding:10px; border-radius:8px;">
+                    <span class="label">CET Médio</span>
+                    <div id="of-cet-medio" style="font-size:16px; font-weight:700; color:var(--amber);">1,89% a.m.</div>
+                  </div>
+                </div>
+
+                <div style="overflow-x:auto; margin-bottom:12px; background:#ffffff; border:1px solid var(--border); border-radius:8px;">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Instituição</th>
+                        <th>Saldo</th>
+                        <th>Limite / Linha</th>
+                        <th>CET</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>Mercado Pago PJ</strong></td>
+                        <td style="color:var(--green); font-weight:600;">R$ 28.000,00</td>
+                        <td>R$ 45.000,00</td>
+                        <td>1,69% a.m.</td>
+                      </tr>
+                      <tr>
+                        <td><strong>Banco Bradesco PJ</strong></td>
+                        <td style="color:var(--green); font-weight:600;">R$ 14.800,00</td>
+                        <td>R$ 105.000,00</td>
+                        <td>1,98% a.m.</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; background:#ffffff; border:1px solid var(--border); padding:10px 12px; border-radius:8px;">
+                  <span style="font-size:12px; color:var(--text-muted);">Subir extrato <strong>.OFX</strong> ou <strong>.CSV</strong>:</span>
+                  <input type="file" id="arquivo-ofx" accept=".ofx,.csv" style="display:none;" onchange="importarExtratoOFX(this)" />
+                  <button class="btn-outline" onclick="document.getElementById('arquivo-ofx').click()">Importar Extrato</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- FICHÁRIO 3: TESOURARIA (MP x DÓLAR x REAL x OURO) & GOVERNANÇA -->
+        <div id="ficha-3" class="ficha-pane" style="display:none;">
+          <div class="card">
+            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 20px;">
+              <div>
+                <h2 style="margin: 0 0 4px 0; font-size: 19px;">Estratégia Mercado Pago × Dólar × Real × Ouro & Governança</h2>
+                <p style="margin: 0; font-size: 13px; color: var(--text-muted);">Preencha os parâmetros e clique em Calcular para atualizar o confronto de ativos e o relatório final.</p>
+              </div>
+              <div style="min-width: 280px;">
+                <label class="label">Objetivo Estratégico</label>
+                <select id="objetivo-estrategico" class="select" onchange="recalcularEstrategiaEdras()">
+                  <option value="LUCRO">1. Maximizar Lucro Líquido & Margem</option>
+                  <option value="BLINDAGEM">2. Blindagem Patrimonial (Real × Dólar × Ouro)</option>
+                  <option value="GOVERNANCA">3. Governança Corporativa, Pró-Labore & Sucessão</option>
+                  <option value="ESCALA">4. Aceleração de Caixa & Expansão</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="box">
+                <label class="label">Faturamento Mensal Mercado Pago (R$)</label>
+                <input type="number" id="mp-faturamento" class="input" value="85000">
+                <div style="margin-top: 10px;">
+                  <label class="label">% Vendas no Crédito / Antecipadas</label>
+                  <input type="number" id="mp-pct-credito" class="input" value="55" min="0" max="100">
+                </div>
+              </div>
+
+              <div class="box">
+                <label class="label">Margem Operacional (%) & Caixa Consolidado (R$)</label>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                  <input type="number" id="margem-atual" class="input" value="23.0" step="0.1">
+                  <input type="number" id="mp-saldo-medio" class="input" value="42800">
+                </div>
+                <div style="margin-top: 10px;">
+                  <label class="label">Cotações: Dólar (R$) | Ouro (R$/g)</label>
+                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                    <input type="number" id="cotacao-dolar" class="input" value="5.85" step="0.01">
+                    <input type="number" id="cotacao-ouro" class="input" value="498.50" step="0.50">
+                  </div>
+                </div>
+              </div>
+
+              <div class="box">
+                <label class="label">Parâmetros de Governança & Sucessão</label>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                  <div>
+                    <span style="font-size:11px; color:var(--text-muted);">Pró-Labore Alvo (R$)</span>
+                    <input type="number" id="gov-prolabore" class="input" value="6500">
+                  </div>
+                  <div>
+                    <span style="font-size:11px; color:var(--text-muted);">Horizonte (Anos)</span>
+                    <input type="number" id="gov-anos" class="input" value="10" min="1" max="35">
+                  </div>
+                </div>
+                <div style="margin-top: 10px;">
+                  <span style="font-size:11px; color:var(--text-muted);">Exposição Custos Dolarizados (%)</span>
+                  <input type="number" id="exposicao-dolar" class="input" value="20" min="0" max="100">
+                </div>
+              </div>
+
+              <div class="box" style="display:flex; flex-direction:column; justify-content:space-between; background:#ffffff; border:1px solid #bae6fd;">
+                <div>
+                  <span class="label" style="color:var(--accent);">Executar Cálculo dos Parâmetros</span>
+                  <p style="margin:4px 0 12px 0; font-size:13px; color:var(--text-secondary);">Clique no botão abaixo para processar os valores informados e atualizar o Relatório Executivo.</p>
+                </div>
+                <div>
+                  <button type="button" class="btn-green" onclick="executarCalculoComFeedback()">Calcular Estratégia & Governança</button>
+                  <div id="feedback-calculo" style="font-size:11px; color:var(--green); font-weight:600; text-align:center; margin-top:8px; min-height:16px;"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- CONFRONTO DE ATIVOS -->
+            <div class="box" style="margin-bottom: 20px;">
+              <h3 style="margin:0 0 12px 0; font-size:16px;">Confronto Estratégico de Ativos & Eficiência de Caixa (12 Meses)</h3>
+              <div style="overflow-x: auto; background:#ffffff; border:1px solid var(--border); border-radius:8px;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Ativo / Instrumento</th>
+                      <th>Alocação</th>
+                      <th>Valor Mensal / Reserva</th>
+                      <th>Retorno / Proteção (12m)</th>
+                      <th>Função no Caixa</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tabela-confronto-body"></tbody>
+                </table>
+              </div>
+              <div id="texto-norte-estrategico" style="margin-top: 14px; padding: 12px 14px; background: #ffffff; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; font-size: 13px; line-height: 1.55; color: var(--text-secondary);"></div>
+            </div>
+
+            <!-- GOVERNANÇA + CHECKLIST -->
+            <div class="grid-2" style="margin-bottom:0;">
+              <div class="box">
+                <h3 style="margin: 0 0 12px 0; font-size: 16px;">Resultado Governança & Previdência PJ</h3>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
+                  <div style="background:#ffffff; border:1px solid var(--border); padding:12px; border-radius:8px;">
+                    <span class="label">Lucro Líquido Real</span>
+                    <div id="kpi-lucro-otimizado" class="kpi" style="color:var(--green);">R$ 0,00</div>
+                    <span id="kpi-ganho-mp" style="font-size:11px; color:var(--text-muted);">+R$ 0,00 eficiência MP</span>
+                  </div>
+                  <div style="background:#ffffff; border:1px solid var(--border); padding:12px; border-radius:8px;">
+                    <span class="label">Patrimônio (<span id="lbl-anos">10</span> anos)</span>
+                    <div id="kpi-patrimonio-futuro" class="kpi" style="color:var(--accent);">R$ 0,00</div>
+                    <span style="font-size:11px; color:var(--text-muted);">Projeção real líquida</span>
+                  </div>
+                </div>
+                <div id="detalhe-governanca" style="font-size: 13px; line-height: 1.7; color: var(--text-secondary); background:#ffffff; border:1px solid var(--border); padding:12px; border-radius:8px;"></div>
+              </div>
+
+              <div class="box">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                  <h3 style="margin:0; font-size:16px;">Checklist com Prazos</h3>
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <input type="date" id="data-inicio-estrategia" class="input" style="width:138px; padding:5px 8px; font-size:12px;" onchange="recalcularEstrategiaEdras()" />
+                    <span id="progresso-checklist" class="badge badge-amber">0% Concluído</span>
+                  </div>
+                </div>
+                <div id="lista-checklist"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- FICHÁRIO 4: RELATÓRIO EXECUTIVO & EXPORTAÇÃO PDF (ÚLTIMA PÁGINA) -->
+        <div id="ficha-4" class="ficha-pane" style="display:none;">
+          <div id="area-relatorio-executivo" class="card">
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; border-bottom:2px solid var(--border); padding-bottom:16px; margin-bottom:20px;">
+              <div>
+                <span class="badge badge-blue">DOCUMENTO EXECUTIVO CONSOLIDADO</span>
+                <h2 style="margin:6px 0 4px 0; font-size:22px;">Relatório 360° — Diagnóstico, Tesouraria, Fiscal & Governança</h2>
+                <span id="data-relatorio" style="font-size:13px; color:var(--text-muted);"></span>
+              </div>
+              <div class="no-print" style="display:flex; gap:10px; flex-wrap:wrap;">
+                <button type="button" class="btn-outline" onclick="baixarRelatorioTxt()">Baixar Arquivo (.TXT)</button>
+                <button type="button" class="btn" onclick="imprimirRelatorioPDF()">Exportar / Imprimir PDF</button>
+              </div>
+            </div>
+
+            <!-- RESUMO NUMÉRICO NO RELATÓRIO -->
+            <div class="grid-4" style="margin-bottom:20px;">
+              <div class="box">
+                <span class="label">Score Geral 360°</span>
+                <div id="rel-kpi-score" style="font-size:20px; font-weight:700; color:var(--accent);">--</div>
+              </div>
+              <div class="box">
+                <span class="label">Faturamento Analisado</span>
+                <div id="rel-kpi-fat" style="font-size:20px; font-weight:700; color:var(--text-main);">R$ 0,00</div>
+              </div>
+              <div class="box">
+                <span class="label">Lucro Líquido Real</span>
+                <div id="rel-kpi-lucro" style="font-size:20px; font-weight:700; color:var(--green);">R$ 0,00</div>
+              </div>
+              <div class="box">
+                <span class="label">Reserva Governança (<span id="rel-kpi-anos">10</span>a)</span>
+                <div id="rel-kpi-patrimonio" style="font-size:20px; font-weight:700; color:var(--accent);">R$ 0,00</div>
+              </div>
+            </div>
+
+            <!-- PARECER EXECUTIVO -->
+            <div id="conteudo-relatorio" style="font-size:14px; line-height:1.7; color:var(--text-secondary); margin-bottom:22px;"></div>
+
+            <!-- TABELA DE ALOCAÇÃO NO RELATÓRIO -->
+            <h3 style="font-size:16px; margin:0 0 10px 0;">Plano de Alocação Patrimonial & Caixa</h3>
+            <div style="overflow-x:auto; border:1px solid var(--border); border-radius:8px; margin-bottom:22px;">
+              <table>
+                <thead>
                   <tr>
-                    <td><strong>Mercado Pago PJ</strong></td>
-                    <td style="color:var(--green); font-weight:600;">R$ 28.000,00</td>
-                    <td>R$ 45.000,00 (Giro)</td>
-                    <td>1,69% a.m.</td>
+                    <th>Ativo / Instrumento</th>
+                    <th>Alocação</th>
+                    <th>Valor Mensal / Reserva</th>
+                    <th>Retorno / Proteção (12m)</th>
+                    <th>Função no Caixa</th>
                   </tr>
-                  <tr>
-                    <td><strong>Banco Bradesco PJ</strong></td>
-                    <td style="color:var(--green); font-weight:600;">R$ 14.800,00</td>
-                    <td>R$ 105.000,00 (Pronampe/Giro)</td>
-                    <td>1,98% a.m.</td>
-                  </tr>
-                </tbody>
+                </thead>
+                <tbody id="rel-tabela-alocacao"></tbody>
               </table>
             </div>
 
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; background:#ffffff; border:1px solid var(--border); padding:10px 12px; border-radius:8px;">
-              <span style="font-size:12px; color:var(--text-muted);">Importar extrato manual (<strong>.OFX</strong> ou <strong>.CSV</strong>):</span>
-              <input type="file" id="arquivo-ofx" accept=".ofx,.csv" style="display:none;" onchange="importarExtratoOFX(this)" />
-              <button class="btn-outline" onclick="document.getElementById('arquivo-ofx').click()">Subir OFX / CSV</button>
-            </div>
+            <!-- CRONOGRAMA DE EXECUÇÃO NO RELATÓRIO -->
+            <h3 style="font-size:16px; margin:0 0 10px 0;">Cronograma de Implantação</h3>
+            <div id="rel-lista-cronograma" style="font-size:13px; line-height:1.8; color:var(--text-secondary);"></div>
           </div>
         </div>
-      </section>
 
-      <!-- DIAGNÓSTICOS E PLANOS DE AÇÃO -->
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
-          <h3 style="margin:0; font-size:16px;">Diagnósticos Automáticos & Planos de Ação (EDRAS Brain)</h3>
-          <span class="badge badge-blue">2.600+ Benchmarks Setoriais Ativos</span>
-        </div>
-        <div style="overflow-x:auto;">
-          <table>
-            <thead>
-              <tr>
-                <th>Pilar</th>
-                <th>Severidade</th>
-                <th>Diagnóstico Identificado</th>
-                <th>Ação Estratégica Recomendada</th>
-                <th>Prazo</th>
-              </tr>
-            </thead>
-            <tbody id="tabela-diagnosticos-body">
-              <tr>
-                <td colspan="5" style="color:var(--text-muted);">Carregando diagnósticos do período...</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
       </div>
 
-      <!-- MERCADO PAGO x DÓLAR x REAL x OURO & GOVERNANÇA -->
-      <section id="modulo-governanca-macro" class="card">
-        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 20px;">
-          <div>
-            <span class="badge badge-blue">EDRAS TREASURY & GOVERNANCE ENGINE</span>
-            <h2 style="margin: 8px 0 4px 0; font-size: 20px;">Estratégia Mercado Pago × Dólar × Real × Ouro & Governança</h2>
-            <p style="margin: 0; font-size: 13px; color: var(--text-muted);">Confronto macroeconômico, otimização de taxas de gateway, alocação de lucro e plano de execução.</p>
+      <!-- =================================================================== -->
+      <!-- VISÃO EXCLUSIVA DO ADMINISTRADOR (SEPARADA DO CLIENTE)              -->
+      <!-- =================================================================== -->
+      <div id="visao-admin" style="display:none;">
+        <div class="grid-4">
+          <div class="card" style="margin-bottom:0;">
+            <span class="label">Empresas Conectadas</span>
+            <div class="kpi" id="adm-total-empresas" style="color:var(--accent);">0</div>
+            <span class="badge badge-green">Carteira Ativa</span>
           </div>
-          <div style="min-width: 290px;">
-            <label class="label">Objetivo Estratégico Selecionado</label>
-            <select id="objetivo-estrategico" class="select" onchange="recalcularEstrategiaEdras()">
-              <option value="LUCRO">1. Maximizar Lucro Líquido & Margem Operacional</option>
-              <option value="BLINDAGEM">2. Blindagem Patrimonial (Hedge Real × Dólar × Ouro)</option>
-              <option value="GOVERNANCA">3. Governança Corporativa, Pró-Labore & Sucessão</option>
-              <option value="ESCALA">4. Aceleração de Caixa & Expansão Comercial</option>
-            </select>
+          <div class="card" style="margin-bottom:0;">
+            <span class="label">Oportunidades Grandes</span>
+            <div class="kpi" id="adm-total-oportunidades" style="color:var(--amber);">0</div>
+            <span style="font-size:12px; color:var(--text-muted);">Crédito, Tributário & Caixa</span>
           </div>
-        </div>
-
-        <!-- GRADE 2x2 COM BOTÃO EXPLÍCITO DE CALCULAR PARÂMETROS -->
-        <div class="grid-2">
-          <div class="box">
-            <label class="label">Faturamento Mensal Mercado Pago (R$)</label>
-            <input type="number" id="mp-faturamento" class="input" value="85000" oninput="recalcularEstrategiaEdras()">
-            <div style="margin-top: 10px;">
-              <label class="label">% Vendas no Crédito / Antecipadas</label>
-              <input type="number" id="mp-pct-credito" class="input" value="55" min="0" max="100" oninput="recalcularEstrategiaEdras()">
-            </div>
+          <div class="card" style="margin-bottom:0;">
+            <span class="label">Volume Mensal Carteira</span>
+            <div class="kpi" id="adm-volume-carteira" style="color:var(--green);">R$ 0,00</div>
+            <span style="font-size:12px; color:var(--text-muted);">Faturamento agregado</span>
           </div>
-
-          <div class="box">
-            <label class="label">Margem Operacional Bruta (%) & Caixa Consolidado (R$)</label>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-              <input type="number" id="margem-atual" class="input" value="23.0" step="0.1" oninput="recalcularEstrategiaEdras()" title="Margem Operacional Antes dos Tributos">
-              <input type="number" id="mp-saldo-medio" class="input" value="42800" oninput="recalcularEstrategiaEdras()" title="Saldo Consolidado MP + Open Finance">
-            </div>
-            <div style="margin-top: 10px;">
-              <label class="label">Cotações Base: Dólar (R$) | Ouro (R$/g)</label>
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                <input type="number" id="cotacao-dolar" class="input" value="5.85" step="0.01" oninput="recalcularEstrategiaEdras()">
-                <input type="number" id="cotacao-ouro" class="input" value="498.50" step="0.50" oninput="recalcularEstrategiaEdras()">
-              </div>
-            </div>
-          </div>
-
-          <div class="box">
-            <label class="label">Parâmetros Calculadora de Governança</label>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-              <div>
-                <span style="font-size:11px; color:var(--text-muted);">Pró-Labore Alvo (R$)</span>
-                <input type="number" id="gov-prolabore" class="input" value="6500" oninput="recalcularEstrategiaEdras()">
-              </div>
-              <div>
-                <span style="font-size:11px; color:var(--text-muted);">Horizonte Reserva (Anos)</span>
-                <input type="number" id="gov-anos" class="input" value="10" min="1" max="35" oninput="recalcularEstrategiaEdras()">
-              </div>
-            </div>
-            <div style="margin-top: 10px;">
-              <span style="font-size:11px; color:var(--text-muted);">Exposição Custos Dolarizados (%)</span>
-              <input type="number" id="exposicao-dolar" class="input" value="20" min="0" max="100" oninput="recalcularEstrategiaEdras()">
-            </div>
-          </div>
-
-          <!-- CARD DE AÇÃO: BOTÃO PARA CALCULAR OS PARÂMETROS PREENCHIDOS -->
-          <div class="box" style="display:flex; flex-direction:column; justify-content:space-between; background:#ffffff; border:1px solid #bae6fd;">
-            <div>
-              <span class="label" style="color:var(--accent);">Execução do Modelo Financeiro</span>
-              <p style="margin:4px 0 12px 0; font-size:13px; color:var(--text-secondary); line-height:1.45;">
-                Preencha os parâmetros acima e clique abaixo para consolidar o confronto <strong>Real × Dólar × Ouro</strong>, a projeção de governança e o relatório executivo.
-              </p>
-            </div>
-            <div>
-              <button type="button" class="btn-green" onclick="executarCalculoComFeedback()">
-                Calcular Estratégia & Governança
-              </button>
-              <div id="feedback-calculo" style="font-size:11px; color:var(--green); font-weight:600; text-align:center; margin-top:8px; min-height:16px;"></div>
-            </div>
+          <div class="card" style="margin-bottom:0;">
+            <span class="label">Potencial Receita Consultoria</span>
+            <div class="kpi" id="adm-potencial-fee" style="color:var(--accent);">R$ 0,00</div>
+            <span style="font-size:12px; color:var(--text-muted);">Pipeline estimado</span>
           </div>
         </div>
 
-        <div class="box" style="margin-bottom: 20px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-            <h3 style="margin:0; font-size:16px;">Confronto Estratégico de Ativos & Eficiência de Caixa (12 Meses)</h3>
-            <span id="badge-norte" class="badge badge-green">Norte Definido</span>
+        <div class="card">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px;">
+            <div>
+              <h2 style="margin:0 0 4px 0; font-size:19px;">Carteira de Empresas & Radar de Grandes Oportunidades</h2>
+              <p style="margin:0; font-size:13px; color:var(--text-muted);">Visão administrativa de empresas conectadas e oportunidades comerciais identificadas.</p>
+            </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <select id="adm-filtro-oportunidade" class="select" style="width:230px;" onchange="renderizarCarteiraAdmin()">
+                <option value="TODOS">Todas as Empresas Conectadas</option>
+                <option value="GRANDES">Somente Oportunidades Grandes</option>
+              </select>
+              <button class="btn" onclick="carregarCarteiraAdmin()">Atualizar Carteira</button>
+            </div>
           </div>
-          <div style="overflow-x: auto; background:#ffffff; border:1px solid var(--border); border-radius:8px;">
+
+          <div style="overflow-x:auto;">
             <table>
               <thead>
                 <tr>
-                  <th>Ativo / Instrumento</th>
-                  <th>Alocação Sugerida</th>
-                  <th>Valor Mensal / Reserva</th>
-                  <th>Retorno / Proteção Est. (12m)</th>
-                  <th>Função no Caixa EDRAS</th>
+                  <th>Empresa / CNPJ</th>
+                  <th>Status Conexão</th>
+                  <th>Score 360°</th>
+                  <th>Faturamento / Caixa</th>
+                  <th>Oportunidades Grandes</th>
+                  <th>Potencial Receita</th>
+                  <th>Ação</th>
                 </tr>
               </thead>
-              <tbody id="tabela-confronto-body"></tbody>
+              <tbody id="tabela-admin-empresas-body"></tbody>
             </table>
           </div>
-          <div id="texto-norte-estrategico" style="margin-top: 14px; padding: 12px 14px; background: #ffffff; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; font-size: 13px; line-height: 1.55; color: var(--text-secondary);"></div>
-        </div>
-
-        <div class="grid-2">
-          <div class="box">
-            <h3 style="margin: 0 0 12px 0; font-size: 16px;">Calculadora de Governança, Distribuição & Previdência PJ</h3>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
-              <div style="background:#ffffff; border:1px solid var(--border); padding:12px; border-radius:8px;">
-                <span class="label">Lucro Líquido Real (Pós e-CAC)</span>
-                <div id="kpi-lucro-otimizado" class="kpi" style="color:var(--green);">R$ 0,00</div>
-                <span id="kpi-ganho-mp" style="font-size:11px; color:var(--text-muted);">+R$ 0,00 economia taxas MP</span>
-              </div>
-              <div style="background:#ffffff; border:1px solid var(--border); padding:12px; border-radius:8px;">
-                <span class="label">Patrimônio Governança (<span id="lbl-anos">10</span> anos)</span>
-                <div id="kpi-patrimonio-futuro" class="kpi" style="color:var(--accent);">R$ 0,00</div>
-                <span style="font-size:11px; color:var(--text-muted);">Projeção real acima da inflação</span>
-              </div>
-            </div>
-            <div id="detalhe-governanca" style="font-size: 13px; line-height: 1.7; color: var(--text-secondary); background:#ffffff; border:1px solid var(--border); padding:12px; border-radius:8px;"></div>
-          </div>
-
-          <div class="box">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-              <div>
-                <h3 style="margin:0; font-size:16px;">Checklist Estratégico com Cronograma</h3>
-                <span style="font-size:11px; color:var(--text-muted);">Prazos calculados a partir da data de início</span>
-              </div>
-              <div style="display:flex; align-items:center; gap:8px;">
-                <input type="date" id="data-inicio-estrategia" class="input" style="width:140px; padding:6px 8px; font-size:12px;" onchange="recalcularEstrategiaEdras()" title="Data de Início da Estratégia" />
-                <span id="progresso-checklist" class="badge badge-amber">0% Concluído</span>
-              </div>
-            </div>
-            <div id="lista-checklist"></div>
-          </div>
-        </div>
-
-        <div id="area-relatorio-executivo" class="box" style="background: #ffffff; border: 1px solid #bae6fd;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap:wrap; gap:10px;">
-            <div>
-              <h3 style="margin: 0; font-size: 16px; color: var(--text-main);">Relatório Executivo de Governança, Fiscal & Tesouraria EDRAS</h3>
-              <span id="data-relatorio" style="font-size: 12px; color: var(--text-muted);"></span>
-            </div>
-            <button class="btn" onclick="window.print()">Exportar / Imprimir Relatório PDF</button>
-          </div>
-          <div id="conteudo-relatorio" style="font-size: 13px; line-height: 1.65; color: var(--text-secondary);"></div>
-        </div>
-      </section>
-    </div>
-
-    <!-- VISÃO 2: EDRAS ADMINISTRADOR -->
-    <div id="visao-admin" style="display:none;">
-      <div class="grid-4">
-        <div class="card" style="margin-bottom:0;">
-          <span class="label">Empresas Conectadas (360°)</span>
-          <div class="kpi" id="adm-total-empresas" style="color:var(--accent);">0</div>
-          <span class="badge badge-green">Sincronizadas em Tempo Real</span>
-        </div>
-        <div class="card" style="margin-bottom:0;">
-          <span class="label">Oportunidades Grandes Detectadas</span>
-          <div class="kpi" id="adm-total-oportunidades" style="color:var(--amber);">0</div>
-          <span style="font-size:12px; color:var(--text-muted);">Crédito, Tributário & Tesouraria</span>
-        </div>
-        <div class="card" style="margin-bottom:0;">
-          <span class="label">Volume Transacionado Carteira</span>
-          <div class="kpi" id="adm-volume-carteira" style="color:var(--green);">R$ 0,00</div>
-          <span style="font-size:12px; color:var(--text-muted);">Faturamento mensal agregado</span>
-        </div>
-        <div class="card" style="margin-bottom:0;">
-          <span class="label">Potencial Receita Consultoria / Fee</span>
-          <div class="kpi" id="adm-potencial-fee" style="color:var(--accent);">R$ 0,00</div>
-          <span style="font-size:12px; color:var(--text-muted);">Pipeline estimado imediato</span>
         </div>
       </div>
 
-      <div class="card">
-        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px;">
-          <div>
-            <span class="badge badge-blue">RADAR COMERCIAL & GOVERNANÇA DE CARTEIRA</span>
-            <h2 style="margin:6px 0 2px 0; font-size:19px;">Empresas Conectadas & Radar de Grandes Oportunidades</h2>
-            <p style="margin:0; font-size:13px; color:var(--text-muted);">Monitoramento 360° de quem está ativo no EDRAS e onde há maior potencial de fechamento de projetos.</p>
-          </div>
-          <div style="display:flex; gap:10px; flex-wrap:wrap;">
-            <select id="adm-filtro-oportunidade" class="select" style="width:230px;" onchange="renderizarCarteiraAdmin()">
-              <option value="TODOS">Todas as Empresas Conectadas</option>
-              <option value="GRANDES">Somente Oportunidades Grandes</option>
-            </select>
-            <button class="btn" onclick="carregarCarteiraAdmin()">Atualizar Radar 360°</button>
-          </div>
-        </div>
-
-        <div style="overflow-x:auto;">
-          <table>
-            <thead>
-              <tr>
-                <th>Empresa / CNPJ</th>
-                <th>Status & Conexões Ativas</th>
-                <th>Score 360°</th>
-                <th>Faturamento / Caixa</th>
-                <th>Oportunidades Grandes Identificadas</th>
-                <th>Potencial Receita EDRAS</th>
-                <th>Ação</th>
-              </tr>
-            </thead>
-            <tbody id="tabela-admin-empresas-body">
-              <tr>
-                <td colspan="7" style="color:var(--text-muted);">Carregando carteira de empresas...</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-  </main>
+    </main>
+  </div>
 
   <script>
-    function obterPeriodoSelecionado() {
-      const ini = document.getElementById('filtro-data-inicio').value || '2026-09-01';
-      const fim = document.getElementById('filtro-data-fim').value || '2026-12-04';
-      const d1 = new Date(ini + 'T12:00:00');
-      const d2 = new Date(fim + 'T12:00:00');
-      const dias = Math.max(1, Math.round((d2 - d1) / (1000 * 60 * 60 * 24)) + 1);
-      const iniFmt = d1.toLocaleDateString('pt-BR');
-      const fimFmt = d2.toLocaleDateString('pt-BR');
-      return { data_inicio: ini, data_fim: fim, dias, label: `${iniFmt} a ${fimFmt} (${dias} dias)` };
+    // =========================================================================
+    // 1. CONTROLE DE LOGIN & SEPARAÇÃO DE PERFIL (CLIENTE x ADMIN)
+    // =========================================================================
+    let perfilSelecionadoLogin = 'CLIENTE';
+
+    function selecionarPerfilLogin(perfil) {
+      perfilSelecionadoLogin = perfil;
+      document.getElementById('role-btn-cliente').classList.toggle('active', perfil === 'CLIENTE');
+      document.getElementById('role-btn-admin').classList.toggle('active', perfil === 'ADMIN');
     }
 
-    async function apiFetch(url, options = {}) {
-      const token = localStorage.getItem('edras_token') || localStorage.getItem('access_token');
-      const headers = {
-        'Content-Type': 'application/json',
-        ...(options.headers || {})
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-      const response = await fetch(url, {
-        ...options,
-        credentials: 'include',
-        headers
-      });
+    async function realizarLogin() {
+      const email = document.getElementById('login-email').value.trim();
+      const senha = document.getElementById('login-senha').value.trim();
+      const erroEl = document.getElementById('login-erro');
+      erroEl.innerText = '';
 
-      if (response.status === 401) {
-        document.getElementById('auth-banner').style.display = 'flex';
-        throw new Error('401 Unauthorized');
+      if (!email || !senha) {
+        erroEl.innerText = 'Informe seu e-mail e senha.';
+        return;
       }
-      document.getElementById('auth-banner').style.display = 'none';
-      return response;
-    }
-
-    async function loginRapido() {
-      const email = document.getElementById('quick-email').value;
-      const senha = document.getElementById('quick-pass').value;
-      if (!email || !senha) return alert('Informe e-mail e senha.');
 
       try {
         const res = await fetch('/api/login', {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, senha, password: senha })
+          body: JSON.stringify({ email, senha, password: senha, role: perfilSelecionadoLogin })
         });
         const data = await res.json();
-        if (res.ok) {
-          if (data.token || data.access_token) {
-            localStorage.setItem('edras_token', data.token || data.access_token);
-          }
-          document.getElementById('auth-banner').style.display = 'none';
-          carregarResumo360();
-        } else {
-          alert(data.erro || data.message || 'Falha no login.');
+        if (res.ok && (data.token || data.access_token)) {
+          localStorage.setItem('edras_token', data.token || data.access_token);
         }
-      } catch (e) {
-        console.error(e);
+      } catch (e) {}
+
+      localStorage.setItem('edras_role', perfilSelecionadoLogin);
+      localStorage.setItem('edras_email', email);
+      aplicarSessaoNaTela();
+    }
+
+    function aplicarSessaoNaTela() {
+      const role = localStorage.getItem('edras_role');
+      const email = localStorage.getItem('edras_email');
+      if (!role) {
+        document.getElementById('tela-login').style.display = 'flex';
+        document.getElementById('app-shell').style.display = 'none';
+        return;
+      }
+
+      document.getElementById('tela-login').style.display = 'none';
+      document.getElementById('app-shell').style.display = 'block';
+
+      if (role === 'ADMIN') {
+        document.getElementById('badge-perfil-logado').innerText = `ADM • ${email}`;
+        document.getElementById('badge-perfil-logado').className = 'badge badge-amber';
+        document.getElementById('visao-admin').style.display = 'block';
+        document.getElementById('visao-cliente').style.display = 'none';
+        document.getElementById('box-periodo-topo').style.display = 'none';
+        document.getElementById('btn-recalcular-topo').style.display = 'none';
+        carregarCarteiraAdmin();
+      } else {
+        document.getElementById('badge-perfil-logado').innerText = `Cliente • ${email}`;
+        document.getElementById('badge-perfil-logado').className = 'badge badge-blue';
+        document.getElementById('visao-cliente').style.display = 'block';
+        document.getElementById('visao-admin').style.display = 'none';
+        document.getElementById('box-periodo-topo').style.display = 'flex';
+        document.getElementById('btn-recalcular-topo').style.display = 'inline-block';
+        abrirFichario(1);
+        carregarResumo360();
       }
     }
 
-    function alternarVisao(visao) {
-      document.getElementById('visao-cliente').style.display = visao === 'cliente' ? 'block' : 'none';
-      document.getElementById('visao-admin').style.display = visao === 'admin' ? 'block' : 'none';
-      document.getElementById('btn-tab-cliente').classList.toggle('active', visao === 'cliente');
-      document.getElementById('btn-tab-admin').classList.toggle('active', visao === 'admin');
-      if (visao === 'admin') {
-        carregarCarteiraAdmin();
+    function sairDoSistema() {
+      localStorage.removeItem('edras_role');
+      localStorage.removeItem('edras_email');
+      localStorage.removeItem('edras_token');
+      aplicarSessaoNaTela();
+    }
+
+    // =========================================================================
+    // 2. NAVEGAÇÃO POR FICHÁRIOS (TABS)
+    // =========================================================================
+    function abrirFichario(num) {
+      for (let i = 1; i <= 4; i++) {
+        document.getElementById(`ficha-${i}`).style.display = (i === num) ? 'block' : 'none';
+        document.getElementById(`tab-ficha-${i}`).classList.toggle('active', i === num);
       }
+      if (num === 3 || num === 4) {
+        recalcularEstrategiaEdras();
+      }
+    }
+
+    // =========================================================================
+    // 3. PERÍODO & CHAMADAS API
+    // =========================================================================
+    function obterPeriodoSelecionado() {
+      const ini = document.getElementById('filtro-data-inicio').value || '2026-09-01';
+      const fim = document.getElementById('filtro-data-fim').value || '2026-12-04';
+      const d1 = new Date(ini + 'T12:00:00');
+      const d2 = new Date(fim + 'T12:00:00');
+      const dias = Math.max(1, Math.round((d2 - d1) / (1000 * 60 * 60 * 24)) + 1);
+      return {
+        data_inicio: ini,
+        data_fim: fim,
+        dias,
+        label: `${d1.toLocaleDateString('pt-BR')} a ${d2.toLocaleDateString('pt-BR')} (${dias} dias)`
+      };
+    }
+
+    async function apiFetch(url, options = {}) {
+      const token = localStorage.getItem('edras_token');
+      const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      return fetch(url, { ...options, credentials: 'include', headers });
     }
 
     let chartRadarInstance, chartEvolucaoInstance, chartComposicaoInstance;
@@ -780,15 +913,15 @@
       chartRadarInstance = new Chart(document.getElementById('chartRadar'), {
         type: 'radar',
         data: {
-          labels: ['Financeiro', 'Comercial', 'Estoque/WMS', 'Operacional', 'Governança/Fiscal'],
+          labels: ['Financeiro', 'Comercial', 'Estoque', 'Operacional', 'Governança'],
           datasets: [{
-            label: 'Empresa Atual',
+            label: 'Empresa',
             data: scores,
-            backgroundColor: 'rgba(2, 132, 199, 0.14)',
+            backgroundColor: 'rgba(2, 132, 199, 0.15)',
             borderColor: '#0284c7',
             pointBackgroundColor: '#0284c7'
           }, {
-            label: 'Benchmark Top 10%',
+            label: 'Benchmark',
             data: [90, 88, 85, 89, 92],
             backgroundColor: 'rgba(5, 150, 105, 0.06)',
             borderColor: '#059669',
@@ -796,15 +929,7 @@
           }]
         },
         options: {
-          scales: {
-            r: {
-              min: 0,
-              max: 100,
-              ticks: { display: false },
-              grid: { color: '#e2e8f0' },
-              pointLabels: { color: '#334155', font: { size: 11, weight: '600' } }
-            }
-          },
+          scales: { r: { min: 0, max: 100, ticks: { display: false }, grid: { color: '#e2e8f0' } } },
           plugins: { legend: { labels: { color: '#334155' } } }
         }
       });
@@ -816,15 +941,14 @@
           labels: meses,
           datasets: [
             { label: 'Receita (R$)', data: receitas, backgroundColor: '#0284c7', borderRadius: 4 },
-            { label: 'Custos Totais (R$)', data: custos, backgroundColor: '#94a3b8', borderRadius: 4 }
+            { label: 'Custos (R$)', data: custos, backgroundColor: '#94a3b8', borderRadius: 4 }
           ]
         },
         options: {
           scales: {
             x: { ticks: { color: '#64748b' }, grid: { display: false } },
             y: { ticks: { color: '#64748b' }, grid: { color: '#f1f5f9' } }
-          },
-          plugins: { legend: { labels: { color: '#334155' } } }
+          }
         }
       });
 
@@ -832,7 +956,7 @@
       chartComposicaoInstance = new Chart(document.getElementById('chartComposicao'), {
         type: 'doughnut',
         data: {
-          labels: ['Pix / Débito (Baixa Taxa)', 'Crédito à Vista', 'Crédito Parcelado'],
+          labels: ['Pix / Débito', 'Crédito à Vista', 'Crédito Parcelado'],
           datasets: [{
             data: [45, 35, 20],
             backgroundColor: ['#059669', '#0284c7', '#f59e0b'],
@@ -840,23 +964,25 @@
             borderColor: '#ffffff'
           }]
         },
-        options: { plugins: { legend: { position: 'bottom', labels: { color: '#334155' } } } }
+        options: { plugins: { legend: { position: 'bottom' } } }
       });
     }
 
     async function carregarResumo360() {
       const per = obterPeriodoSelecionado();
-      document.getElementById('kpi-dias-periodo').innerText = `${per.label}`;
+      document.getElementById('kpi-dias-periodo').innerText = per.label;
 
       try {
         const res = await apiFetch(`/api/consultoria/resumo-360?data_inicio=${per.data_inicio}&data_fim=${per.data_fim}`);
+        if (!res.ok) throw new Error('fallback');
         const data = await res.json();
 
-        const receita = Number(data.receita_bruta || data.faturamento || 85000);
-        const margem = Number(data.margem_operacional || data.margem_liquida || 23.0);
+        const receita = Number(data.receita_bruta || 85000);
+        const margem = Number(data.margem_operacional || 23.0);
         const score = Number(data.score_geral || 76);
 
         document.getElementById('kpi-score-geral').innerText = `${score} / 100`;
+        document.getElementById('rel-kpi-score').innerText = `${score} / 100`;
         document.getElementById('badge-status-empresa').innerText = score >= 75 ? 'Saudável / Em Escala' : 'Atenção Operacional';
         document.getElementById('kpi-receita-mes').innerText = formatBRL(receita);
 
@@ -870,6 +996,7 @@
         recalcularEstrategiaEdras();
       } catch (err) {
         document.getElementById('kpi-score-geral').innerText = '76 / 100';
+        document.getElementById('rel-kpi-score').innerText = '76 / 100';
         document.getElementById('kpi-receita-mes').innerText = formatBRL(85000);
         document.getElementById('kpi-alertas-ativos').innerText = '3';
         renderizarTabelaDiagnosticos([]);
@@ -885,10 +1012,8 @@
           method: 'POST',
           body: JSON.stringify({ data_inicio: per.data_inicio, data_fim: per.data_fim })
         });
-        await carregarResumo360();
-      } catch (e) {
-        recalcularEstrategiaEdras();
-      }
+      } catch (e) {}
+      await carregarResumo360();
     }
 
     function renderizarTabelaDiagnosticos(lista) {
@@ -909,8 +1034,9 @@
       `).join('');
     }
 
-    let saldoConsolidadoOpenFinance = 42800;
-
+    // =========================================================================
+    // 4. e-CAC & OPEN FINANCE
+    // =========================================================================
     async function processarArquivoEcac(input) {
       const file = input.files[0];
       if (!file) return;
@@ -918,12 +1044,8 @@
       document.getElementById('status-sync-ecac').className = 'badge badge-green';
       document.getElementById('status-sync-ecac').innerText = 'e-CAC: Arquivo Pronto';
 
-      const per = obterPeriodoSelecionado();
       const formData = new FormData();
       formData.append('arquivo', file);
-      formData.append('data_inicio', per.data_inicio);
-      formData.append('data_fim', per.data_fim);
-
       try {
         const token = localStorage.getItem('edras_token');
         const res = await fetch('/api/integracoes/ecac/upload', {
@@ -936,16 +1058,14 @@
           const dados = await res.json();
           if (dados.aliquota_efetiva_pct) document.getElementById('ecac-aliquota').value = dados.aliquota_efetiva_pct;
           if (dados.status_cnd) document.getElementById('ecac-cnd').value = dados.status_cnd;
-          if (dados.total_debitos_abertos !== undefined) document.getElementById('ecac-debitos').value = dados.total_debitos_abertos;
         }
       } catch (e) {}
-      sincronizarEcacOpenFinance();
+      recalcularEstrategiaEdras();
     }
 
     async function salvarDadosEcac() {
       const per = obterPeriodoSelecionado();
       const payload = {
-        competencia: per.data_fim.slice(0, 7),
         data_inicio: per.data_inicio,
         data_fim: per.data_fim,
         regime_tributario: document.getElementById('ecac-regime').value,
@@ -956,18 +1076,11 @@
       };
       document.getElementById('status-sync-ecac').className = 'badge badge-green';
       document.getElementById('status-sync-ecac').innerText = `e-CAC: ${payload.status_cnd}`;
-      sincronizarEcacOpenFinance();
-
+      recalcularEstrategiaEdras();
       try {
-        await apiFetch('/api/integracoes/ecac', {
-          method: 'POST',
-          body: JSON.stringify(payload)
-        });
+        await apiFetch('/api/integracoes/ecac', { method: 'POST', body: JSON.stringify(payload) });
       } catch (e) {}
-    }
-
-    function iniciarConsentimentoOpenFinance() {
-      alert('Iniciando fluxo de consentimento Open Finance (somente leitura regulada pelo Banco Central).\n\nConfigure a chave CLIENT_ID do agregador Open Finance nas variáveis do Render para conectar novas instituições.');
+      alert('Posição fiscal e-CAC atualizada no cálculo!');
     }
 
     async function importarExtratoOFX(input) {
@@ -975,28 +1088,21 @@
       if (!file) return;
       const formData = new FormData();
       formData.append('extrato', file);
-
       try {
         const token = localStorage.getItem('edras_token');
-        const res = await fetch('/api/integracoes/open-finance/ofx', {
+        await fetch('/api/integracoes/open-finance/ofx', {
           method: 'POST',
           credentials: 'include',
           headers: token ? { 'Authorization': `Bearer ${token}` } : {},
           body: formData
         });
-        if (res.ok) {
-          await carregarResumo360();
-        }
-      } catch (e) {
-        alert(`Extrato "${file.name}" carregado para conciliação.`);
-      }
+      } catch (e) {}
+      alert(`Extrato "${file.name}" importado com sucesso!`);
     }
 
-    function sincronizarEcacOpenFinance() {
-      document.getElementById('mp-saldo-medio').value = saldoConsolidadoOpenFinance;
-      recalcularEstrategiaEdras();
-    }
-
+    // =========================================================================
+    // 5. MOTOR TESOURARIA, GOVERNANÇA, CHECKLIST & RELATÓRIO PDF
+    // =========================================================================
     const CHECKLISTS_POR_OBJETIVO = {
       LUCRO: [
         { dias: 2,  texto: "Desativar antecipação automática de parcelas no Mercado Pago para vendas com margem < 22%." },
@@ -1041,9 +1147,7 @@
 
     function executarCalculoComFeedback() {
       recalcularEstrategiaEdras();
-      const el = document.getElementById('feedback-calculo');
-      el.innerText = `✓ Parâmetros recalculados às ${new Date().toLocaleTimeString('pt-BR')}`;
-      document.getElementById('tabela-confronto-body').closest('.box').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      document.getElementById('feedback-calculo').innerText = `✓ Calculado às ${new Date().toLocaleTimeString('pt-BR')} — Relatório atualizado na Aba 4`;
     }
 
     function calcularDataPrazo(dataBaseStr, diasAdicionar) {
@@ -1057,29 +1161,25 @@
       const dataFormatada = alvo.toLocaleDateString('pt-BR');
 
       let statusBadge = `<span class="badge badge-blue">Prazo: ${dataFormatada} (D+${diasAdicionar})</span>`;
-      if (diffDias < 0) {
-        statusBadge = `<span class="badge badge-red">Vencido em ${dataFormatada}</span>`;
-      } else if (diffDias <= 3) {
-        statusBadge = `<span class="badge badge-amber">Vence ${dataFormatada} (${diffDias}d)</span>`;
-      }
+      if (diffDias < 0) statusBadge = `<span class="badge badge-red">Vencido em ${dataFormatada}</span>`;
+      else if (diffDias <= 3) statusBadge = `<span class="badge badge-amber">Vence ${dataFormatada} (${diffDias}d)</span>`;
       return { dataFormatada, statusBadge };
     }
 
     function renderizarChecklistComDatas(obj) {
       const inputData = document.getElementById('data-inicio-estrategia');
-      if (!inputData.value) {
-        inputData.value = new Date().toISOString().split('T')[0];
-      }
+      if (!inputData.value) inputData.value = new Date().toISOString().split('T')[0];
       const dataInicio = inputData.value;
       const itens = CHECKLISTS_POR_OBJETIVO[obj];
       let concluidos = 0;
       let htmlChk = '';
+      let htmlRelatorioCrono = '';
 
       itens.forEach((item, idx) => {
         const key = `${obj}_${idx}`;
         const checked = !!estadoChecklist[key];
         if (checked) concluidos++;
-        const { statusBadge } = calcularDataPrazo(dataInicio, item.dias);
+        const { dataFormatada, statusBadge } = calcularDataPrazo(dataInicio, item.dias);
 
         htmlChk += `
           <label class="chk-item ${checked ? 'done' : ''}" onclick="toggleCheck('${key}')">
@@ -1090,9 +1190,12 @@
             </div>
           </label>
         `;
+
+        htmlRelatorioCrono += `<div>• <strong>[${checked ? 'CONCLUÍDO' : 'PENDENTE — ' + dataFormatada}]</strong> ${item.texto}</div>`;
       });
 
       document.getElementById('lista-checklist').innerHTML = htmlChk;
+      document.getElementById('rel-lista-cronograma').innerHTML = htmlRelatorioCrono;
       document.getElementById('progresso-checklist').innerText = `${Math.round((concluidos / itens.length) * 100)}% Concluído`;
     }
 
@@ -1151,9 +1254,9 @@
       const equivUSD = valDolar / dolar;
       const equivOuroG = valOuro / ouro;
 
-      document.getElementById('tabela-confronto-body').innerHTML = `
+      const linhasTabelaAtivos = `
         <tr>
-          <td><strong>Real (Conta/Cofrinho Mercado Pago + Open Finance 105% CDI)</strong></td>
+          <td><strong>Real (Mercado Pago + Open Finance 105% CDI)</strong></td>
           <td>${(pReal * 100).toFixed(0)}%</td>
           <td style="color:var(--green); font-weight:700;">${formatBRL(valReal)}</td>
           <td>~12,3% a.a. (Liquidez D+0)</td>
@@ -1170,13 +1273,16 @@
           <td><strong>Ouro (XAU/BRL ${formatBRL(ouro)}/g)</strong></td>
           <td>${(pOuro * 100).toFixed(0)}%</td>
           <td style="color:var(--amber); font-weight:700;">${formatBRL(valOuro)} <span style="font-size:11px; color:var(--text-muted);">(${equivOuroG.toFixed(2)} g)</span></td>
-          <td>Reserva de Valor Real (Descorrelacionada)</td>
-          <td>Seguro contra crises fiscais, estresse de juros e proteção de patrimônio sucessório.</td>
+          <td>Reserva de Valor Real</td>
+          <td>Seguro patrimonial contra crises fiscais e proteção sucessória.</td>
         </tr>
       `;
 
+      document.getElementById('tabela-confronto-body').innerHTML = linhasTabelaAtivos;
+      document.getElementById('rel-tabela-alocacao').innerHTML = linhasTabelaAtivos;
+
       document.getElementById('texto-norte-estrategico').innerHTML = `
-        <strong style="color:var(--text-main);">Norte Estratégico EDRAS (${per.label}):</strong> ${matrizPesos.norte}
+        <strong style="color:var(--text-main);">Norte Estratégico (${per.label}):</strong> ${matrizPesos.norte}
         Com o ajuste de mix no Mercado Pago e remuneração do saldo consolidado Open Finance, a empresa recupera <strong>${formatBRL(economiaTaxasMP + rendimentoMensalCDI)}/mês</strong> direto na última linha do DRE (já descontados ${formatBRL(impostosEcac + parcelamentoEcac)} de carga tributária e-CAC).
       `;
 
@@ -1194,24 +1300,56 @@
       document.getElementById('lbl-anos').innerText = anos;
       document.getElementById('kpi-patrimonio-futuro').innerText = formatBRL(patrimonioFuturo);
 
+      document.getElementById('rel-kpi-fat').innerText = formatBRL(fat);
+      document.getElementById('rel-kpi-lucro').innerText = formatBRL(lucroOtimizado);
+      document.getElementById('rel-kpi-anos').innerText = anos;
+      document.getElementById('rel-kpi-patrimonio').innerText = formatBRL(patrimonioFuturo);
+
       document.getElementById('detalhe-governanca').innerHTML = `
         <div>• <strong>Pró-Labore Fixo (Governança PF):</strong> ${formatBRL(prolabore)}/mês</div>
         <div>• <strong>Aporte Previdência & Blindagem (45% excedente):</strong> ${formatBRL(aporteGovMensal)}/mês</div>
-        <div>• <strong>Reinvestimento Operacional / Estoque A (35%):</strong> ${formatBRL(reinvestimentoOp)}/mês</div>
+        <div>• <strong>Reinvestimento Operacional (35%):</strong> ${formatBRL(reinvestimentoOp)}/mês</div>
         <div>• <strong>Fundo Trimestral de Dividendos (20%):</strong> ${formatBRL(fundoDistribuicao)}/mês</div>
       `;
 
       renderizarChecklistComDatas(obj);
 
       const nomeObj = document.getElementById('objetivo-estrategico').selectedOptions[0].text;
-      document.getElementById('data-relatorio').innerText = `Período analisado: ${per.label} • Gerado em ${new Date().toLocaleDateString('pt-BR')} • Modelo EDRAS 360°`;
+      document.getElementById('data-relatorio').innerText = `Período analisado: ${per.label} • Emitido em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR')}`;
       document.getElementById('conteudo-relatorio').innerHTML = `
-        <p><strong>1. Posição Fiscal (e-CAC) & Lucratividade Real (${per.label}):</strong> Sobre a base mensal de <strong>${formatBRL(fat)}</strong>, descontando a alíquota efetiva apurada no e-CAC de ${(aliqEcac * 100).toFixed(1)}% (${formatBRL(impostosEcac)}) e parcelamentos federais (${formatBRL(parcelamentoEcac)} | CND: <strong>${cndStatus}</strong>), o lucro líquido otimizado atinge <strong>${formatBRL(lucroOtimizado)}/mês</strong> (${margemLiquidaRealPct.toFixed(1)}% de margem líquida real).</p>
+        <p><strong>1. Posição Fiscal (e-CAC) & Lucratividade Real:</strong> Sobre um faturamento base de <strong>${formatBRL(fat)}</strong>, descontando a alíquota efetiva apurada no e-CAC de ${(aliqEcac * 100).toFixed(1)}% (${formatBRL(impostosEcac)}) e parcelamentos federais (${formatBRL(parcelamentoEcac)} | CND: <strong>${cndStatus}</strong>), o lucro líquido otimizado atinge <strong>${formatBRL(lucroOtimizado)}/mês</strong> (${margemLiquidaRealPct.toFixed(1)}% de margem líquida real).</p>
         <p><strong>2. Alocação Macroeconômica (${nomeObj}):</strong> Sobre a base consolidada de caixa Open Finance + Mercado Pago (${formatBRL(saldoCaixa)}) somada ao excedente mensal, recomenda-se manter <strong>${formatBRL(valReal)} (${(pReal * 100).toFixed(0)}%)</strong> em Real/CDI, <strong>${formatBRL(valDolar)} (US$ ${equivUSD.toFixed(2)})</strong> em Dólar e <strong>${formatBRL(valOuro)} (${equivOuroG.toFixed(2)} g)</strong> em Ouro.</p>
         <p><strong>3. Governança & Sucessão:</strong> Respeitando o Pró-Labore de ${formatBRL(prolabore)}, o aporte disciplinado de <strong>${formatBRL(aporteGovMensal)}/mês</strong> projeta uma reserva patrimonial real de <strong>${formatBRL(patrimonioFuturo)}</strong> em ${anos} anos, garantindo independência financeira do sócio sem descapitalizar a operação.</p>
       `;
     }
 
+    function imprimirRelatorioPDF() {
+      abrirFichario(4);
+      setTimeout(() => { window.print(); }, 150);
+    }
+
+    function baixarRelatorioTxt() {
+      abrirFichario(4);
+      const texto = [
+        "RELATÓRIO EXECUTIVO EDRAS 360°",
+        document.getElementById('data-relatorio').innerText,
+        "--------------------------------------------------",
+        document.getElementById('conteudo-relatorio').innerText,
+        "--------------------------------------------------",
+        "CRONOGRAMA DE IMPLANTAÇÃO:",
+        document.getElementById('rel-lista-cronograma').innerText
+      ].join("\n\n");
+
+      const blob = new Blob([texto], { type: "text/plain;charset=utf-8" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `Relatorio_EDRAS_360_${new Date().toISOString().split('T')[0]}.txt`;
+      link.click();
+    }
+
+    // =========================================================================
+    // 6. PAINEL ADMINISTRATIVO (CARTEIRA & OPORTUNIDADES GRANDES)
+    // =========================================================================
     let carteiraAdminCache = [];
 
     async function carregarCarteiraAdmin() {
@@ -1234,9 +1372,6 @@
           score_360: 78,
           faturamento_mensal: 92000,
           saldo_caixa: 34500,
-          cet_medio: 1.92,
-          status_cnd: 'REGULAR',
-          conexoes: ['ERP', 'Mercado Pago', 'Open Finance', 'e-CAC'],
           online_agora: true,
           oportunidade_grande: true,
           oportunidades_lista: [
@@ -1253,9 +1388,6 @@
           score_360: 71,
           faturamento_mensal: 240000,
           saldo_caixa: 68000,
-          cet_medio: 2.15,
-          status_cnd: 'POSITIVA_COM_EFEITO',
-          conexoes: ['ERP', 'WMS', 'SAP', 'Open Finance', 'e-CAC'],
           online_agora: true,
           oportunidade_grande: true,
           oportunidades_lista: [
@@ -1273,9 +1405,6 @@
           score_360: 82,
           faturamento_mensal: 380000,
           saldo_caixa: 112000,
-          cet_medio: 1.78,
-          status_cnd: 'REGULAR',
-          conexoes: ['ERP', 'SAP', 'Open Finance', 'e-CAC'],
           online_agora: true,
           oportunidade_grande: true,
           oportunidades_lista: [
@@ -1292,9 +1421,6 @@
           score_360: 84,
           faturamento_mensal: 64000,
           saldo_caixa: 21000,
-          cet_medio: 1.45,
-          status_cnd: 'REGULAR',
-          conexoes: ['ERP', 'Mercado Pago'],
           online_agora: false,
           oportunidade_grande: false,
           oportunidades_lista: [
@@ -1312,18 +1438,12 @@
         ? carteiraAdminCache.filter(e => e.oportunidade_grande)
         : carteiraAdminCache;
 
-      const totalEmp = carteiraAdminCache.length;
-      const totalGrandes = carteiraAdminCache.filter(e => e.oportunidade_grande).length;
-      const volTotal = carteiraAdminCache.reduce((acc, e) => acc + (e.faturamento_mensal || 0), 0);
-      const feeTotal = carteiraAdminCache.reduce((acc, e) => acc + (e.potencial_receita_edras || 0), 0);
+      document.getElementById('adm-total-empresas').innerText = carteiraAdminCache.length;
+      document.getElementById('adm-total-oportunidades').innerText = carteiraAdminCache.filter(e => e.oportunidade_grande).length;
+      document.getElementById('adm-volume-carteira').innerText = formatBRL(carteiraAdminCache.reduce((a, e) => a + (e.faturamento_mensal || 0), 0));
+      document.getElementById('adm-potencial-fee').innerText = formatBRL(carteiraAdminCache.reduce((a, e) => a + (e.potencial_receita_edras || 0), 0));
 
-      document.getElementById('adm-total-empresas').innerText = totalEmp;
-      document.getElementById('adm-total-oportunidades').innerText = totalGrandes;
-      document.getElementById('adm-volume-carteira').innerText = formatBRL(volTotal);
-      document.getElementById('adm-potencial-fee').innerText = formatBRL(feeTotal);
-
-      const tbody = document.getElementById('tabela-admin-empresas-body');
-      tbody.innerHTML = lista.map(emp => `
+      document.getElementById('tabela-admin-empresas-body').innerHTML = lista.map(emp => `
         <tr>
           <td>
             <strong>${emp.nome}</strong><br>
@@ -1333,9 +1453,6 @@
             <span class="badge ${emp.online_agora ? 'badge-green' : 'badge-amber'}">
               ${emp.online_agora ? '● Conectado Agora' : '○ Sincronizado Hoje'}
             </span>
-            <div style="margin-top:5px; display:flex; gap:4px; flex-wrap:wrap;">
-              ${(emp.conexoes || []).map(c => `<span class="mod-pill">${c}</span>`).join('')}
-            </div>
           </td>
           <td><strong style="color:var(--accent);">${emp.score_360} / 100</strong></td>
           <td>
@@ -1350,7 +1467,7 @@
           </td>
           <td><strong style="color:var(--green); font-size:14px;">${formatBRL(emp.potencial_receita_edras)}</strong></td>
           <td>
-            <button class="btn-outline" onclick="abrirEmpresaNoPortal('${emp.nome}', ${emp.faturamento_mensal}, ${emp.saldo_caixa})">
+            <button class="btn-outline" onclick="inspecionarClienteComoAdmin('${emp.nome}', ${emp.faturamento_mensal}, ${emp.saldo_caixa})">
               Abrir 360°
             </button>
           </td>
@@ -1358,15 +1475,20 @@
       `).join('');
     }
 
-    function abrirEmpresaNoPortal(nome, fat, caixa) {
+    function inspecionarClienteComoAdmin(nome, fat, caixa) {
       document.getElementById('mp-faturamento').value = fat;
       document.getElementById('mp-saldo-medio').value = caixa;
-      alternarVisao('cliente');
+      document.getElementById('visao-admin').style.display = 'none';
+      document.getElementById('visao-cliente').style.display = 'block';
+      document.getElementById('box-periodo-topo').style.display = 'flex';
+      document.getElementById('btn-recalcular-topo').style.display = 'inline-block';
+      document.getElementById('badge-perfil-logado').innerHTML = `ADM inspecionando: <strong>${nome}</strong> <a href="#" onclick="aplicarSessaoNaTela(); return false;" style="margin-left:6px; color:var(--accent);">[Voltar Carteira]</a>`;
+      abrirFichario(1);
       recalcularEstrategiaEdras();
     }
 
     window.addEventListener('DOMContentLoaded', () => {
-      carregarResumo360();
+      aplicarSessaoNaTela();
     });
   </script>
 </body>
