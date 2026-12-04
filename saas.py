@@ -34,6 +34,57 @@ CATALOGO_PLANOS = {
 }
 
 
+def seed_inicial_edras():
+    """Garante usuários padrão com senha_hash válida para acesso imediato."""
+    try:
+        emp = Empresa.query.filter_by(cnpj="45.123.890/0001-12").first()
+        if not emp:
+            emp = Empresa(
+                nome="Casa de Assados & Mercearia Parque da Fonte Ltda",
+                cnpj="45.123.890/0001-12",
+                segmento="Varejo Alimentício / Food Service",
+            )
+            db.session.add(emp)
+            db.session.flush()
+
+            db.session.add(
+                Assinatura(
+                    empresa_id=emp.id,
+                    plano_nome="Enterprise",
+                    status="ATIVA",
+                    trial_ate=datetime.utcnow() + timedelta(days=365),
+                )
+            )
+
+        if not Usuario.query.filter_by(email="consultoria@edras.com.br").first():
+            db.session.add(
+                Usuario(
+                    empresa_id=emp.id,
+                    nome="Leandro Canuto (Consultor EDRAS)",
+                    email="consultoria@edras.com.br",
+                    senha_hash=generate_password_hash("123456"),
+                    perfil="CONSULTOR",
+                    ativo=True,
+                )
+            )
+
+        if not Usuario.query.filter_by(email="financeiro@assadossjp.com.br").first():
+            db.session.add(
+                Usuario(
+                    empresa_id=emp.id,
+                    nome="Marcos Andrade",
+                    email="financeiro@assadossjp.com.br",
+                    senha_hash=generate_password_hash("123456"),
+                    perfil="ADMIN_CLIENTE",
+                    ativo=True,
+                )
+            )
+
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+
 def carregar_contexto_sessao():
     g.user = None
     g.empresa_id = session.get("empresa_id")
