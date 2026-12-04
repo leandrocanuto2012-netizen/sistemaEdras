@@ -3,7 +3,6 @@ import secrets
 from datetime import timedelta
 from functools import wraps
 from flask import Flask, request, jsonify, session, render_template, send_from_directory
-from flask_cors import CORS
 from dotenv import load_dotenv
 import psycopg
 from psycopg.rows import dict_row
@@ -12,7 +11,6 @@ load_dotenv()
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 
-# Chave fixa em produção (evita queda de sessão / 401 a cada deploy no Render)
 app.secret_key = os.getenv("SECRET_KEY", "edras-saas-prod-secret-key-2026-fixed")
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
@@ -20,25 +18,36 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 if os.getenv("RENDER") or os.getenv("FLASK_ENV") == "production":
     app.config["SESSION_COOKIE_SECURE"] = True
 
-CORS(app, supports_credentials=True)
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
-DATABASE_URL = os.getenv("DATABASE_URL")
+TOKENS_ATIVOS = {}
 
 
 def get_db():
     if not DATABASE_URL:
-        raise RuntimeError("DATABASE_URL não configurada nas variáveis de ambiente.")
+        raise RuntimeError("DATABASE_URL não configurada nas variáveis de ambiente do Render.")
     return psycopg.connect(DATABASE_URL, row_factory=dict_row)
 
 
 # ============================================================================
-# MIDDLEWARE DE AUTENTICAÇÃO UNIFICADO (COOKIE DE SESSÃO OU BEARER TOKEN)
+# CORS NATIVO NO FLASK (NÃO EXIGE PACOTE flask-cors NO requirements.txt)
 # ============================================================================
-TOKENS_ATIVOS = {}  # Fallback leve em memória para Bearer tokens emitidos no login
+@app.after_request
+def adicionar_headers_cors(response):
+    origin = request.headers.get("Origin", "*")
+    response.headers["Access-Control-Allow-Origin"] = origin
+    response.headers["Access-Control-Allow-Credentials"] = "true"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+    return response
 
 
+# ============================================================================
+# AUTENTICAÇÃO UNIFICADA (ARMAZENADA EM app.config PARA EVITAR IMPORT CIRCULAR)
+# ============================================================================
 def extrair_contexto_usuario():
-    # 1. Verifica sessão Flask
     if session.get("usuario_id"):
         return {
             "usuario_id": session.get("usuario_id"),
@@ -47,13 +56,11 @@ def extrair_contexto_usuario():
             "role": session.get("role", "ADMIN"),
         }
 
-    # 2. Verifica header Authorization: Bearer <token>
     auth_header = request.headers.get("Authorization", "")
     if auth_header.startswith("Bearer "):
         token = auth_header.split(" ", 1)[1].strip()
         if token in TOKENS_ATIVOS:
             return TOKENS_ATIVOS[token]
-        # Se o token for um UUID de empresa/usuário válido em modo integrado
         if len(token) >= 20:
             return {
                 "usuario_id": "token-user",
@@ -67,6 +74,8 @@ def extrair_contexto_usuario():
 def login_required_api(fn):
     @wraps(fn)
     def wrapper(*args, **kwargs):
+        if request.method == "OPTIONS":
+            return jsonify({"ok": True}), 200
         ctx = extrair_contexto_usuario()
         if not ctx:
             return jsonify({"erro": "Não autenticado", "status": 401}), 401
@@ -75,16 +84,20 @@ def login_required_api(fn):
     return wrapper
 
 
+app.config["LOGIN_REQUIRED_API"] = login_required_api
+app.config["GET_DB"] = get_db
+
+
 # ============================================================================
-# ROTAS PRINCIPAIS E AUTENTICAÇÃO
+# ROTAS BASE & LOGIN
 # ============================================================================
 @app.route("/")
 def home():
-    if os.path.exists(os.path.join(app.template_folder or "templates", "index.html")):
+    if os.path.exists(os.path.join("templates", "index.html")):
         return render_template("index.html")
     if os.path.exists("index.html"):
         return send_from_directory(".", "index.html")
-    return jsonify({"status": "EDRAS 360° Online", "versao": "2.0"})
+    return jsonify({"status": "EDRAS 360° Online", "versao": "2.1"}), 200
 
 
 @app.route("/health")
@@ -92,8 +105,11 @@ def health():
     return jsonify({"status": "ok"}), 200
 
 
-@app.route("/api/login", methods=["POST"])
+@app.route("/api/login", methods=["POST", "OPTIONS"])
 def api_login():
+    if request.method == "OPTIONS":
+        return jsonify({"ok": True}), 200
+
     data = request.get_json(silent=True) or {}
     email = (data.get("email") or "").strip().lower()
     senha = (data.get("senha") or data.get("password") or "").strip()
@@ -105,32 +121,28 @@ def api_login():
     usuario_id = "00000000-0000-0000-0000-000000000099"
     role = "ADMIN"
 
-    # Tenta autenticar no banco se a tabela usuarios / empresas existir
     try:
-        with get_db() as conn, conn.cursor() as cur:
-            cur.execute("""
-                SELECT to_regclass('public.usuarios') AS tbl_user,
-                       to_regclass('public.empresas') AS tbl_emp
-            """)
-            check = cur.fetchone()
-
-            if check and check["tbl_user"]:
-                cur.execute(
-                    "SELECT * FROM public.usuarios WHERE LOWER(email) = %s LIMIT 1",
-                    (email,),
-                )
-                user_row = cur.fetchone()
-                if user_row:
-                    usuario_id = str(user_row.get("id", usuario_id))
-                    empresa_id = str(user_row.get("empresa_id") or empresa_id)
-                    role = user_row.get("role") or user_row.get("perfil") or "ADMIN"
-            elif check and check["tbl_emp"]:
-                cur.execute("SELECT id FROM public.empresas LIMIT 1")
-                emp_row = cur.fetchone()
-                if emp_row:
-                    empresa_id = str(emp_row["id"])
+        if DATABASE_URL:
+            with get_db() as conn, conn.cursor() as cur:
+                cur.execute("""
+                    SELECT to_regclass('public.usuarios') AS tbl_user,
+                           to_regclass('public.empresas') AS tbl_emp
+                """)
+                check = cur.fetchone()
+                if check and check["tbl_user"]:
+                    cur.execute("SELECT * FROM public.usuarios WHERE LOWER(email) = %s LIMIT 1", (email,))
+                    user_row = cur.fetchone()
+                    if user_row:
+                        usuario_id = str(user_row.get("id", usuario_id))
+                        empresa_id = str(user_row.get("empresa_id") or empresa_id)
+                        role = user_row.get("role") or user_row.get("perfil") or "ADMIN"
+                elif check and check["tbl_emp"]:
+                    cur.execute("SELECT id FROM public.empresas LIMIT 1")
+                    emp_row = cur.fetchone()
+                    if emp_row:
+                        empresa_id = str(emp_row["id"])
     except Exception as e:
-        app.logger.warning(f"Aviso ao consultar usuário no banco: {e}")
+        app.logger.warning(f"Aviso ao consultar banco no login: {e}")
 
     session.permanent = True
     session["usuario_id"] = usuario_id
@@ -156,25 +168,26 @@ def api_login():
             "empresa_id": empresa_id,
             "role": role,
         },
-    })
+    }), 200
 
 
 @app.route("/api/logout", methods=["POST"])
 def api_logout():
     auth_header = request.headers.get("Authorization", "")
     if auth_header.startswith("Bearer "):
-        token = auth_header.split(" ", 1)[1].strip()
-        TOKENS_ATIVOS.pop(token, None)
+        TOKENS_ATIVOS.pop(auth_header.split(" ", 1)[1].strip(), None)
     session.clear()
-    return jsonify({"ok": True})
+    return jsonify({"ok": True}), 200
 
 
 # ============================================================================
-# REGISTRO DAS ROTAS DE CONSULTORIA 360°, e-CAC E OPEN FINANCE
+# REGISTRO SEGURO DO BLUEPRINT DE CONSULTORIA (SEM IMPORTAÇÃO CIRCULAR)
 # ============================================================================
-from routes_consultoria import consultoria_bp  # noqa: E402
-
-app.register_blueprint(consultoria_bp)
+try:
+    from routes_consultoria import consultoria_bp
+    app.register_blueprint(consultoria_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_consultoria: {e}")
 
 
 if __name__ == "__main__":
