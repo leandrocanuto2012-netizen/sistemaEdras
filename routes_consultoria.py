@@ -1,21 +1,35 @@
 import os
 import re
 import json
+from functools import wraps
 from datetime import datetime
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, current_app
 import psycopg
 from psycopg.rows import dict_row
 
 consultoria_bp = Blueprint("consultoria", __name__)
-DATABASE_URL = os.getenv("DATABASE_URL")
 
 
 def get_db():
-    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+    db_url = os.getenv("DATABASE_URL", "")
+    if db_url.startswith("postgres://"):
+        db_url = db_url.replace("postgres://", "postgresql://", 1)
+    if not db_url:
+        raise RuntimeError("DATABASE_URL não configurada.")
+    return psycopg.connect(db_url, row_factory=dict_row)
+
+
+def login_required_api(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        auth_fn = current_app.config.get("LOGIN_REQUIRED_API")
+        if auth_fn:
+            return auth_fn(fn)(*args, **kwargs)
+        return fn(*args, **kwargs)
+    return wrapper
 
 
 def _resolver_empresa_id(cur):
-    # 1. Tenta pegar da query string ou JSON
     emp_id = request.args.get("empresa_id")
     if not emp_id and request.is_json:
         body = request.get_json(silent=True) or {}
@@ -24,7 +38,6 @@ def _resolver_empresa_id(cur):
     if emp_id:
         return emp_id
 
-    # 2. Busca primeira empresa cadastrada no banco
     cur.execute("SELECT to_regclass('public.empresas') AS exists")
     if cur.fetchone()["exists"]:
         cur.execute("SELECT id FROM public.empresas ORDER BY created_at ASC LIMIT 1")
@@ -67,7 +80,6 @@ class DiagnosticoEngine:
             "porte": "ME",
         }
 
-        # 1. Dados da Empresa (se tabela empresas existir)
         if self._tabela_existe(cur, "empresas"):
             cur.execute("SELECT * FROM public.empresas WHERE id::text = %s LIMIT 1", (self.empresa_id,))
             emp = cur.fetchone()
@@ -75,7 +87,6 @@ class DiagnosticoEngine:
                 metricas["setor_codigo"] = emp.get("setor_codigo") or metricas["setor_codigo"]
                 metricas["porte"] = emp.get("porte") or metricas["porte"]
 
-        # 2. Lançamentos Contábeis / SAP / ERP
         if self._tabela_existe(cur, "lancamentos_contabeis"):
             cur.execute("""
                 SELECT
@@ -92,7 +103,6 @@ class DiagnosticoEngine:
                 metricas["custos_variaveis"] = round(desp * 0.65, 2)
                 metricas["despesas_fixas"] = round(desp * 0.35, 2)
 
-        # 3. Dados Fiscais e-CAC
         if self._tabela_existe(cur, "ecac_situacao_fiscal"):
             cur.execute("""
                 SELECT * FROM public.ecac_situacao_fiscal
@@ -106,7 +116,6 @@ class DiagnosticoEngine:
                 metricas["status_cnd"] = ecac.get("status_cnd") or "REGULAR"
                 metricas["debitos_ecac"] = float(ecac.get("total_debitos_abertos") or 0)
 
-        # 4. Dados Bancários Open Finance
         if self._tabela_existe(cur, "open_finance_contas"):
             cur.execute("""
                 SELECT
@@ -122,7 +131,6 @@ class DiagnosticoEngine:
                 metricas["limite_open_finance"] = float(of["limite"])
                 metricas["cet_medio_of"] = round(float(of["cet"]), 2)
 
-        # Cálculos derivados
         rec = metricas["receita_bruta"]
         cmv = metricas["custos_variaveis"]
         fixo = metricas["despesas_fixas"]
@@ -143,7 +151,6 @@ class DiagnosticoEngine:
             problemas = []
             penalidade_total = 0.0
 
-            # Avalia regras do EDRAS Brain se a tabela existir
             if self._tabela_existe(cur, "regras_diagnostico"):
                 cur.execute("""
                     SELECT r.*, f.nome AS framework_nome
@@ -180,7 +187,6 @@ class DiagnosticoEngine:
                             "prazo": "15 a 30 dias",
                         })
 
-            # Regras específicas e-CAC + Open Finance + Mercado Pago
             if m["status_cnd"] != "REGULAR" or m["debitos_ecac"] > 0:
                 penalidade_total += 12.0
                 problemas.append({
@@ -205,7 +211,6 @@ class DiagnosticoEngine:
                     "prazo": "15 dias",
                 })
 
-            # Sempre adiciona oportunidade de eficiência Mercado Pago x CDI x Dólar x Ouro
             problemas.append({
                 "codigo": "REG-MP-MACRO",
                 "pilar": "TESOURARIA / MP",
@@ -218,11 +223,11 @@ class DiagnosticoEngine:
 
             score_geral = round(max(35.0, min(98.0, 92.0 - penalidade_total)), 1)
             scores_pilares = [
-                round(min(98, max(40, 65 + m["margem_liquida"] * 1.1)), 1),  # Financeiro
-                round(min(98, max(45, 55 + m["taxa_conversao"] * 1.2)), 1),  # Comercial
-                round(min(98, max(45, 95 - max(0, m["cobertura_dias"] - 20))), 1),  # Estoque
-                79.0,  # Operacional
-                88.0 if m["status_cnd"] == "REGULAR" else 52.0,  # Governança / Fiscal
+                round(min(98, max(40, 65 + m["margem_liquida"] * 1.1)), 1),
+                round(min(98, max(45, 55 + m["taxa_conversao"] * 1.2)), 1),
+                round(min(98, max(45, 95 - max(0, m["cobertura_dias"] - 20))), 1),
+                79.0,
+                88.0 if m["status_cnd"] == "REGULAR" else 52.0,
             ]
 
             return {
@@ -258,10 +263,7 @@ class DiagnosticoEngine:
 # ============================================================================
 # ENDPOINTS API CONSULTORIA 360°
 # ============================================================================
-from app import login_required_api  # noqa: E402
-
-
-@consultoria_bp.route("/api/consultoria/resumo-360", methods=["GET"])
+@consultoria_bp.route("/api/consultoria/resumo-360", methods=["GET", "OPTIONS"])
 @login_required_api
 def resumo_360():
     competencia = request.args.get("competencia") or datetime.now().strftime("%Y-%m")
@@ -276,7 +278,7 @@ def resumo_360():
         return jsonify({"erro": str(e)}), 500
 
 
-@consultoria_bp.route("/api/consultoria/recalcular", methods=["POST"])
+@consultoria_bp.route("/api/consultoria/recalcular", methods=["POST", "OPTIONS"])
 @login_required_api
 def recalcular_360():
     data = request.get_json(silent=True) or {}
@@ -295,7 +297,7 @@ def recalcular_360():
 # ============================================================================
 # ENDPOINTS API INTEGRAÇÕES: e-CAC & OPEN FINANCE
 # ============================================================================
-@consultoria_bp.route("/api/integracoes/ecac", methods=["POST"])
+@consultoria_bp.route("/api/integracoes/ecac", methods=["POST", "OPTIONS"])
 @login_required_api
 def salvar_ecac():
     data = request.get_json(silent=True) or {}
@@ -321,7 +323,7 @@ def salvar_ecac():
         return jsonify({"erro": str(e)}), 500
 
 
-@consultoria_bp.route("/api/integracoes/ecac/upload", methods=["POST"])
+@consultoria_bp.route("/api/integracoes/ecac/upload", methods=["POST", "OPTIONS"])
 @login_required_api
 def upload_arquivo_ecac():
     arquivo = request.files.get("arquivo")
@@ -329,7 +331,6 @@ def upload_arquivo_ecac():
         return jsonify({"erro": "Nenhum arquivo enviado."}), 400
 
     conteudo_raw = arquivo.read().decode("utf-8", errors="ignore")
-    # Extração heurística leve de indicadores caso seja TXT/XML/PGDAS
     status_cnd = "IRREGULAR" if "DEVEDOR" in conteudo_raw.upper() or "PENDÊNCIA" in conteudo_raw.upper() else "REGULAR"
     match_aliq = re.search(r"(?:al[íi]quota\s*efetiva|simples)[:\s]*(\d+[.,]\d+)", conteudo_raw, re.IGNORECASE)
     aliquota = float(match_aliq.group(1).replace(",", ".")) if match_aliq else 8.5
@@ -343,7 +344,7 @@ def upload_arquivo_ecac():
     }), 200
 
 
-@consultoria_bp.route("/api/integracoes/open-finance/ofx", methods=["POST"])
+@consultoria_bp.route("/api/integracoes/open-finance/ofx", methods=["POST", "OPTIONS"])
 @login_required_api
 def upload_ofx_open_finance():
     extrato = request.files.get("extrato")
@@ -351,7 +352,6 @@ def upload_ofx_open_finance():
         return jsonify({"erro": "Nenhum arquivo OFX/CSV enviado."}), 400
 
     texto = extrato.read().decode("utf-8", errors="ignore")
-    # Parser rápido para saldo final OFX (<BALAMT>)
     match_saldo = re.search(r"<BALAMT>([-+]?\d+[.,]?\d*)", texto)
     saldo_detectado = float(match_saldo.group(1).replace(",", ".")) if match_saldo else 42800.00
 
@@ -371,4 +371,74 @@ def upload_ofx_open_finance():
         "ok": True,
         "arquivo": extrato.filename,
         "saldo_detectado": saldo_detectado,
+    }), 200
+
+
+# ============================================================================
+# ENDPOINT ADMINISTRADOR: CARTEIRA 360° & RADAR DE OPORTUNIDADES GRANDES
+# ============================================================================
+@consultoria_bp.route("/api/admin/carteira-360", methods=["GET", "OPTIONS"])
+@login_required_api
+def admin_carteira_360():
+    empresas_resultado = []
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('public.empresas') AS exists")
+            if cur.fetchone()["exists"]:
+                cur.execute("SELECT * FROM public.empresas ORDER BY created_at DESC LIMIT 100")
+                lista_emp = cur.fetchall()
+            else:
+                lista_emp = []
+
+            for emp in lista_emp:
+                emp_id = str(emp["id"])
+                engine = DiagnosticoEngine(conn, emp_id, datetime.now().strftime("%Y-%m"))
+                diag = engine.executar_diagnostico_360()
+
+                fat = diag["receita_bruta"]
+                cet = diag["open_finance"]["cet_medio_am"]
+                debitos = diag["ecac"]["total_debitos_abertos"]
+                cnd = diag["ecac"]["status_cnd"]
+                saldo_of = diag["open_finance"]["saldo_consolidado"]
+
+                oportunidades = []
+                potencial_ticket_brl = 0.0
+
+                if cet > 1.65 or fat >= 60000:
+                    credito_sugerido = round(fat * 2.5, 2)
+                    oportunidades.append(f"Reestruturação Crédito / Home Equity (~R$ {credito_sugerido:,.0f})")
+                    potencial_ticket_brl += credito_sugerido * 0.03
+
+                if debitos > 5000 or cnd != "REGULAR":
+                    oportunidades.append("Regularização Fiscal e-CAC / Transação PGFN")
+                    potencial_ticket_brl += 4500.0
+
+                if fat >= 50000:
+                    oportunidades.append("Otimização Checkout Mercado Pago + Hedge Dólar/Ouro")
+                    potencial_ticket_brl += 3500.0
+
+                empresas_resultado.append({
+                    "id": emp_id,
+                    "nome": emp.get("nome") or emp.get("razao_social") or f"Empresa {emp_id[:6]}",
+                    "cnpj": emp.get("cnpj") or "Não informado",
+                    "setor": emp.get("setor_codigo") or "GERAL",
+                    "score_360": diag["score_geral"],
+                    "faturamento_mensal": fat,
+                    "margem_liquida": diag["margem_liquida"],
+                    "saldo_caixa": saldo_of,
+                    "cet_medio": cet,
+                    "status_cnd": cnd,
+                    "conexoes": ["ERP", "SAP", "Mercado Pago", "Open Finance", "e-CAC"],
+                    "online_agora": True,
+                    "oportunidade_grande": len(oportunidades) >= 2 or fat >= 70000,
+                    "oportunidades_lista": oportunidades,
+                    "potencial_receita_edras": round(potencial_ticket_brl, 2),
+                })
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+    return jsonify({
+        "ok": True,
+        "total_empresas": len(empresas_resultado),
+        "empresas": empresas_resultado,
     }), 200
