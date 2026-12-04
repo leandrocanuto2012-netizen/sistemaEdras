@@ -4,7 +4,7 @@ from models import db
 import models_consultoria  # noqa: F401 - registra tabelas 360 e contabeis
 from routes import api_bp
 from routes_consultoria import consultoria_bp
-from saas import saas_bp, carregar_contexto_sessao, login_required, superadmin_required
+from saas import saas_bp, carregar_contexto_sessao, login_required, superadmin_required, seed_inicial_edras
 
 
 def create_app():
@@ -56,6 +56,7 @@ def create_app():
 
     with app.app_context():
         db.create_all()
+        seed_inicial_edras()
 
     return app
 
