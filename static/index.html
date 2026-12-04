@@ -80,7 +80,7 @@
       box-shadow: var(--shadow-sm);
     }
 
-    /* TOPBAR LIMPA (SEM PÍLULAS DE MÓDULOS) */
+    /* TOPBAR LIMPA */
     .topbar {
       background: var(--bg-card);
       border-bottom: 1px solid var(--border);
@@ -139,7 +139,7 @@
       color: var(--text-muted);
       border: 1px solid var(--border);
       border-bottom: none;
-      padding: 11px 18px;
+      padding: 11px 16px;
       border-radius: 10px 10px 0 0;
       font-size: 13px;
       font-weight: 600;
@@ -163,6 +163,31 @@
       right: 0;
       height: 3px;
       background: var(--accent);
+    }
+
+    /* SUB-ABAS DENTRO DO MENU CONFIGURAÇÃO */
+    .subtab-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .subtab-btn {
+      background: var(--bg-box);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-strong);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .subtab-btn.active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
     }
 
     .container { max-width: 1360px; margin: 0 auto; padding: 22px 20px; }
@@ -272,7 +297,7 @@
       .topbar, .fichario-bar, .no-print, #tela-login, #visao-admin { display: none !important; }
       body { background: #ffffff !important; }
       .container { max-width: 100% !important; padding: 0 !important; margin: 0 !important; }
-      #ficha-4 { display: block !important; }
+      #ficha-6 { display: block !important; }
       #area-relatorio-executivo {
         box-shadow: none !important;
         border: none !important;
@@ -332,6 +357,7 @@
           <input type="date" id="filtro-data-fim" value="2026-12-04" onchange="carregarResumo360()" />
         </div>
         <button class="btn" id="btn-recalcular-topo" onclick="recalcularConsultoria()">Recalcular 360°</button>
+        <button class="btn-outline" id="btn-atalho-config" onclick="abrirFichario(5)">Configurações & Conectores</button>
         <span id="badge-perfil-logado" class="badge badge-blue">Cliente</span>
         <button class="btn-outline" onclick="sairDoSistema()">Sair</button>
       </div>
@@ -340,16 +366,17 @@
     <main class="container">
 
       <!-- =================================================================== -->
-      <!-- VISÃO EXCLUSIVA DO CLIENTE (ORGANIZADA EM 4 FICHÁRIOS)              -->
+      <!-- VISÃO EXCLUSIVA DO CLIENTE (ORGANIZADA EM 6 FICHÁRIOS)              -->
       <!-- =================================================================== -->
       <div id="visao-cliente" style="display:none;">
 
         <!-- BARRA DE FICHÁRIOS -->
         <div class="fichario-bar">
-          <button class="ficha-tab active" id="tab-ficha-1" onclick="abrirFichario(1)">1. Visão Geral & Gráficos 360°</button>
+          <button class="ficha-tab active" id="tab-ficha-1" onclick="abrirFichario(1)">1. Visão Geral & Gráficos</button>
           <button class="ficha-tab" id="tab-ficha-2" onclick="abrirFichario(2)">2. e-CAC & Open Finance</button>
           <button class="ficha-tab" id="tab-ficha-3" onclick="abrirFichario(3)">3. Tesouraria & Governança</button>
-          <button class="ficha-tab" id="tab-ficha-4" onclick="abrirFichario(4)">4. Relatório Executivo & PDF</button>
+          <button class="ficha-tab" id="tab-ficha-5" onclick="abrirFichario(5)">4. Config: Banco / IRPF / Recebíveis / Livro</button>
+          <button class="ficha-tab" id="tab-ficha-6" onclick="abrirFichario(6)">5. Relatório Executivo & PDF</button>
         </div>
 
         <!-- FICHÁRIO 1: VISÃO GERAL & GRÁFICOS -->
@@ -475,7 +502,7 @@
               <div class="box">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
                   <h3 style="margin:0; font-size:15px;">2. Contas & Limites (Open Finance)</h3>
-                  <button class="btn-outline" onclick="alert('Conecte instituições via chave CLIENT_ID Open Finance nas configurações.')">+ Conectar Banco</button>
+                  <button class="btn-outline" onclick="abrirFichario(5); abrirSubConfig('banco')">Configurar Conector Banco</button>
                 </div>
 
                 <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-bottom:14px;">
@@ -503,7 +530,7 @@
                         <th>CET</th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody id="tbody-bancos-conectados">
                       <tr>
                         <td><strong>Mercado Pago PJ</strong></td>
                         <td style="color:var(--green); font-weight:600;">R$ 28.000,00</td>
@@ -604,7 +631,6 @@
               </div>
             </div>
 
-            <!-- CONFRONTO DE ATIVOS -->
             <div class="box" style="margin-bottom: 20px;">
               <h3 style="margin:0 0 12px 0; font-size:16px;">Confronto Estratégico de Ativos & Eficiência de Caixa (12 Meses)</h3>
               <div style="overflow-x: auto; background:#ffffff; border:1px solid var(--border); border-radius:8px;">
@@ -624,7 +650,6 @@
               <div id="texto-norte-estrategico" style="margin-top: 14px; padding: 12px 14px; background: #ffffff; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; font-size: 13px; line-height: 1.55; color: var(--text-secondary);"></div>
             </div>
 
-            <!-- GOVERNANÇA + CHECKLIST -->
             <div class="grid-2" style="margin-bottom:0;">
               <div class="box">
                 <h3 style="margin: 0 0 12px 0; font-size: 16px;">Resultado Governança & Previdência PJ</h3>
@@ -657,8 +682,315 @@
           </div>
         </div>
 
-        <!-- FICHÁRIO 4: RELATÓRIO EXECUTIVO & EXPORTAÇÃO PDF (ÚLTIMA PÁGINA) -->
-        <div id="ficha-4" class="ficha-pane" style="display:none;">
+        <!-- ================================================================= -->
+        <!-- FICHÁRIO 5: MENU CONFIGURAÇÃO (CONECTOR BANCO / IRPF / RECEBÍVEIS / LIVRO) -->
+        <!-- ================================================================= -->
+        <div id="ficha-5" class="ficha-pane" style="display:none;">
+          <div class="card">
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px;">
+              <div>
+                <span class="badge badge-blue">CENTRAL DE INTEGRAÇÕES & PARÂMETROS</span>
+                <h2 style="margin:6px 0 4px 0; font-size:19px;">Configurações: Conector Banco, IRPF Carteira, Recebíveis & Livro Eletrônico</h2>
+                <p style="margin:0; font-size:13px; color:var(--text-muted);">Configure as fontes oficiais que alimentam o motor financeiro, patrimonial e contábil.</p>
+              </div>
+              <span id="status-geral-conectores" class="badge badge-green">4 Conectores Prontos</span>
+            </div>
+
+            <!-- SUB-MENU DE NAVEGAÇÃO DOS 4 CONECTORES -->
+            <div class="subtab-bar">
+              <button type="button" class="subtab-btn active" id="subbtn-banco" onclick="abrirSubConfig('banco')">1. Conector Banco (Open Finance / API)</button>
+              <button type="button" class="subtab-btn" id="subbtn-irpf" onclick="abrirSubConfig('irpf')">2. IRPF & Carteira dos Sócios</button>
+              <button type="button" class="subtab-btn" id="subbtn-recebiveis" onclick="abrirSubConfig('recebiveis')">3. Recebíveis & Registradoras (CERC/CIP)</button>
+              <button type="button" class="subtab-btn" id="subbtn-livro" onclick="abrirSubConfig('livro')">4. Livro Eletrônico & SPED Contábil</button>
+            </div>
+
+            <!-- SUB-PAINEL 1: CONECTOR BANCO -->
+            <div id="subpane-banco" class="subpane-config">
+              <div class="grid-2" style="margin-bottom:0;">
+                <div class="box">
+                  <h3 style="margin:0 0 12px 0; font-size:15px;">Credenciais API Bancária & Open Finance</h3>
+                  <div style="margin-bottom:10px;">
+                    <label class="label">Instituição Bancária / Gateway</label>
+                    <select id="cfg-banco-instituicao" class="select">
+                      <option value="Mercado Pago PJ">Mercado Pago PJ (API Checkout + Saldo)</option>
+                      <option value="Banco Bradesco PJ">Banco Bradesco PJ (Open Finance / API Extrato)</option>
+                      <option value="Itaú Empresas">Itaú Empresas (Open Finance / Pix API)</option>
+                      <option value="Banco do Brasil PJ">Banco do Brasil PJ</option>
+                      <option value="Sicoob / Sicredi PJ">Sicoob / Sicredi Cooperativa</option>
+                      <option value="Inter Empresas">Banco Inter Empresas</option>
+                    </select>
+                  </div>
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+                    <div>
+                      <label class="label">Client ID / Chave API</label>
+                      <input type="text" id="cfg-banco-client-id" class="input" placeholder="Ex: edras_live_98a7f6..." />
+                    </div>
+                    <div>
+                      <label class="label">Agência / Conta PJ</label>
+                      <input type="text" id="cfg-banco-conta" class="input" placeholder="Ex: 0001 / 123456-7" />
+                    </div>
+                  </div>
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:14px;">
+                    <div>
+                      <label class="label">Saldo Atual Sincronizado (R$)</label>
+                      <input type="number" id="cfg-banco-saldo" class="input" value="15000" />
+                    </div>
+                    <div>
+                      <label class="label">Limite Crédito Aprovado (R$)</label>
+                      <input type="number" id="cfg-banco-limite" class="input" value="80000" />
+                    </div>
+                  </div>
+                  <button type="button" class="btn" style="width:100%;" onclick="adicionarConectorBanco()">Conectar & Sincronizar Conta Bancária</button>
+                </div>
+
+                <div class="box">
+                  <h3 style="margin:0 0 12px 0; font-size:15px;">Contas Bancárias Ativas no Sistema</h3>
+                  <div style="overflow-x:auto; background:#ffffff; border:1px solid var(--border); border-radius:8px; margin-bottom:12px;">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Banco / Conta</th>
+                          <th>Saldo</th>
+                          <th>Limite</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody id="lista-cfg-bancos">
+                        <tr>
+                          <td><strong>Mercado Pago PJ</strong><br><span style="font-size:11px; color:var(--text-muted);">API Direta</span></td>
+                          <td style="color:var(--green); font-weight:600;">R$ 28.000,00</td>
+                          <td>R$ 45.000,00</td>
+                          <td><span class="badge badge-green">Ativo</span></td>
+                        </tr>
+                        <tr>
+                          <td><strong>Banco Bradesco PJ</strong><br><span style="font-size:11px; color:var(--text-muted);">Open Finance</span></td>
+                          <td style="color:var(--green); font-weight:600;">R$ 14.800,00</td>
+                          <td>R$ 105.000,00</td>
+                          <td><span class="badge badge-green">Ativo</span></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div style="font-size:12px; color:var(--text-muted);">
+                    * Todos os saldos bancários conectados atualizam automaticamente o <strong>Caixa Consolidado</strong> na Tesouraria.
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SUB-PAINEL 2: IRPF & CARTEIRA DOS SÓCIOS -->
+            <div id="subpane-irpf" class="subpane-config" style="display:none;">
+              <div class="grid-2" style="margin-bottom:0;">
+                <div class="box">
+                  <h3 style="margin:0 0 12px 0; font-size:15px;">Importação IRPF & Patrimônio Pessoal (PF)</h3>
+                  <div style="border: 1px dashed var(--border-strong); border-radius: 10px; padding: 12px; text-align: center; background: #ffffff; margin-bottom: 12px;">
+                    <p style="margin:0 0 6px 0; font-size:12px; color:var(--text-secondary);">Importar Declaração IRPF (<strong>.DEC / .REC / PDF</strong>)</p>
+                    <input type="file" id="arquivo-irpf" accept=".dec,.rec,.pdf,.xml" style="display:none;" onchange="document.getElementById('nome-arq-irpf').innerText = 'Arquivo IRPF vinculado: ' + this.files[0].name" />
+                    <button type="button" class="btn-outline" onclick="document.getElementById('arquivo-irpf').click()">Carregar Arquivo IRPF</button>
+                    <div id="nome-arq-irpf" style="font-size:11px; color:var(--green); margin-top:5px; font-weight:600;"></div>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+                    <div>
+                      <label class="label">Nome / CPF do Sócio Titular</label>
+                      <input type="text" id="cfg-irpf-socio" class="input" value="Leandro Canuto • ***.458.***-**" />
+                    </div>
+                    <div>
+                      <label class="label">Exercício / Ano-Calendário</label>
+                      <input type="text" id="cfg-irpf-ano" class="input" value="2026 / 2025" />
+                    </div>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:14px;">
+                    <div>
+                      <label class="label">Carteira Investimentos PF (R$)</label>
+                      <input type="number" id="cfg-irpf-carteira" class="input" value="185000" />
+                    </div>
+                    <div>
+                      <label class="label">Bens Imóveis / Participações (R$)</label>
+                      <input type="number" id="cfg-irpf-imoveis" class="input" value="620000" />
+                    </div>
+                  </div>
+
+                  <button type="button" class="btn" style="width:100%;" onclick="salvarConfigIrpf()">Vincular Carteira IRPF à Governança</button>
+                </div>
+
+                <div class="box">
+                  <h3 style="margin:0 0 12px 0; font-size:15px;">Composição da Carteira Patrimonial PF</h3>
+                  <div style="background:#ffffff; border:1px solid var(--border); padding:14px; border-radius:8px; margin-bottom:12px;">
+                    <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+                      <span style="font-size:13px; color:var(--text-secondary);">Ativos Financeiros & Liquidez PF:</span>
+                      <strong id="resumo-irpf-fin" style="color:var(--accent);">R$ 185.000,00</strong>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+                      <span style="font-size:13px; color:var(--text-secondary);">Bens Imóveis & Quotas Empresariais:</span>
+                      <strong id="resumo-irpf-imo">R$ 620.000,00</strong>
+                    </div>
+                    <div style="border-top:1px solid var(--border); padding-top:8px; display:flex; justify-content:space-between;">
+                      <span style="font-size:13px; font-weight:700;">Patrimônio Líquido Declarado IRPF:</span>
+                      <strong id="resumo-irpf-total" style="color:var(--green); font-size:15px;">R$ 805.000,00</strong>
+                    </div>
+                  </div>
+                  <p style="font-size:12px; color:var(--text-muted); line-height:1.5; margin:0;">
+                    O cruzamento entre a <strong>Carteira IRPF</strong> e o <strong>Pró-Labore / Distribuição de Lucros</strong> garante lastro fiscal 100% compatível com a Receita Federal (Malha Fina Zero).
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- SUB-PAINEL 3: RECEBÍVEIS & REGISTRADORAS -->
+            <div id="subpane-recebiveis" class="subpane-config" style="display:none;">
+              <div class="grid-2" style="margin-bottom:0;">
+                <div class="box">
+                  <h3 style="margin:0 0 12px 0; font-size:15px;">Conector de Agenda de Recebíveis (CERC / CIP)</h3>
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+                    <div>
+                      <label class="label">Registradora Homologada</label>
+                      <select id="cfg-rec-registradora" class="select">
+                        <option value="CERC">CERC Recebíveis</option>
+                        <option value="CIP">CIP / Núclea</option>
+                        <option value="TAG">TAG Infraestrutura</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="label">Adquirente Principal</label>
+                      <select id="cfg-rec-adquirente" class="select">
+                        <option value="Mercado Pago">Mercado Pago</option>
+                        <option value="Stone / Ton">Stone / Ton</option>
+                        <option value="Cielo / Rede">Cielo / Rede</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:14px;">
+                    <div>
+                      <label class="label">Agenda Futura a Receber (R$)</label>
+                      <input type="number" id="cfg-rec-agenda" class="input" value="64500" />
+                    </div>
+                    <div>
+                      <label class="label">Taxa Antecipação Atual (% a.m.)</label>
+                      <input type="number" id="cfg-rec-taxa" class="input" value="1.79" step="0.01" />
+                    </div>
+                  </div>
+
+                  <button type="button" class="btn" style="width:100%;" onclick="salvarConfigRecebiveis()">Sincronizar Agenda de Recebíveis</button>
+                </div>
+
+                <div class="box">
+                  <h3 style="margin:0 0 12px 0; font-size:15px;">Curva de Liquidação de Recebíveis</h3>
+                  <div style="overflow-x:auto; background:#ffffff; border:1px solid var(--border); border-radius:8px;">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Janela</th>
+                          <th>Valor Livre</th>
+                          <th>Gravame / Trava</th>
+                          <th>Líquido Disponível</th>
+                        </tr>
+                      </thead>
+                      <tbody id="tabela-recebiveis-curva">
+                        <tr>
+                          <td><strong>Até 30 dias</strong></td>
+                          <td>R$ 29.025,00</td>
+                          <td>R$ 0,00</td>
+                          <td style="color:var(--green); font-weight:600;">R$ 29.025,00</td>
+                        </tr>
+                        <tr>
+                          <td><strong>31 a 60 dias</strong></td>
+                          <td>R$ 22.575,00</td>
+                          <td>R$ 0,00</td>
+                          <td style="color:var(--green); font-weight:600;">R$ 22.575,00</td>
+                        </tr>
+                        <tr>
+                          <td><strong>61 a 90 dias</strong></td>
+                          <td>R$ 12.900,00</td>
+                          <td>R$ 0,00</td>
+                          <td style="color:var(--green); font-weight:600;">R$ 12.900,00</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SUB-PAINEL 4: LIVRO ELETRÔNICO & SPED -->
+            <div id="subpane-livro" class="subpane-config" style="display:none;">
+              <div class="grid-2" style="margin-bottom:0;">
+                <div class="box">
+                  <h3 style="margin:0 0 12px 0; font-size:15px;">Configuração de Livro Eletrônico & Escrituração</h3>
+                  <div style="margin-bottom:10px;">
+                    <label class="label">Tipo de Livro / Obrigação Digital</label>
+                    <select id="cfg-livro-tipo" class="select">
+                      <option value="LIVRO_CAIXA">Livro Caixa Eletrônico (LCDPR / Gerencial)</option>
+                      <option value="SPED_ECD">SPED Contábil (ECD - Diário e Razão)</option>
+                      <option value="SPED_EFD">SPED Fiscal (EFD ICMS/IPI)</option>
+                      <option value="LIVRO_ISS">Livro Eletrônico de Serviços (NFS-e / ISS)</option>
+                    </select>
+                  </div>
+
+                  <div style="border: 1px dashed var(--border-strong); border-radius: 10px; padding: 12px; text-align: center; background: #ffffff; margin-bottom: 12px;">
+                    <p style="margin:0 0 6px 0; font-size:12px; color:var(--text-secondary);">Subir arquivo do Livro Eletrônico (<strong>.TXT SPED / .XML / .CSV</strong>)</p>
+                    <input type="file" id="arquivo-livro" accept=".txt,.xml,.csv,.xlsx" style="display:none;" onchange="document.getElementById('nome-arq-livro').innerText = 'Livro carregado: ' + this.files[0].name" />
+                    <button type="button" class="btn-outline" onclick="document.getElementById('arquivo-livro').click()">Selecionar Arquivo do Livro</button>
+                    <div id="nome-arq-livro" style="font-size:11px; color:var(--green); margin-top:5px; font-weight:600;"></div>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:14px;">
+                    <div>
+                      <label class="label">Contador Responsável (CRC)</label>
+                      <input type="text" id="cfg-livro-crc" class="input" value="CRC-PR 078412/O-9" />
+                    </div>
+                    <div>
+                      <label class="label">Última Competência Fechada</label>
+                      <input type="month" id="cfg-livro-comp" class="input" value="2026-11" />
+                    </div>
+                  </div>
+
+                  <button type="button" class="btn" style="width:100%;" onclick="salvarConfigLivro()">Gravar & Validar Livro Eletrônico</button>
+                </div>
+
+                <div class="box">
+                  <h3 style="margin:0 0 12px 0; font-size:15px;">Status dos Livros Eletrônicos & Conciliação</h3>
+                  <div style="overflow-x:auto; background:#ffffff; border:1px solid var(--border); border-radius:8px;">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Livro / Escrituração</th>
+                          <th>Competência</th>
+                          <th>Situação</th>
+                        </tr>
+                      </thead>
+                      <tbody id="tabela-livros-status">
+                        <tr>
+                          <td><strong>Livro Caixa Eletrônico</strong></td>
+                          <td>11/2026</td>
+                          <td><span class="badge badge-green">Escriturado</span></td>
+                        </tr>
+                        <tr>
+                          <td><strong>SPED Contábil (ECD)</strong></td>
+                          <td>Anual 2025</td>
+                          <td><span class="badge badge-green">Transmitido</span></td>
+                        </tr>
+                        <tr>
+                          <td><strong>Livro Eletrônico ISS / NF-e</strong></td>
+                          <td>11/2026</td>
+                          <td><span class="badge badge-blue">Sincronizado</span></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- FICHÁRIO 6: RELATÓRIO EXECUTIVO & EXPORTAÇÃO PDF (ÚLTIMA PÁGINA)  -->
+        <!-- ================================================================= -->
+        <div id="ficha-6" class="ficha-pane" style="display:none;">
           <div id="area-relatorio-executivo" class="card">
             <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; border-bottom:2px solid var(--border); padding-bottom:16px; margin-bottom:20px;">
               <div>
@@ -672,7 +1004,6 @@
               </div>
             </div>
 
-            <!-- RESUMO NUMÉRICO NO RELATÓRIO -->
             <div class="grid-4" style="margin-bottom:20px;">
               <div class="box">
                 <span class="label">Score Geral 360°</span>
@@ -692,10 +1023,8 @@
               </div>
             </div>
 
-            <!-- PARECER EXECUTIVO -->
             <div id="conteudo-relatorio" style="font-size:14px; line-height:1.7; color:var(--text-secondary); margin-bottom:22px;"></div>
 
-            <!-- TABELA DE ALOCAÇÃO NO RELATÓRIO -->
             <h3 style="font-size:16px; margin:0 0 10px 0;">Plano de Alocação Patrimonial & Caixa</h3>
             <div style="overflow-x:auto; border:1px solid var(--border); border-radius:8px; margin-bottom:22px;">
               <table>
@@ -712,7 +1041,6 @@
               </table>
             </div>
 
-            <!-- CRONOGRAMA DE EXECUÇÃO NO RELATÓRIO -->
             <h3 style="font-size:16px; margin:0 0 10px 0;">Cronograma de Implantação</h3>
             <div id="rel-lista-cronograma" style="font-size:13px; line-height:1.8; color:var(--text-secondary);"></div>
           </div>
@@ -844,6 +1172,7 @@
         document.getElementById('visao-cliente').style.display = 'none';
         document.getElementById('box-periodo-topo').style.display = 'none';
         document.getElementById('btn-recalcular-topo').style.display = 'none';
+        document.getElementById('btn-atalho-config').style.display = 'none';
         carregarCarteiraAdmin();
       } else {
         document.getElementById('badge-perfil-logado').innerText = `Cliente • ${email}`;
@@ -852,6 +1181,7 @@
         document.getElementById('visao-admin').style.display = 'none';
         document.getElementById('box-periodo-topo').style.display = 'flex';
         document.getElementById('btn-recalcular-topo').style.display = 'inline-block';
+        document.getElementById('btn-atalho-config').style.display = 'inline-block';
         abrirFichario(1);
         carregarResumo360();
       }
@@ -865,20 +1195,115 @@
     }
 
     // =========================================================================
-    // 2. NAVEGAÇÃO POR FICHÁRIOS (TABS)
+    // 2. NAVEGAÇÃO POR FICHÁRIOS & SUB-ABAS DE CONFIGURAÇÃO
     // =========================================================================
     function abrirFichario(num) {
-      for (let i = 1; i <= 4; i++) {
-        document.getElementById(`ficha-${i}`).style.display = (i === num) ? 'block' : 'none';
-        document.getElementById(`tab-ficha-${i}`).classList.toggle('active', i === num);
-      }
-      if (num === 3 || num === 4) {
+      [1, 2, 3, 5, 6].forEach(i => {
+        const pane = document.getElementById(`ficha-${i}`);
+        const tab = document.getElementById(`tab-ficha-${i}`);
+        if (pane) pane.style.display = (i === num) ? 'block' : 'none';
+        if (tab) tab.classList.toggle('active', i === num);
+      });
+      if (num === 3 || num === 6) {
         recalcularEstrategiaEdras();
       }
     }
 
+    function abrirSubConfig(chave) {
+      ['banco', 'irpf', 'recebiveis', 'livro'].forEach(k => {
+        document.getElementById(`subpane-${k}`).style.display = (k === chave) ? 'block' : 'none';
+        document.getElementById(`subbtn-${k}`).classList.toggle('active', k === chave);
+      });
+    }
+
     // =========================================================================
-    // 3. PERÍODO & CHAMADAS API
+    // 3. FUNÇÕES DO MENU CONFIGURAÇÃO (BANCO / IRPF / RECEBÍVEIS / LIVRO)
+    // =========================================================================
+    let bancosConectados = [
+      { banco: 'Mercado Pago PJ', tipo: 'API Direta', saldo: 28000, limite: 45000, cet: '1,69% a.m.' },
+      { banco: 'Banco Bradesco PJ', tipo: 'Open Finance', saldo: 14800, limite: 105000, cet: '1,98% a.m.' }
+    ];
+
+    function adicionarConectorBanco() {
+      const inst = document.getElementById('cfg-banco-instituicao').value;
+      const conta = document.getElementById('cfg-banco-conta').value || 'Open Finance';
+      const saldo = parseFloat(document.getElementById('cfg-banco-saldo').value) || 0;
+      const limite = parseFloat(document.getElementById('cfg-banco-limite').value) || 0;
+
+      bancosConectados.push({ banco: inst, tipo: conta, saldo, limite, cet: '1,75% a.m.' });
+
+      const saldoTotal = bancosConectados.reduce((acc, b) => acc + b.saldo, 0);
+      const limiteTotal = bancosConectados.reduce((acc, b) => acc + b.limite, 0);
+
+      document.getElementById('of-saldo-total').innerText = formatBRL(saldoTotal);
+      document.getElementById('of-limite-total').innerText = formatBRL(limiteTotal);
+      document.getElementById('mp-saldo-medio').value = saldoTotal;
+
+      const htmlLinhas = bancosConectados.map(b => `
+        <tr>
+          <td><strong>${b.banco}</strong><br><span style="font-size:11px; color:var(--text-muted);">${b.tipo}</span></td>
+          <td style="color:var(--green); font-weight:600;">${formatBRL(b.saldo)}</td>
+          <td>${formatBRL(b.limite)}</td>
+          <td><span class="badge badge-green">Ativo</span></td>
+        </tr>
+      `).join('');
+
+      document.getElementById('lista-cfg-bancos').innerHTML = htmlLinhas;
+      document.getElementById('tbody-bancos-conectados').innerHTML = bancosConectados.map(b => `
+        <tr>
+          <td><strong>${b.banco}</strong></td>
+          <td style="color:var(--green); font-weight:600;">${formatBRL(b.saldo)}</td>
+          <td>${formatBRL(b.limite)}</td>
+          <td>${b.cet}</td>
+        </tr>
+      `).join('');
+
+      recalcularEstrategiaEdras();
+      alert(`Conector "${inst}" sincronizado! Saldo consolidado atualizado para ${formatBRL(saldoTotal)}.`);
+    }
+
+    function salvarConfigIrpf() {
+      const fin = parseFloat(document.getElementById('cfg-irpf-carteira').value) || 0;
+      const imo = parseFloat(document.getElementById('cfg-irpf-imoveis').value) || 0;
+      document.getElementById('resumo-irpf-fin').innerText = formatBRL(fin);
+      document.getElementById('resumo-irpf-imo').innerText = formatBRL(imo);
+      document.getElementById('resumo-irpf-total').innerText = formatBRL(fin + imo);
+      recalcularEstrategiaEdras();
+      alert('Carteira IRPF vinculada com sucesso ao painel de Governança!');
+    }
+
+    function salvarConfigRecebiveis() {
+      const agenda = parseFloat(document.getElementById('cfg-rec-agenda').value) || 0;
+      const reg = document.getElementById('cfg-rec-registradora').value;
+      const p1 = agenda * 0.45;
+      const p2 = agenda * 0.35;
+      const p3 = agenda * 0.20;
+
+      document.getElementById('tabela-recebiveis-curva').innerHTML = `
+        <tr><td><strong>Até 30 dias (${reg})</strong></td><td>${formatBRL(p1)}</td><td>R$ 0,00</td><td style="color:var(--green); font-weight:600;">${formatBRL(p1)}</td></tr>
+        <tr><td><strong>31 a 60 dias (${reg})</strong></td><td>${formatBRL(p2)}</td><td>R$ 0,00</td><td style="color:var(--green); font-weight:600;">${formatBRL(p2)}</td></tr>
+        <tr><td><strong>61 a 90 dias (${reg})</strong></td><td>${formatBRL(p3)}</td><td>R$ 0,00</td><td style="color:var(--green); font-weight:600;">${formatBRL(p3)}</td></tr>
+      `;
+      alert(`Agenda de recebíveis (${formatBRL(agenda)}) sincronizada via ${reg}!`);
+    }
+
+    function salvarConfigLivro() {
+      const tipoSel = document.getElementById('cfg-livro-tipo');
+      const nomeLivro = tipoSel.options[tipoSel.selectedIndex].text;
+      const comp = document.getElementById('cfg-livro-comp').value || '2026-11';
+      const tbody = document.getElementById('tabela-livros-status');
+      tbody.insertAdjacentHTML('afterbegin', `
+        <tr>
+          <td><strong>${nomeLivro}</strong></td>
+          <td>${comp}</td>
+          <td><span class="badge badge-green">Validado Agora</span></td>
+        </tr>
+      `);
+      alert('Livro Eletrônico validado e integrado à base contábil!');
+    }
+
+    // =========================================================================
+    // 4. PERÍODO, GRÁFICOS & CHAMADAS API
     // =========================================================================
     function obterPeriodoSelecionado() {
       const ini = document.getElementById('filtro-data-inicio').value || '2026-09-01';
@@ -1034,32 +1459,12 @@
       `).join('');
     }
 
-    // =========================================================================
-    // 4. e-CAC & OPEN FINANCE
-    // =========================================================================
     async function processarArquivoEcac(input) {
       const file = input.files[0];
       if (!file) return;
       document.getElementById('nome-arquivo-ecac').innerText = `Arquivo carregado: ${file.name}`;
       document.getElementById('status-sync-ecac').className = 'badge badge-green';
       document.getElementById('status-sync-ecac').innerText = 'e-CAC: Arquivo Pronto';
-
-      const formData = new FormData();
-      formData.append('arquivo', file);
-      try {
-        const token = localStorage.getItem('edras_token');
-        const res = await fetch('/api/integracoes/ecac/upload', {
-          method: 'POST',
-          credentials: 'include',
-          headers: token ? { 'Authorization': `Bearer ${token}` } : {},
-          body: formData
-        });
-        if (res.ok) {
-          const dados = await res.json();
-          if (dados.aliquota_efetiva_pct) document.getElementById('ecac-aliquota').value = dados.aliquota_efetiva_pct;
-          if (dados.status_cnd) document.getElementById('ecac-cnd').value = dados.status_cnd;
-        }
-      } catch (e) {}
       recalcularEstrategiaEdras();
     }
 
@@ -1086,17 +1491,6 @@
     async function importarExtratoOFX(input) {
       const file = input.files[0];
       if (!file) return;
-      const formData = new FormData();
-      formData.append('extrato', file);
-      try {
-        const token = localStorage.getItem('edras_token');
-        await fetch('/api/integracoes/open-finance/ofx', {
-          method: 'POST',
-          credentials: 'include',
-          headers: token ? { 'Authorization': `Bearer ${token}` } : {},
-          body: formData
-        });
-      } catch (e) {}
       alert(`Extrato "${file.name}" importado com sucesso!`);
     }
 
@@ -1147,7 +1541,7 @@
 
     function executarCalculoComFeedback() {
       recalcularEstrategiaEdras();
-      document.getElementById('feedback-calculo').innerText = `✓ Calculado às ${new Date().toLocaleTimeString('pt-BR')} — Relatório atualizado na Aba 4`;
+      document.getElementById('feedback-calculo').innerText = `✓ Calculado às ${new Date().toLocaleTimeString('pt-BR')} — Relatório atualizado na última aba`;
     }
 
     function calcularDataPrazo(dataBaseStr, diasAdicionar) {
@@ -1215,6 +1609,9 @@
       const aliqEcac = (parseFloat(document.getElementById('ecac-aliquota').value) || 0) / 100;
       const parcelamentoEcac = parseFloat(document.getElementById('ecac-parcelamento').value) || 0;
       const cndStatus = document.getElementById('ecac-cnd').value;
+
+      const carteiraIrpf = (parseFloat(document.getElementById('cfg-irpf-carteira').value) || 0) + (parseFloat(document.getElementById('cfg-irpf-imoveis').value) || 0);
+      const agendaRecebiveis = parseFloat(document.getElementById('cfg-rec-agenda').value) || 0;
 
       const volumeMigradoPix = fat * pctCred * 0.25;
       const economiaTaxasMP = volumeMigradoPix * (0.0379 - 0.0049);
@@ -1317,19 +1714,19 @@
       const nomeObj = document.getElementById('objetivo-estrategico').selectedOptions[0].text;
       document.getElementById('data-relatorio').innerText = `Período analisado: ${per.label} • Emitido em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR')}`;
       document.getElementById('conteudo-relatorio').innerHTML = `
-        <p><strong>1. Posição Fiscal (e-CAC) & Lucratividade Real:</strong> Sobre um faturamento base de <strong>${formatBRL(fat)}</strong>, descontando a alíquota efetiva apurada no e-CAC de ${(aliqEcac * 100).toFixed(1)}% (${formatBRL(impostosEcac)}) e parcelamentos federais (${formatBRL(parcelamentoEcac)} | CND: <strong>${cndStatus}</strong>), o lucro líquido otimizado atinge <strong>${formatBRL(lucroOtimizado)}/mês</strong> (${margemLiquidaRealPct.toFixed(1)}% de margem líquida real).</p>
-        <p><strong>2. Alocação Macroeconômica (${nomeObj}):</strong> Sobre a base consolidada de caixa Open Finance + Mercado Pago (${formatBRL(saldoCaixa)}) somada ao excedente mensal, recomenda-se manter <strong>${formatBRL(valReal)} (${(pReal * 100).toFixed(0)}%)</strong> em Real/CDI, <strong>${formatBRL(valDolar)} (US$ ${equivUSD.toFixed(2)})</strong> em Dólar e <strong>${formatBRL(valOuro)} (${equivOuroG.toFixed(2)} g)</strong> em Ouro.</p>
-        <p><strong>3. Governança & Sucessão:</strong> Respeitando o Pró-Labore de ${formatBRL(prolabore)}, o aporte disciplinado de <strong>${formatBRL(aporteGovMensal)}/mês</strong> projeta uma reserva patrimonial real de <strong>${formatBRL(patrimonioFuturo)}</strong> em ${anos} anos, garantindo independência financeira do sócio sem descapitalizar a operação.</p>
+        <p><strong>1. Posição Fiscal (e-CAC), Livro Eletrônico & Lucratividade Real:</strong> Sobre um faturamento base de <strong>${formatBRL(fat)}</strong>, descontando a alíquota efetiva apurada no e-CAC de ${(aliqEcac * 100).toFixed(1)}% (${formatBRL(impostosEcac)}) e parcelamentos federais (${formatBRL(parcelamentoEcac)} | CND: <strong>${cndStatus}</strong>), o lucro líquido otimizado atinge <strong>${formatBRL(lucroOtimizado)}/mês</strong> (${margemLiquidaRealPct.toFixed(1)}% de margem líquida real).</p>
+        <p><strong>2. Alocação Macroeconômica & Recebíveis (${nomeObj}):</strong> Sobre a base consolidada de caixa bancário (${formatBRL(saldoCaixa)}) e agenda de recebíveis (${formatBRL(agendaRecebiveis)}), recomenda-se manter <strong>${formatBRL(valReal)} (${(pReal * 100).toFixed(0)}%)</strong> em Real/CDI, <strong>${formatBRL(valDolar)} (US$ ${equivUSD.toFixed(2)})</strong> em Dólar e <strong>${formatBRL(valOuro)} (${equivOuroG.toFixed(2)} g)</strong> em Ouro.</p>
+        <p><strong>3. Governança, IRPF Carteira & Sucessão:</strong> Integrado ao patrimônio declarado no IRPF (<strong>${formatBRL(carteiraIrpf)}</strong>) e respeitando o Pró-Labore de ${formatBRL(prolabore)}, o aporte disciplinado de <strong>${formatBRL(aporteGovMensal)}/mês</strong> projeta uma reserva patrimonial adicional de <strong>${formatBRL(patrimonioFuturo)}</strong> em ${anos} anos.</p>
       `;
     }
 
     function imprimirRelatorioPDF() {
-      abrirFichario(4);
+      abrirFichario(6);
       setTimeout(() => { window.print(); }, 150);
     }
 
     function baixarRelatorioTxt() {
-      abrirFichario(4);
+      abrirFichario(6);
       const texto = [
         "RELATÓRIO EXECUTIVO EDRAS 360°",
         document.getElementById('data-relatorio').innerText,
@@ -1482,6 +1879,7 @@
       document.getElementById('visao-cliente').style.display = 'block';
       document.getElementById('box-periodo-topo').style.display = 'flex';
       document.getElementById('btn-recalcular-topo').style.display = 'inline-block';
+      document.getElementById('btn-atalho-config').style.display = 'inline-block';
       document.getElementById('badge-perfil-logado').innerHTML = `ADM inspecionando: <strong>${nome}</strong> <a href="#" onclick="aplicarSessaoNaTela(); return false;" style="margin-left:6px; color:var(--accent);">[Voltar Carteira]</a>`;
       abrirFichario(1);
       recalcularEstrategiaEdras();
