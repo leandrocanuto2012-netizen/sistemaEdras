@@ -1,11 +1,12 @@
 import os
 import json
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, date, timedelta
 from functools import wraps
 from flask import Blueprint, request, jsonify, session, g, make_response
 from werkzeug.security import generate_password_hash, check_password_hash
 from models import db, Empresa, Usuario, Plano, Assinatura
+from models_consultoria import IndicadorMensal, Diagnostico360, PlanoAcao
 
 saas_bp = Blueprint("saas", __name__)
 
@@ -35,7 +36,7 @@ CATALOGO_PLANOS = {
 
 
 def seed_inicial_edras():
-    """Garante usuários padrão com senha_hash válida para acesso imediato."""
+    """Garante usuários padrão e dados fictícios 360° se o banco estiver vazio/zerado."""
     try:
         emp = Empresa.query.filter_by(cnpj="45.123.890/0001-12").first()
         if not emp:
@@ -79,6 +80,68 @@ def seed_inicial_edras():
                     ativo=True,
                 )
             )
+
+        db.session.flush()
+
+        # Popula indicadores fictícios (2026-09 a 2026-12) para qualquer empresa sem faturamento lançado
+        meses_seed = [
+            ("2026-09", 142000.00, 68160.00, 51120.00, 22720.00, 16.00, 48500.00, 2.40, 84.50, 34.00, 6.20, 72.00, 3),
+            ("2026-10", 156500.00, 73555.00, 54775.00, 28170.00, 18.00, 56200.00, 2.10, 88.00, 36.50, 6.80, 75.00, 2),
+            ("2026-11", 168000.00, 77280.00, 59640.00, 31080.00, 18.50, 64900.00, 1.80, 92.30, 38.20, 7.10, 78.50, 1),
+            ("2026-12", 184500.00, 83025.00, 64575.00, 36900.00, 20.00, 78400.00, 1.50, 96.80, 41.00, 7.60, 81.00, 0),
+        ]
+
+        for empresa_obj in Empresa.query.all():
+            for comp, fat, cmv, desp, lucro, margem, caixa, inad, ticket, conv, giro, ocup, rupt in meses_seed:
+                ind = IndicadorMensal.query.filter_by(empresa_id=empresa_obj.id, competencia=comp).first()
+                if not ind or float(ind.faturamento_bruto or 0) == 0:
+                    if not ind:
+                        ind = IndicadorMensal(empresa_id=empresa_obj.id, competencia=comp)
+                        db.session.add(ind)
+                    ind.faturamento_bruto = fat
+                    ind.custos_variaveis_cmv = cmv
+                    ind.despesas_operacionais = desp
+                    ind.lucro_liquido = lucro
+                    ind.margem_liquida_pct = margem
+                    ind.saldo_caixa_projetado_30d = caixa
+                    ind.taxa_inadimplencia_pct = inad
+                    ind.ticket_medio = ticket
+                    ind.taxa_conversao_funil_pct = conv
+                    ind.giro_estoque = giro
+                    ind.ocupacao_armazem_pct = ocup
+                    ind.itens_ruptura_estoque = rupt
+
+            if PlanoAcao.query.filter_by(empresa_id=empresa_obj.id).count() == 0:
+                db.session.add_all([
+                    PlanoAcao(
+                        empresa_id=empresa_obj.id, pilar="COMERCIAL",
+                        titulo="Ativar Cardápio Digital de Kits Festivos no WhatsApp",
+                        descricao_acao="Publicar combos família com reserva antecipada e sinal via PIX.",
+                        responsavel_nome="Marcos Andrade", responsavel_tipo="CLIENTE",
+                        prioridade="ALTA", prazo=date(2026, 12, 18), status="EM_ANDAMENTO", percentual_conclusao=70
+                    ),
+                    PlanoAcao(
+                        empresa_id=empresa_obj.id, pilar="OPERACIONAL",
+                        titulo="Reorganizar Endereçamento da Câmara Fria (Curva ABC)",
+                        descricao_acao="Separar itens de alto giro diário na prateleira frontal.",
+                        responsavel_nome="Marcos Andrade", responsavel_tipo="CLIENTE",
+                        prioridade="MEDIA", prazo=date(2026, 12, 12), status="CONCLUIDO", percentual_conclusao=100
+                    ),
+                    PlanoAcao(
+                        empresa_id=empresa_obj.id, pilar="FINANCEIRO",
+                        titulo="Fechamento Contábil e Apuração Q4",
+                        descricao_acao="Conciliar extratos bancários e validar balancete de verificação.",
+                        responsavel_nome="Leandro Canuto", responsavel_tipo="CONSULTOR",
+                        prioridade="ALTA", prazo=date(2026, 12, 28), status="PENDENTE", percentual_conclusao=25
+                    ),
+                    PlanoAcao(
+                        empresa_id=empresa_obj.id, pilar="ADMINISTRATIVO",
+                        titulo="Revisão de Contratos de Fornecedores de Embalagens",
+                        descricao_acao="Negociar tabela fixa trimestral com desconto de 6%.",
+                        responsavel_nome="Marcos Andrade", responsavel_tipo="CLIENTE",
+                        prioridade="BAIXA", prazo=date(2026, 12, 1), status="ATRASADO", percentual_conclusao=40
+                    ),
+                ])
 
         db.session.commit()
     except Exception:
