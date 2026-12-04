@@ -60,6 +60,27 @@
     }
     .brand span { color: var(--accent); }
     .nav-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .periodo-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-box);
+      border: 1px solid var(--border-strong);
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+    .periodo-group input[type="date"] {
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--text-main);
+      padding: 5px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-family: inherit;
+    }
     .tab-btn {
       background: var(--bg-card);
       color: var(--text-secondary);
@@ -95,7 +116,7 @@
 
     .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 20px; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-bottom: 20px; }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 20px; margin-bottom: 20px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; margin-bottom: 20px; }
     .card {
       background: var(--bg-card);
       border: 1px solid var(--border);
@@ -147,6 +168,21 @@
       transition: background 0.15s ease;
     }
     .btn:hover { background: #0369a1; }
+    .btn-green {
+      background: var(--green);
+      color: #ffffff;
+      border: none;
+      padding: 12px 18px;
+      border-radius: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 14px;
+      width: 100%;
+      box-shadow: 0 2px 6px rgba(5, 150, 105, 0.22);
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+    .btn-green:hover { background: #047857; }
+    .btn-green:active { transform: scale(0.99); }
     .btn-outline {
       background: #ffffff;
       border: 1px solid var(--border-strong);
@@ -230,7 +266,12 @@
     </div>
 
     <div class="nav-controls">
-      <input type="month" id="filtro-competencia" class="input" style="width:150px;" value="2026-12" onchange="carregarResumo360()" />
+      <div class="periodo-group" title="Selecione o período de análise">
+        <span>Período:</span>
+        <input type="date" id="filtro-data-inicio" value="2026-09-01" onchange="carregarResumo360()" />
+        <span>até</span>
+        <input type="date" id="filtro-data-fim" value="2026-12-04" onchange="carregarResumo360()" />
+      </div>
       <button class="tab-btn active" id="btn-tab-cliente" onclick="alternarVisao('cliente')">Portal do Cliente</button>
       <button class="tab-btn" id="btn-tab-admin" onclick="alternarVisao('admin')">EDRAS Administrador</button>
       <button class="btn" onclick="recalcularConsultoria()">Recalcular 360°</button>
@@ -260,9 +301,9 @@
           <span id="badge-status-empresa" class="badge badge-blue">Aguardando Sincronização</span>
         </div>
         <div class="card" style="margin-bottom:0;">
-          <span class="label">Receita Bruta Competência</span>
+          <span class="label">Receita Bruta do Período</span>
           <div class="kpi" id="kpi-receita-mes" style="color:var(--green);">R$ 0,00</div>
-          <span style="font-size:12px; color:var(--text-muted);">Integrado ERP + Mercado Pago</span>
+          <span id="kpi-dias-periodo" style="font-size:12px; color:var(--text-muted);">Período selecionado • ERP + MP</span>
         </div>
         <div class="card" style="margin-bottom:0;">
           <span class="label">Margem Líquida Pós-Tributos</span>
@@ -282,7 +323,7 @@
           <canvas id="chartRadar" height="230"></canvas>
         </div>
         <div class="card" style="margin-bottom:0;">
-          <h3 style="margin:0 0 12px 0; font-size:15px; color:var(--text-main);">Receita × Custos × Lucro (6 Meses)</h3>
+          <h3 style="margin:0 0 12px 0; font-size:15px; color:var(--text-main);">Receita × Custos × Lucro (Evolução)</h3>
           <canvas id="chartEvolucao" height="230"></canvas>
         </div>
         <div class="card" style="margin-bottom:0;">
@@ -434,7 +475,7 @@
             </thead>
             <tbody id="tabela-diagnosticos-body">
               <tr>
-                <td colspan="5" style="color:var(--text-muted);">Carregando diagnósticos da competência...</td>
+                <td colspan="5" style="color:var(--text-muted);">Carregando diagnósticos do período...</td>
               </tr>
             </tbody>
           </table>
@@ -460,7 +501,8 @@
           </div>
         </div>
 
-        <div class="grid-3">
+        <!-- GRADE 2x2 COM BOTÃO EXPLÍCITO DE CALCULAR PARÂMETROS -->
+        <div class="grid-2">
           <div class="box">
             <label class="label">Faturamento Mensal Mercado Pago (R$)</label>
             <input type="number" id="mp-faturamento" class="input" value="85000" oninput="recalcularEstrategiaEdras()">
@@ -500,6 +542,22 @@
             <div style="margin-top: 10px;">
               <span style="font-size:11px; color:var(--text-muted);">Exposição Custos Dolarizados (%)</span>
               <input type="number" id="exposicao-dolar" class="input" value="20" min="0" max="100" oninput="recalcularEstrategiaEdras()">
+            </div>
+          </div>
+
+          <!-- CARD DE AÇÃO: BOTÃO PARA CALCULAR OS PARÂMETROS PREENCHIDOS -->
+          <div class="box" style="display:flex; flex-direction:column; justify-content:space-between; background:#ffffff; border:1px solid #bae6fd;">
+            <div>
+              <span class="label" style="color:var(--accent);">Execução do Modelo Financeiro</span>
+              <p style="margin:4px 0 12px 0; font-size:13px; color:var(--text-secondary); line-height:1.45;">
+                Preencha os parâmetros acima e clique abaixo para consolidar o confronto <strong>Real × Dólar × Ouro</strong>, a projeção de governança e o relatório executivo.
+              </p>
+            </div>
+            <div>
+              <button type="button" class="btn-green" onclick="executarCalculoComFeedback()">
+                Calcular Estratégia & Governança
+              </button>
+              <div id="feedback-calculo" style="font-size:11px; color:var(--green); font-weight:600; text-align:center; margin-top:8px; min-height:16px;"></div>
             </div>
           </div>
         </div>
@@ -639,6 +697,17 @@
   </main>
 
   <script>
+    function obterPeriodoSelecionado() {
+      const ini = document.getElementById('filtro-data-inicio').value || '2026-09-01';
+      const fim = document.getElementById('filtro-data-fim').value || '2026-12-04';
+      const d1 = new Date(ini + 'T12:00:00');
+      const d2 = new Date(fim + 'T12:00:00');
+      const dias = Math.max(1, Math.round((d2 - d1) / (1000 * 60 * 60 * 24)) + 1);
+      const iniFmt = d1.toLocaleDateString('pt-BR');
+      const fimFmt = d2.toLocaleDateString('pt-BR');
+      return { data_inicio: ini, data_fim: fim, dias, label: `${iniFmt} a ${fimFmt} (${dias} dias)` };
+    }
+
     async function apiFetch(url, options = {}) {
       const token = localStorage.getItem('edras_token') || localStorage.getItem('access_token');
       const headers = {
@@ -776,9 +845,11 @@
     }
 
     async function carregarResumo360() {
-      const comp = document.getElementById('filtro-competencia').value;
+      const per = obterPeriodoSelecionado();
+      document.getElementById('kpi-dias-periodo').innerText = `${per.label}`;
+
       try {
-        const res = await apiFetch(`/api/consultoria/resumo-360?competencia=${comp}`);
+        const res = await apiFetch(`/api/consultoria/resumo-360?data_inicio=${per.data_inicio}&data_fim=${per.data_fim}`);
         const data = await res.json();
 
         const receita = Number(data.receita_bruta || data.faturamento || 85000);
@@ -808,11 +879,11 @@
     }
 
     async function recalcularConsultoria() {
-      const comp = document.getElementById('filtro-competencia').value;
+      const per = obterPeriodoSelecionado();
       try {
         await apiFetch('/api/consultoria/recalcular', {
           method: 'POST',
-          body: JSON.stringify({ competencia: comp })
+          body: JSON.stringify({ data_inicio: per.data_inicio, data_fim: per.data_fim })
         });
         await carregarResumo360();
       } catch (e) {
@@ -847,9 +918,11 @@
       document.getElementById('status-sync-ecac').className = 'badge badge-green';
       document.getElementById('status-sync-ecac').innerText = 'e-CAC: Arquivo Pronto';
 
+      const per = obterPeriodoSelecionado();
       const formData = new FormData();
       formData.append('arquivo', file);
-      formData.append('competencia', document.getElementById('filtro-competencia').value);
+      formData.append('data_inicio', per.data_inicio);
+      formData.append('data_fim', per.data_fim);
 
       try {
         const token = localStorage.getItem('edras_token');
@@ -870,8 +943,11 @@
     }
 
     async function salvarDadosEcac() {
+      const per = obterPeriodoSelecionado();
       const payload = {
-        competencia: document.getElementById('filtro-competencia').value,
+        competencia: per.data_fim.slice(0, 7),
+        data_inicio: per.data_inicio,
+        data_fim: per.data_fim,
         regime_tributario: document.getElementById('ecac-regime').value,
         aliquota_efetiva_pct: parseFloat(document.getElementById('ecac-aliquota').value) || 0,
         status_cnd: document.getElementById('ecac-cnd').value,
@@ -963,6 +1039,13 @@
       recalcularEstrategiaEdras();
     }
 
+    function executarCalculoComFeedback() {
+      recalcularEstrategiaEdras();
+      const el = document.getElementById('feedback-calculo');
+      el.innerText = `✓ Parâmetros recalculados às ${new Date().toLocaleTimeString('pt-BR')}`;
+      document.getElementById('tabela-confronto-body').closest('.box').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
     function calcularDataPrazo(dataBaseStr, diasAdicionar) {
       const base = dataBaseStr ? new Date(dataBaseStr + 'T12:00:00') : new Date();
       const alvo = new Date(base);
@@ -1014,6 +1097,7 @@
     }
 
     function recalcularEstrategiaEdras() {
+      const per = obterPeriodoSelecionado();
       const obj = document.getElementById('objetivo-estrategico').value;
       const fat = parseFloat(document.getElementById('mp-faturamento').value) || 0;
       const pctCred = (parseFloat(document.getElementById('mp-pct-credito').value) || 0) / 100;
@@ -1092,7 +1176,7 @@
       `;
 
       document.getElementById('texto-norte-estrategico').innerHTML = `
-        <strong style="color:var(--text-main);">Norte Estratégico EDRAS:</strong> ${matrizPesos.norte}
+        <strong style="color:var(--text-main);">Norte Estratégico EDRAS (${per.label}):</strong> ${matrizPesos.norte}
         Com o ajuste de mix no Mercado Pago e remuneração do saldo consolidado Open Finance, a empresa recupera <strong>${formatBRL(economiaTaxasMP + rendimentoMensalCDI)}/mês</strong> direto na última linha do DRE (já descontados ${formatBRL(impostosEcac + parcelamentoEcac)} de carga tributária e-CAC).
       `;
 
@@ -1120,9 +1204,9 @@
       renderizarChecklistComDatas(obj);
 
       const nomeObj = document.getElementById('objetivo-estrategico').selectedOptions[0].text;
-      document.getElementById('data-relatorio').innerText = `Gerado em ${new Date().toLocaleDateString('pt-BR')} • Modelo EDRAS 360° (ERP + e-CAC + Open Finance + MP)`;
+      document.getElementById('data-relatorio').innerText = `Período analisado: ${per.label} • Gerado em ${new Date().toLocaleDateString('pt-BR')} • Modelo EDRAS 360°`;
       document.getElementById('conteudo-relatorio').innerHTML = `
-        <p><strong>1. Posição Fiscal (e-CAC) & Lucratividade Real:</strong> Sobre um faturamento mensal de <strong>${formatBRL(fat)}</strong>, descontando a alíquota efetiva apurada no e-CAC de ${(aliqEcac * 100).toFixed(1)}% (${formatBRL(impostosEcac)}) e parcelamentos federais (${formatBRL(parcelamentoEcac)} | CND: <strong>${cndStatus}</strong>), o lucro líquido otimizado atinge <strong>${formatBRL(lucroOtimizado)}/mês</strong> (${margemLiquidaRealPct.toFixed(1)}% de margem líquida real).</p>
+        <p><strong>1. Posição Fiscal (e-CAC) & Lucratividade Real (${per.label}):</strong> Sobre a base mensal de <strong>${formatBRL(fat)}</strong>, descontando a alíquota efetiva apurada no e-CAC de ${(aliqEcac * 100).toFixed(1)}% (${formatBRL(impostosEcac)}) e parcelamentos federais (${formatBRL(parcelamentoEcac)} | CND: <strong>${cndStatus}</strong>), o lucro líquido otimizado atinge <strong>${formatBRL(lucroOtimizado)}/mês</strong> (${margemLiquidaRealPct.toFixed(1)}% de margem líquida real).</p>
         <p><strong>2. Alocação Macroeconômica (${nomeObj}):</strong> Sobre a base consolidada de caixa Open Finance + Mercado Pago (${formatBRL(saldoCaixa)}) somada ao excedente mensal, recomenda-se manter <strong>${formatBRL(valReal)} (${(pReal * 100).toFixed(0)}%)</strong> em Real/CDI, <strong>${formatBRL(valDolar)} (US$ ${equivUSD.toFixed(2)})</strong> em Dólar e <strong>${formatBRL(valOuro)} (${equivOuroG.toFixed(2)} g)</strong> em Ouro.</p>
         <p><strong>3. Governança & Sucessão:</strong> Respeitando o Pró-Labore de ${formatBRL(prolabore)}, o aporte disciplinado de <strong>${formatBRL(aporteGovMensal)}/mês</strong> projeta uma reserva patrimonial real de <strong>${formatBRL(patrimonioFuturo)}</strong> em ${anos} anos, garantindo independência financeira do sócio sem descapitalizar a operação.</p>
       `;
