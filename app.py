@@ -101,6 +101,15 @@ def home():
     }), 200
 
 
+@app.route("/site")
+def site_publico():
+    caminho = os.path.join("static", "site.html")
+    if os.path.exists(caminho):
+        with open(caminho, "r", encoding="utf-8") as f:
+            return f.read(), 200, {"Content-Type": "text/html; charset=utf-8"}
+    return jsonify({"erro": "site.html não encontrado em static/site.html"}), 404
+
+
 @app.route("/health")
 def health():
     return jsonify({"status": "ok"}), 200
@@ -186,6 +195,12 @@ try:
     app.register_blueprint(consultoria_bp)
 except Exception as e:
     app.logger.error(f"Falha ao registrar routes_consultoria: {e}")
+
+try:
+    from routes_planejamento import planejamento_bp
+    app.register_blueprint(planejamento_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_planejamento: {e}")
 
 
 if __name__ == "__main__":

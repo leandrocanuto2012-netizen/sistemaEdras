@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Planejamento Fiscal — EDRAS Administrador</title>
+  <style>
+    :root { --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #64748b; --primary: #0f172a; --accent: #1d4ed8; --border: #e2e8f0; --green: #15803d; --red: #b91c1c; --amber: #b45309; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header { background: var(--primary); color: #fff; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    header .brandline { display: flex; align-items: center; gap: 12px; }
+    header .brandline img { height: 32px; }
+    header .brandline .lc { font-size: 11px; letter-spacing: .3em; text-transform: uppercase; opacity: .75; }
+    header a { color: #fff; text-decoration: none; font-size: 13px; margin-left: 16px; }
+    main { max-width: 1280px; margin: 24px auto; padding: 0 20px; display: grid; gap: 20px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    h2 { margin: 0 0 4px 0; font-size: 19px; }
+    h3 { margin: 0 0 10px 0; font-size: 16px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; margin-top: 4px; font-size: 14px; }
+    label { display: block; font-size: 13px; margin-bottom: 10px; }
+    button { background: var(--accent); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+    button.sec { background: #fff; color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: #fff; color: var(--red); border: 1px solid #fecaca; padding: 4px 10px; font-size: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .msg { font-size: 13px; min-height: 18px; margin-top: 10px; }
+    .ok { color: var(--green); } .err { color: var(--red); }
+    .badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 700; }
+    .badge-green { background: #dcfce7; color: var(--green); }
+    .badge-grey { background: #e2e8f0; color: var(--muted); }
+    tr.melhor { background: #eff6ff; }
+    ul.obs { line-height: 1.7; padding-left: 20px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brandline">
+      <img src="/static/logo.png" alt="LcAdvisory" onerror="this.remove()" />
+      <div>
+        <div class="lc">LcAdvisory</div>
+        <strong>EDRAS Administrador — Planejamento Fiscal</strong>
+      </div>
+    </div>
+    <div>
+      <a href="/">← Painel 360°</a>
+      <a href="/static/admin.html">Console ADM</a>
+      <a href="/static/cadastro-cliente.html">Cadastro do Cliente</a>
+      <a href="/static/sucessao-patrimonial.html">Sucessão</a>
+    </div>
+  </header>
+
+  <main>
+    <div id="aviso-login" class="card" style="display:none;">
+      <h2>Sessão necessária</h2>
+      <p class="muted">Entre no sistema para usar o planejamento fiscal (área do administrador).</p>
+      <a href="/"><button type="button">Ir para o login</button></a>
+    </div>
+
+    <div id="conteudo" style="display:none; gap:20px; display:grid;">
+      <div class="card">
+        <h2>Planejamento fiscal</h2>
+        <p class="muted" style="margin-top:0;">Usa os dados fiscais do cliente para verificar migração de regime tributário, PAT e outras estratégias para diminuir o imposto — trocar ou abrir CNAEs e segmentos de produtos com menor alíquota. Os valores são uma <strong>simulação com premissas declaradas</strong>, não um cálculo oficial: validar com o contador antes de qualquer mudança.</p>
+        <label>Cliente
+          <select id="sel-cliente" onchange="carregarTudo()"><option value="">Selecione um cliente...</option></select>
+        </label>
+        <p class="muted">Sem cliente cadastrado? <a href="/static/cadastro-cliente.html">Abra o Cadastro do Cliente</a>.</p>
+        <p class="muted" id="ecac-hint" style="display:none;"></p>
+      </div>
+
+      <div id="area-fiscal" style="display:none; gap:20px; display:grid;">
+        <div class="card">
+          <h3>Dados fiscais do cliente</h3>
+          <form onsubmit="salvarFiscal(event)">
+            <div class="grid-3">
+              <label>Regime tributário atual
+                <select id="f-regime"><option value="NAO_INFORMADO">Não informado</option><option value="SIMPLES_NACIONAL">Simples Nacional</option><option value="LUCRO_PRESUMIDO">Lucro Presumido</option><option value="LUCRO_REAL">Lucro Real</option><option value="MEI">MEI</option></select>
+              </label>
+              <label>Receita bruta anual (R$) <input id="f-receita" type="number" step="0.01" min="0" /></label>
+              <label>Folha mensal (R$) <input id="f-folha" type="number" step="0.01" min="0" /></label>
+              <label>Margem de lucro (%) <input id="f-margem" type="number" step="0.01" min="0" max="100" /></label>
+              <label>Alíquota efetiva atual (%) <input id="f-aliquota" type="number" step="0.01" min="0" max="100" placeholder="Ex.: 8,5 (do e-CAC)" /></label>
+              <label>CNAE principal <input id="f-cnae" maxlength="10" placeholder="Ex.: 5611201" /></label>
+              <label>Segmento <input id="f-segmento" maxlength="120" /></label>
+              <label>Tipo de atividade
+                <select id="f-tipo"><option value="COMERCIO">Comércio</option><option value="INDUSTRIA">Indústria</option><option value="SERVICOS">Serviços</option></select>
+              </label>
+            </div>
+            <h3 style="margin-top:16px;">PAT — Programa de Alimentação do Trabalhador</h3>
+            <div class="grid-3">
+              <label style="display:flex; gap:8px; align-items:center;"><input id="f-pat_ativo" type="checkbox" style="width:auto;" /> PAT ativo</label>
+              <label>Valor mensal do PAT (R$) <input id="f-pat_valor" type="number" step="0.01" min="0" /></label>
+              <label>Funcionários no PAT <input id="f-pat_func" type="number" min="0" /></label>
+            </div>
+            <div class="row" style="margin-top:12px;">
+              <button type="submit">Salvar dados fiscais</button>
+              <button type="button" onclick="analisar()">Analisar regimes, PAT e CNAEs</button>
+              <span id="msg-fiscal" class="msg"></span>
+            </div>
+          </form>
+        </div>
+
+        <div class="card" id="card-resultado" style="display:none;">
+          <h3>Resultado da simulação</h3>
+          <p id="r-recomendacao" style="font-weight:600;"></p>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>Regime</th><th>Custo anual estimado</th><th>Alíquota efetiva</th><th>Como foi calculado</th></tr></thead>
+              <tbody id="tabela-regimes"></tbody>
+            </table>
+          </div>
+          <p id="r-pat"></p>
+          <ul class="obs" id="r-obs"></ul>
+          <p class="muted">Simulação — não é cálculo oficial nem promessa de economia. Validar com o contador antes de migrar de regime, trocar/abrir CNAE ou aderir ao PAT.</p>
+        </div>
+
+        <div class="card">
+          <h3>CNAEs por segmento</h3>
+          <p class="muted" style="margin-top:0;">Registre os CNAEs avaliados para o cliente, com a alíquota indicativa e a ação (manter, trocar ou abrir). As alíquotas aqui são informadas por você ou pelo contador — o sistema não inventa alíquota de CNAE.</p>
+          <form onsubmit="adicionarCnae(event)">
+            <div class="grid-3">
+              <label>CNAE * <input id="c-cnae" required maxlength="10" /></label>
+              <label>Descrição <input id="c-desc" maxlength="200" /></label>
+              <label>Segmento <input id="c-seg" maxlength="120" /></label>
+              <label>Alíquota indicativa (%) <input id="c-aliq" type="number" step="0.01" min="0" max="100" /></label>
+              <label>Ação
+                <select id="c-acao"><option>MANTER</option><option>TROCAR</option><option>ABRIR</option></select>
+              </label>
+              <label>Observação <input id="c-obs" /></label>
+            </div>
+            <button type="submit">Adicionar CNAE</button>
+            <span id="msg-cnae" class="msg"></span>
+          </form>
+          <div style="overflow-x:auto; margin-top:14px;">
+            <table><thead><tr><th>CNAE</th><th>Descrição</th><th>Segmento</th><th>Alíquota</th><th>Ação</th><th>Observação</th><th></th></tr></thead>
+            <tbody id="tabela-cnaes"></tbody></table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const token = () => localStorage.getItem('edras_token') || '';
+    const BRL = v => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const NOME_REGIME = { SIMPLES_NACIONAL: 'Simples Nacional', LUCRO_PRESUMIDO: 'Lucro Presumido', LUCRO_REAL: 'Lucro Real', MEI: 'MEI', NAO_INFORMADO: 'Não informado' };
+    let clienteId = null;
+
+    async function api(url, method = 'GET', body) {
+      const r = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token() },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.erro || 'Erro na operação.');
+      return d;
+    }
+
+    function escapar(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+    async function carregarClientes() {
+      const d = await api('/api/planejamento/clientes');
+      const sel = document.getElementById('sel-cliente');
+      sel.innerHTML = '<option value="">Selecione um cliente...</option>' +
+        d.clientes.map(c => `<option value="${c.id}">${escapar(c.nome)}${c.documento ? ' — ' + escapar(c.documento) : ''}</option>`).join('');
+    }
+
+    async function carregarTudo() {
+      clienteId = document.getElementById('sel-cliente').value || null;
+      document.getElementById('area-fiscal').style.display = clienteId ? 'grid' : 'none';
+      document.getElementById('card-resultado').style.display = 'none';
+      if (!clienteId) return;
+      const d = await api(`/api/planejamento/clientes/${clienteId}/fiscal`);
+      const p = d.plano;
+      if (p) {
+        document.getElementById('f-regime').value = p.regime_atual || 'NAO_INFORMADO';
+        document.getElementById('f-receita').value = p.receita_bruta_anual ?? '';
+        document.getElementById('f-folha').value = p.folha_mensal ?? '';
+        document.getElementById('f-margem').value = p.margem_lucro_pct ?? '';
+        document.getElementById('f-aliquota').value = p.aliquota_efetiva_atual ?? '';
+        document.getElementById('f-cnae').value = p.cnae_principal || '';
+        document.getElementById('f-segmento').value = p.segmento || '';
+        document.getElementById('f-tipo').value = p.tipo_atividade || 'COMERCIO';
+        document.getElementById('f-pat_ativo').checked = !!p.pat_ativo;
+        document.getElementById('f-pat_valor').value = p.pat_valor_mensal ?? '';
+        document.getElementById('f-pat_func').value = p.pat_funcionarios ?? '';
+        if (p.resultado_json) mostrarResultado(p.resultado_json, p.recomendacao);
+      }
+      if (d.ecac) {
+        const hint = document.getElementById('ecac-hint');
+        hint.style.display = 'block';
+        hint.textContent = `Dados do e-CAC encontrados: regime ${d.ecac.regime_tributario || '—'}, alíquota efetiva ${d.ecac.aliquota_efetiva_pct ?? '—'}%. Use-os para preencher a alíquota atual.`;
+      }
+      renderCnaes(d.cnaes || []);
+    }
+
+    function renderCnaes(cnaes) {
+      document.getElementById('tabela-cnaes').innerHTML = cnaes.map(c => `<tr>
+        <td><strong>${escapar(c.cnae)}</strong></td><td>${escapar(c.descricao || '-')}</td>
+        <td>${escapar(c.segmento || '-')}</td>
+        <td>${c.aliquota_indicativa !== null && c.aliquota_indicativa !== undefined ? Number(c.aliquota_indicativa).toFixed(2) + '%' : '-'}</td>
+        <td><span class="badge ${c.acao === 'MANTER' ? 'badge-green' : 'badge-grey'}">${escapar(c.acao)}</span></td>
+        <td>${escapar(c.observacao || '-')}</td>
+        <td><button type="button" class="danger" onclick="excluirCnae(${c.id})">Excluir</button></td>
+      </tr>`).join('') || '<tr><td colspan="7" class="muted">Nenhum CNAE registrado.</td></tr>';
+    }
+
+    function mostrarResultado(res, recomendacao) {
+      document.getElementById('card-resultado').style.display = 'block';
+      document.getElementById('r-recomendacao').textContent = recomendacao || '';
+      document.getElementById('tabela-regimes').innerHTML = res.regimes.map(r => `<tr class="${r.regime === res.melhor_regime ? 'melhor' : ''}">
+        <td><strong>${escapar(NOME_REGIME[r.regime] || r.regime)}</strong>${r.regime === res.melhor_regime ? ' <span class="badge badge-green">menor custo</span>' : ''}</td>
+        <td>${BRL(r.custo_anual)}</td><td>${Number(r.aliquota_efetiva).toFixed(2)}%</td><td>${escapar(r.detalhe)}</td>
+      </tr>`).join('');
+      const pat = res.pat || {};
+      document.getElementById('r-pat').innerHTML = pat.gasto_anual > 0
+        ? `<strong>PAT:</strong> gasto anual ${BRL(pat.gasto_anual)} • economia estimada ${BRL(pat.economia_anual_estimada)}/ano (dedução de até 4% do IRPJ devido).`
+        : '<strong>PAT:</strong> sem valor mensal informado.';
+      document.getElementById('r-obs').innerHTML = (res.observacoes || []).map(o => `<li>${escapar(o)}</li>`).join('');
+    }
+
+    async function salvarFiscal(ev) {
+      ev.preventDefault();
+      const msg = document.getElementById('msg-fiscal');
+      msg.textContent = 'Salvando...'; msg.className = 'msg';
+      try {
+        await api(`/api/planejamento/clientes/${clienteId}/fiscal`, 'POST', {
+          regime_atual: document.getElementById('f-regime').value,
+          receita_bruta_anual: Number(document.getElementById('f-receita').value || 0),
+          folha_mensal: Number(document.getElementById('f-folha').value || 0),
+          margem_lucro_pct: Number(document.getElementById('f-margem').value || 0),
+          aliquota_efetiva_atual: document.getElementById('f-aliquota').value === '' ? null : Number(document.getElementById('f-aliquota').value),
+          cnae_principal: document.getElementById('f-cnae').value || null,
+          segmento: document.getElementById('f-segmento').value || null,
+          tipo_atividade: document.getElementById('f-tipo').value,
+          pat_ativo: document.getElementById('f-pat_ativo').checked,
+          pat_valor_mensal: Number(document.getElementById('f-pat_valor').value || 0),
+          pat_funcionarios: Number(document.getElementById('f-pat_func').value || 0),
+        });
+        msg.textContent = 'Dados fiscais salvos.'; msg.className = 'msg ok';
+      } catch (e) { msg.textContent = e.message; msg.className = 'msg err'; }
+    }
+
+    async function analisar() {
+      const msg = document.getElementById('msg-fiscal');
+      msg.textContent = 'Analisando...'; msg.className = 'msg';
+      try {
+        const r = await api(`/api/planejamento/clientes/${clienteId}/fiscal/analisar`, 'POST', {});
+        mostrarResultado(r.resultado, r.recomendacao);
+        msg.textContent = 'Análise atualizada.'; msg.className = 'msg ok';
+      } catch (e) { msg.textContent = e.message; msg.className = 'msg err'; }
+    }
+
+    async function adicionarCnae(ev) {
+      ev.preventDefault();
+      const msg = document.getElementById('msg-cnae');
+      try {
+        await api(`/api/planejamento/clientes/${clienteId}/fiscal/cnaes`, 'POST', {
+          cnae: document.getElementById('c-cnae').value,
+          descricao: document.getElementById('c-desc').value || null,
+          segmento: document.getElementById('c-seg').value || null,
+          aliquota_indicativa: document.getElementById('c-aliq').value === '' ? null : Number(document.getElementById('c-aliq').value),
+          acao: document.getElementById('c-acao').value,
+          observacao: document.getElementById('c-obs').value || null,
+        });
+        ev.target.reset();
+        msg.textContent = 'CNAE registrado.'; msg.className = 'msg ok';
+        const d = await api(`/api/planejamento/clientes/${clienteId}/fiscal`);
+        renderCnaes(d.cnaes || []);
+      } catch (e) { msg.textContent = e.message; msg.className = 'msg err'; }
+    }
+
+    async function excluirCnae(id) {
+      if (!confirm('Excluir este CNAE?')) return;
+      await api('/api/planejamento/fiscal/cnaes/' + id, 'DELETE');
+      const d = await api(`/api/planejamento/clientes/${clienteId}/fiscal`);
+      renderCnaes(d.cnaes || []);
+    }
+
+    (async () => {
+      if (!token()) {
+        document.getElementById('aviso-login').style.display = 'block';
+        return;
+      }
+      document.getElementById('conteudo').style.display = 'grid';
+      try {
+        await carregarClientes();
+        const q = new URLSearchParams(location.search).get('cliente');
+        if (q) { document.getElementById('sel-cliente').value = q; carregarTudo(); }
+      } catch (e) {
+        document.getElementById('conteudo').style.display = 'none';
+        const aviso = document.getElementById('aviso-login');
+        aviso.style.display = 'block';
+        aviso.querySelector('p').textContent = e.message;
+      }
+    })();
+  </script>
+</body>
+</html>

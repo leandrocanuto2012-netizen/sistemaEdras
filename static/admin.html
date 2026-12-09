@@ -20,13 +20,29 @@
 </head>
 <body>
   <header>
-    <strong>EDRAS Administrador — Consultoria Empresarial 360°</strong>
+    <div style="display:flex; align-items:center; gap:12px;">
+      <img src="/static/logo.png" alt="LcAdvisory" style="height:32px;" onerror="this.remove()" />
+      <div>
+        <div style="font-size:11px; letter-spacing:.3em; text-transform:uppercase; opacity:.75;">LcAdvisory</div>
+        <strong>EDRAS Administrador — Consultoria Empresarial 360°</strong>
+      </div>
+    </div>
     <div>
       <input type="month" id="comp-admin" style="width:auto; display:inline-block;" onchange="carregarCarteira()" />
     </div>
   </header>
 
   <main>
+    <div class="card">
+      <h2 style="margin-top:0;">Consultoria — Cadastro, Sucessão & Planejamento Fiscal</h2>
+      <p style="color:var(--muted); margin-top:0;">Áreas do administrador: cadastro completo do cliente, sucessão patrimonial e planejamento fiscal. Os leads do site público entram pelo Cadastro do Cliente.</p>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <a href="/static/cadastro-cliente.html" style="text-decoration:none;"><button type="button" style="background:#c7a66a; color:#1a1408; font-weight:700;">Cadastro do Cliente</button></a>
+        <a href="/static/sucessao-patrimonial.html" style="text-decoration:none;"><button type="button">Sucessão Patrimonial</button></a>
+        <a href="/static/planejamento-fiscal.html" style="text-decoration:none;"><button type="button">Planejamento Fiscal</button></a>
+      </div>
+    </div>
+
     <div class="card">
       <h2 style="margin-top:0;">Carteira de Empresas Clientes</h2>
       <table>

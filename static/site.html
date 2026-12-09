@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EDRAS 360° — Diagnóstico completo da sua empresa | LcAdvisory</title>
+  <meta name="description" content="Faça o cadastro completo e receba o relatório EDRAS 360°: análise de crédito, BACEN/SCR, governança, sucessão patrimonial e planejamento fiscal. Atendimento por consultores, conforme a LGPD." />
+  <style>
+    :root {
+      --bg: #070a12; --surface: #111827; --surface-2: #0e1524; --surface-3: #16213a;
+      --text: #f8fafc; --muted: #9aa8bf; --muted-2: #7c8aa5;
+      --gold: #c7a66a; --gold-soft: #e3c98f; --purple: #8b5cf6; --purple-soft: #a78bfa;
+      --border: rgba(255, 255, 255, 0.11); --green: #22c55e;
+      --serif: Georgia, 'Times New Roman', serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+    html { scroll-behavior: smooth; }
+    body { background: var(--bg); color: var(--text); line-height: 1.6; }
+    a { color: var(--gold); }
+
+    /* Topo */
+    .topbar { position: sticky; top: 0; z-index: 20; background: rgba(7, 10, 18, 0.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+    .topbar-inner { max-width: 1220px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); }
+    .brand img { height: 36px; }
+    .brand .lc { font-size: 11px; letter-spacing: .32em; text-transform: uppercase; color: var(--gold); display: block; }
+    .brand .edras { font-size: 21px; font-weight: 800; line-height: 1.1; display: block; font-family: var(--serif); letter-spacing: .02em; }
+    .brand .edras span { color: var(--gold); }
+    .top-links { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+    .top-links a { color: var(--muted); text-decoration: none; font-size: 14px; }
+    .top-links a:hover { color: var(--text); }
+    .btn { display: inline-block; background: linear-gradient(135deg, var(--gold), #a8864d); color: #1a1408; font-weight: 700; padding: 13px 28px; border-radius: 12px; border: none; cursor: pointer; text-decoration: none; font-size: 15px; transition: filter .2s, transform .2s; }
+    .btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .btn-outline { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .btn-outline:hover { border-color: var(--gold); }
+    .btn-block { width: 100%; padding: 14px; font-size: 16px; }
+    .btn:disabled { opacity: .55; cursor: wait; transform: none; }
+    .btn-sm { padding: 9px 18px; font-size: 14px; }
+
+    .wrap { max-width: 1220px; margin: 0 auto; padding: 0 24px; }
+
+    /* Hero */
+    .hero { padding: 76px 0 72px; background:
+      radial-gradient(900px 480px at 78% -10%, rgba(139, 92, 246, .30), transparent 60%),
+      radial-gradient(760px 420px at 6% 8%, rgba(199, 166, 106, .20), transparent 55%),
+      radial-gradient(600px 300px at 50% 110%, rgba(139, 92, 246, .12), transparent 60%); }
+    .hero-grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 56px; align-items: start; }
+    .eyebrow { color: var(--gold); font-size: 13px; letter-spacing: .3em; text-transform: uppercase; font-weight: 700; margin-bottom: 20px; }
+    h1 { font-family: var(--serif); font-size: clamp(38px, 5.2vw, 60px); line-height: 1.06; font-weight: 700; margin-bottom: 22px; letter-spacing: -.01em; }
+    h1 span { background: linear-gradient(90deg, var(--gold-soft), var(--purple-soft)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .lead { font-size: 18px; color: var(--muted); max-width: 560px; margin-bottom: 28px; }
+    .hero-points { display: grid; gap: 12px; margin-bottom: 30px; }
+    .hero-points div { display: flex; gap: 12px; align-items: flex-start; color: #e2e8f0; font-size: 15.5px; }
+    .hero-points .tick { color: var(--green); font-weight: 800; flex-shrink: 0; }
+    .hero-cta { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    .hero-note { font-size: 13px; color: var(--muted-2); margin-top: 16px; }
+    .trust-row { display: flex; gap: 10px 22px; flex-wrap: wrap; margin-top: 34px; padding-top: 26px; border-top: 1px solid var(--border); }
+    .trust-row span { font-size: 13.5px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+    .trust-row b { color: var(--text); font-weight: 600; }
+
+    /* Card do cadastro (assistente em etapas) */
+    .form-card { background: linear-gradient(180deg, var(--surface), var(--surface-2)); border: 1px solid var(--border); border-radius: 20px; padding: 30px 30px 26px; box-shadow: 0 30px 70px rgba(0, 0, 0, .5); position: sticky; top: 92px; }
+    .form-card h2 { font-family: var(--serif); font-size: 24px; margin-bottom: 6px; }
+    .form-card > p { color: var(--muted); font-size: 14px; margin-bottom: 18px; }
+    .progresso { height: 6px; background: rgba(255,255,255,.09); border-radius: 99px; overflow: hidden; margin-bottom: 8px; }
+    .progresso > div { height: 100%; background: linear-gradient(90deg, var(--gold), var(--purple)); border-radius: 99px; transition: width .45s ease; width: 16.6%; }
+    .passo-label { font-size: 12.5px; color: var(--muted); margin-bottom: 18px; display: flex; justify-content: space-between; }
+    .passo-label b { color: var(--gold-soft); font-weight: 600; }
+
+    .passo { display: none; }
+    .passo.ativo { display: block; animation: entrar .38s ease; }
+    @keyframes entrar { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .passo h3 { font-size: 17px; margin-bottom: 4px; }
+    .passo .passo-sub { font-size: 13.5px; color: var(--muted); margin-bottom: 16px; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+    .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 14px; }
+    .form-card label { display: block; font-size: 13px; margin-bottom: 12px; color: #dde5f2; }
+    .form-card label .opcional { color: var(--muted-2); font-weight: 400; }
+    .form-card input, .form-card select, .form-card textarea { width: 100%; padding: 11px 12px; margin-top: 5px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); color: var(--text); font-size: 15px; }
+    .form-card input:focus, .form-card select:focus, .form-card textarea:focus { outline: 2px solid var(--gold); outline-offset: 1px; border-color: transparent; }
+    .form-card textarea { resize: vertical; min-height: 68px; }
+    .form-card input::placeholder, .form-card textarea::placeholder { color: #5b6b85; }
+    .subtitulo-bloco { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); font-weight: 700; margin: 18px 0 10px; padding-top: 14px; border-top: 1px dashed var(--border); }
+    .subtitulo-bloco:first-child { border-top: none; padding-top: 0; margin-top: 0; }
+
+    .linha-dinamica { background: var(--surface-3); border: 1px solid var(--border); border-radius: 12px; padding: 14px 14px 4px; margin-bottom: 12px; position: relative; }
+    .linha-dinamica .remover { position: absolute; top: 8px; right: 10px; background: none; border: none; color: #fca5a5; cursor: pointer; font-size: 13px; padding: 2px 6px; }
+    .linha-dinamica .remover:hover { text-decoration: underline; }
+    .add-linha { background: transparent; border: 1px dashed var(--border); color: var(--gold-soft); border-radius: 9px; padding: 9px 14px; font-size: 13.5px; cursor: pointer; width: 100%; margin-bottom: 6px; }
+    .add-linha:hover { border-color: var(--gold); }
+    .vazio { font-size: 13px; color: var(--muted-2); margin-bottom: 8px; }
+
+    .lgpd { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--muted); margin: 6px 0 14px; }
+    .lgpd input { width: auto; margin-top: 3px; accent-color: var(--gold); }
+    .msg { font-size: 14px; min-height: 20px; margin-top: 12px; }
+    .ok { color: #4ade80; } .err { color: #fca5a5; }
+    .form-success { display: none; text-align: center; padding: 24px 0 8px; }
+    .form-success .check { font-size: 56px; color: var(--green); line-height: 1; }
+    .form-success h2 { margin: 12px 0 8px; }
+    .form-success p { color: var(--muted); font-size: 15px; }
+    .navegacao { display: flex; gap: 10px; margin-top: 18px; }
+    .navegacao .btn { flex: 1; }
+    .atalho-simples { text-align: center; margin-top: 14px; font-size: 13px; color: var(--muted-2); }
+    .atalho-simples button { background: none; border: none; color: var(--gold-soft); cursor: pointer; font-size: 13px; text-decoration: underline; padding: 0; }
+    .arquivos-lista { font-size: 13px; color: var(--muted); margin: 6px 0 12px; display: grid; gap: 4px; }
+    .arquivos-lista div { display: flex; justify-content: space-between; gap: 10px; background: var(--surface-3); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; }
+    .arquivos-lista button { background: none; border: none; color: #fca5a5; cursor: pointer; }
+
+    /* Seções */
+    section { padding: 72px 0; }
+    .section-title { font-family: var(--serif); font-size: clamp(28px, 3.6vw, 40px); font-weight: 700; margin-bottom: 12px; text-align: center; letter-spacing: -.01em; }
+    .section-sub { color: var(--muted); text-align: center; max-width: 660px; margin: 0 auto 44px; font-size: 17px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; }
+    .card { background: linear-gradient(180deg, var(--surface), var(--surface-2)); border: 1px solid var(--border); border-radius: 18px; padding: 28px; transition: transform .25s ease, border-color .25s ease; }
+    .card:hover { transform: translateY(-3px); border-color: rgba(199, 166, 106, .45); }
+    .card .icon { font-size: 32px; margin-bottom: 14px; }
+    .card h3 { font-size: 18px; margin-bottom: 8px; font-family: var(--serif); }
+    .card p { color: var(--muted); font-size: 15px; }
+
+    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
+    .step { background: linear-gradient(180deg, var(--surface), var(--surface-2)); border: 1px solid var(--border); border-radius: 18px; padding: 28px; }
+    .step .num { width: 42px; height: 42px; border-radius: 50%; background: linear-gradient(135deg, var(--gold), var(--purple)); display: flex; align-items: center; justify-content: center; font-weight: 800; color: #0b0f1a; margin-bottom: 16px; font-size: 17px; }
+    .step h3 { font-size: 18px; margin-bottom: 8px; font-family: var(--serif); }
+    .step p { color: var(--muted); font-size: 15px; }
+
+    .faixa { background: linear-gradient(135deg, rgba(199,166,106,.14), rgba(139,92,246,.14)); border: 1px solid var(--border); border-radius: 22px; padding: 48px; text-align: center; }
+    .faixa h2 { font-family: var(--serif); font-size: clamp(25px, 3.4vw, 36px); margin-bottom: 12px; }
+    .faixa p { color: var(--muted); margin-bottom: 26px; max-width: 580px; margin-left: auto; margin-right: auto; font-size: 16.5px; }
+
+    .privacidade { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+    .privacidade div { border-left: 3px solid var(--gold); padding-left: 18px; }
+    .privacidade h3 { font-size: 16.5px; margin-bottom: 6px; }
+    .privacidade p { color: var(--muted); font-size: 14.5px; }
+
+    footer { border-top: 1px solid var(--border); padding: 38px 0; }
+    .footer-inner { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 14px; }
+    .footer-inner a { color: var(--muted); text-decoration: none; margin-left: 18px; }
+    .footer-inner a:hover { color: var(--text); }
+
+    @media (max-width: 920px) {
+      .hero { padding: 52px 0 44px; }
+      .hero-grid { grid-template-columns: 1fr; gap: 36px; }
+      .form-card { position: static; }
+      .faixa { padding: 30px 22px; }
+      .grid3 { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 560px) {
+      .grid2, .grid3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/site">
+        <img src="/static/logo.png" alt="LcAdvisory" onerror="this.remove()" />
+        <span>
+          <span class="lc">LcAdvisory</span>
+          <span class="edras">EDRAS <span>360°</span></span>
+        </span>
+      </a>
+      <nav class="top-links">
+        <a href="#recebe">O que você recebe</a>
+        <a href="#por-que">Por que o cadastro completo</a>
+        <a href="#como-funciona">Como funciona</a>
+        <a href="/">Área do cliente</a>
+        <a href="#cadastro" class="btn btn-sm">Receber o relatório</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <div class="eyebrow">Diagnóstico · Crédito · Governança</div>
+          <h1>Sua empresa, <span>vista por inteiro.</span></h1>
+          <p class="lead">O EDRAS 360° consolida a análise de crédito, a posição no BACEN/SCR, os dados fiscais, a governança, a sucessão patrimonial e o planejamento fiscal da sua empresa em um relatório único — preparado por consultores, não por um robô.</p>
+          <div class="hero-points">
+            <div><span class="tick">✓</span><span>Análise de crédito e de risco da empresa</span></div>
+            <div><span class="tick">✓</span><span>Posição no BACEN/SCR e dados do e-CAC</span></div>
+            <div><span class="tick">✓</span><span>Diagnóstico de governança e de gestão</span></div>
+            <div><span class="tick">✓</span><span>Sucessão patrimonial e planejamento fiscal</span></div>
+          </div>
+          <div class="hero-cta">
+            <a href="#cadastro" class="btn">Fazer meu cadastro completo</a>
+            <a href="#recebe" class="btn btn-outline">O que vou receber</a>
+          </div>
+          <div class="trust-row">
+            <span>🔒 <b>LGPD</b>&nbsp;seus dados protegidos</span>
+            <span>👤 <b>Consultores humanos</b>&nbsp;do início ao fim</span>
+            <span>✓ <b>Sem compromisso</b>&nbsp;cadastro gratuito</span>
+          </div>
+          <p class="hero-note">Quanto mais completo o seu cadastro, mais preciso o diagnóstico — e mais úteis as recomendações. Você pode deixar campos em branco e completar depois com a nossa equipe.</p>
+        </div>
+
+        <div class="form-card" id="cadastro">
+          <form id="form-cadastro" onsubmit="enviarCadastroCompleto(event)" novalidate>
+            <h2>Receba o relatório EDRAS 360°</h2>
+            <p>Cadastro completo, em 6 passos curtos. Leva poucos minutos — e você pode pular o que não tiver em mãos.</p>
+
+            <div class="progresso"><div id="barra-progresso"></div></div>
+            <div class="passo-label"><span id="passo-rotulo">Passo 1 de 6 — Você</span><b id="passo-pct">1 / 6</b></div>
+
+            <!-- PASSO 1 — VOCÊ -->
+            <div class="passo ativo" data-passo="1">
+              <h3>Você</h3>
+              <p class="passo-sub">Começamos pelo básico — é só o contato para a nossa equipe falar com você.</p>
+              <label>Seu nome *
+                <input name="nome" required maxlength="120" autocomplete="name" placeholder="Nome completo" />
+              </label>
+              <div class="grid2">
+                <label>E-mail *
+                  <input name="email" type="email" required maxlength="160" autocomplete="email" placeholder="voce@empresa.com.br" />
+                </label>
+                <label>Telefone / WhatsApp
+                  <input name="telefone" maxlength="30" autocomplete="tel" placeholder="(41) 99999-9999" />
+                </label>
+              </div>
+              <label>Empresa
+                <input name="empresa" maxlength="160" autocomplete="organization" placeholder="Nome da empresa" />
+              </label>
+              <div class="grid2">
+                <label>Segmento
+                  <select name="segmento">
+                    <option value="">Selecione (opcional)</option>
+                    <option>Comércio</option><option>Indústria</option><option>Serviços</option>
+                    <option>Agronegócio</option><option>Outro</option>
+                  </select>
+                </label>
+                <label>Faturamento mensal (faixa)
+                  <select name="faturamento_faixa">
+                    <option value="NAO_INFORMADO">Prefiro não informar</option>
+                    <option value="ATE_30K">Até R$ 30 mil</option>
+                    <option value="30K_100K">R$ 30 mil a R$ 100 mil</option>
+                    <option value="100K_500K">R$ 100 mil a R$ 500 mil</option>
+                    <option value="ACIMA_500K">Acima de R$ 500 mil</option>
+                  </select>
+                </label>
+              </div>
+              <label>O que você busca melhorar? <span class="opcional">(opcional)</span>
+                <textarea name="mensagem" maxlength="1000" placeholder="Conte em poucas palavras o que você busca melhorar na empresa."></textarea>
+              </label>
+              <label class="lgpd">
+                <input type="checkbox" id="lgpd" required />
+                <span>Autorizo o uso dos meus dados para preparar o diagnóstico EDRAS 360° e para contato da equipe, conforme a LGPD (Lei 13.709/2018). *</span>
+              </label>
+            </div>
+
+            <!-- PASSO 2 — DADOS PESSOAIS E ENDEREÇO -->
+            <div class="passo" data-passo="2">
+              <h3>Seus dados</h3>
+              <p class="passo-sub">Os dados do cadastro completo, como em um cadastro de banco. Tudo opcional, exceto o que você já informou.</p>
+              <div class="grid3">
+                <label>Tipo
+                  <select name="tipo_pessoa"><option value="PF">Pessoa Física</option><option value="PJ">Pessoa Jurídica</option></select>
+                </label>
+                <label>CPF ou CNPJ <span class="opcional">(opcional)</span>
+                  <input name="documento" maxlength="20" inputmode="numeric" placeholder="Somente números" />
+                </label>
+                <label>RG <span class="opcional">(opcional)</span>
+                  <input name="rg" maxlength="20" placeholder="RG" />
+                </label>
+              </div>
+              <div class="grid2">
+                <label>Data de nascimento <span class="opcional">(opcional)</span>
+                  <input name="data_nascimento" type="date" />
+                </label>
+                <label>Estado civil <span class="opcional">(opcional)</span>
+                  <select name="estado_civil">
+                    <option value="">Selecione</option><option>SOLTEIRO</option><option>CASADO</option>
+                    <option>UNIAO_ESTAVEL</option><option>DIVORCIADO</option><option>VIUVO</option>
+                  </select>
+                </label>
+              </div>
+              <div class="grid2">
+                <label>Regime de bens <span class="opcional">(opcional)</span>
+                  <select name="regime_bens">
+                    <option value="">Selecione</option><option>COMUNHAO_PARCIAL</option><option>COMUNHAO_UNIVERSAL</option>
+                    <option>SEPARACAO_TOTAL</option><option>PARTICIPACAO_FINAL</option>
+                  </select>
+                </label>
+                <label>Profissão <span class="opcional">(opcional)</span>
+                  <input name="profissao" maxlength="120" placeholder="Sua profissão" />
+                </label>
+              </div>
+              <div class="subtitulo-bloco">Renda</div>
+              <div class="grid2">
+                <label>Renda mensal (R$) <span class="opcional">(opcional)</span>
+                  <input name="renda_mensal" type="number" min="0" step="0.01" placeholder="0,00" />
+                </label>
+                <label>Outras receitas mensais (R$) <span class="opcional">(opcional)</span>
+                  <input name="outras_receitas_mensais" type="number" min="0" step="0.01" placeholder="0,00" />
+                </label>
+              </div>
+              <label>Fonte da renda <span class="opcional">(opcional)</span>
+                <input name="fonte_renda" maxlength="200" placeholder="Ex.: salário, pró-labore, aluguéis" />
+              </label>
+              <div class="grid2">
+                <label>Empresa onde trabalha <span class="opcional">(opcional)</span>
+                  <input name="empresa_trabalho" maxlength="160" placeholder="Empresa" />
+                </label>
+                <label>Dependentes <span class="opcional">(opcional)</span>
+                  <input name="dependentes" type="number" min="0" step="1" placeholder="0" />
+                </label>
+              </div>
+              <div class="subtitulo-bloco">Endereço</div>
+              <div class="grid2">
+                <label>Logradouro <span class="opcional">(opcional)</span>
+                  <input name="endereco_logradouro" maxlength="200" autocomplete="street-address" placeholder="Rua, avenida..." />
+                </label>
+                <label>Número <span class="opcional">(opcional)</span>
+                  <input name="endereco_numero" maxlength="20" placeholder="Nº" />
+                </label>
+              </div>
+              <div class="grid2">
+                <label>Complemento <span class="opcional">(opcional)</span>
+                  <input name="endereco_complemento" maxlength="100" placeholder="Apto, sala..." />
+                </label>
+                <label>Bairro <span class="opcional">(opcional)</span>
+                  <input name="endereco_bairro" maxlength="100" placeholder="Bairro" />
+                </label>
+              </div>
+              <div class="grid3">
+                <label>Cidade <span class="opcional">(opcional)</span>
+                  <input name="endereco_cidade" maxlength="100" placeholder="Cidade" />
+                </label>
+                <label>UF <span class="opcional">(opcional)</span>
+                  <input name="endereco_uf" maxlength="2" placeholder="PR" />
+                </label>
+                <label>CEP <span class="opcional">(opcional)</span>
+                  <input name="endereco_cep" maxlength="10" inputmode="numeric" placeholder="00000-000" />
+                </label>
+              </div>
+              <label>Patrimônio total declarado (R$) <span class="opcional">(opcional)</span>
+                <input name="patrimonio_total_declarado" type="number" min="0" step="0.01" placeholder="0,00" />
+              </label>
+              <label>Observações <span class="opcional">(opcional)</span>
+                <textarea name="observacoes" maxlength="1000" placeholder="Algo mais que a equipe deva saber?"></textarea>
+              </label>
+            </div>
+
+            <!-- PASSO 3 — FAMÍLIA / CÔNJUGE -->
+            <div class="passo" data-passo="3">
+              <h3>Família</h3>
+              <p class="passo-sub">Os dados do cônjuge ajudam no planejamento sucessório. Se não houver cônjuge, é só avançar.</p>
+              <label>Nome do cônjuge <span class="opcional">(opcional)</span>
+                <input name="conjuge_nome" maxlength="160" placeholder="Nome completo do cônjuge" />
+              </label>
+              <div class="grid2">
+                <label>CPF do cônjuge <span class="opcional">(opcional)</span>
+                  <input name="conjuge_documento" maxlength="20" inputmode="numeric" placeholder="Somente números" />
+                </label>
+                <label>Nascimento do cônjuge <span class="opcional">(opcional)</span>
+                  <input name="conjuge_data_nascimento" type="date" />
+                </label>
+              </div>
+              <div class="grid2">
+                <label>Profissão do cônjuge <span class="opcional">(opcional)</span>
+                  <input name="conjuge_profissao" maxlength="120" placeholder="Profissão" />
+                </label>
+                <label>Renda mensal do cônjuge (R$) <span class="opcional">(opcional)</span>
+                  <input name="conjuge_renda_mensal" type="number" min="0" step="0.01" placeholder="0,00" />
+                </label>
+              </div>
+              <div class="grid2">
+                <label>Telefone do cônjuge <span class="opcional">(opcional)</span>
+                  <input name="conjuge_telefone" maxlength="30" placeholder="(41) 99999-9999" />
+                </label>
+                <label>E-mail do cônjuge <span class="opcional">(opcional)</span>
+                  <input name="conjuge_email" type="email" maxlength="160" placeholder="E-mail do cônjuge" />
+                </label>
+              </div>
+            </div>
+
+            <!-- PASSO 4 — PATRIMÔNIO E INVESTIMENTOS -->
+            <div class="passo" data-passo="4">
+              <h3>Patrimônio e investimentos</h3>
+              <p class="passo-sub">Imóveis, veículos, participações e investimentos — incluindo previdência. Adicione quantos itens quiser, ou nenhum por enquanto.</p>
+              <div class="subtitulo-bloco">Patrimônio</div>
+              <div id="lista-patrimonio"></div>
+              <p class="vazio" id="vazio-patrimonio">Nenhum bem informado — você pode adicionar depois, com a equipe.</p>
+              <button type="button" class="add-linha" onclick="adicionarLinha('patrimonio')">+ Adicionar bem</button>
+              <div class="subtitulo-bloco">Investimentos</div>
+              <div id="lista-investimentos"></div>
+              <p class="vazio" id="vazio-investimentos">Nenhum investimento informado.</p>
+              <button type="button" class="add-linha" onclick="adicionarLinha('investimentos')">+ Adicionar investimento</button>
+            </div>
+
+            <!-- PASSO 5 — BANCOS, CARTÕES E METAS -->
+            <div class="passo" data-passo="5">
+              <h3>Bancos, cartões e metas</h3>
+              <p class="passo-sub">Suas contas, cartões e o que você quer alcançar. Tudo opcional — adicione o que fizer sentido.</p>
+              <div class="subtitulo-bloco">Bancos e contas</div>
+              <div id="lista-bancos"></div>
+              <p class="vazio" id="vazio-bancos">Nenhuma conta informada.</p>
+              <button type="button" class="add-linha" onclick="adicionarLinha('bancos')">+ Adicionar conta</button>
+              <div class="subtitulo-bloco">Cartões</div>
+              <div id="lista-cartoes"></div>
+              <p class="vazio" id="vazio-cartoes">Nenhum cartão informado.</p>
+              <button type="button" class="add-linha" onclick="adicionarLinha('cartoes')">+ Adicionar cartão</button>
+              <div class="subtitulo-bloco">Metas</div>
+              <div id="lista-metas"></div>
+              <p class="vazio" id="vazio-metas">Nenhuma meta informada.</p>
+              <button type="button" class="add-linha" onclick="adicionarLinha('metas')">+ Adicionar meta</button>
+            </div>
+
+            <!-- PASSO 6 — SEGUROS E DOCUMENTOS -->
+            <div class="passo" data-passo="6">
+              <h3>Seguros e documentos</h3>
+              <p class="passo-sub">Último passo. Seguros entram no planejamento sucessório; os documentos agilizam o diagnóstico.</p>
+              <div class="subtitulo-bloco">Seguros</div>
+              <div id="lista-seguros"></div>
+              <p class="vazio" id="vazio-seguros">Nenhum seguro informado.</p>
+              <button type="button" class="add-linha" onclick="adicionarLinha('seguros')">+ Adicionar seguro</button>
+              <div class="subtitulo-bloco">Anexar documentos</div>
+              <p class="vazio">RG, CPF, comprovante de endereço, IRPF, contrato social, extratos... até 5 MB por arquivo, no máximo 5 arquivos.</p>
+              <div class="grid2">
+                <label>Tipo do documento
+                  <select id="doc-tipo">
+                    <option>RG</option><option>CPF</option><option>CNH</option><option>COMPROVANTE_ENDERECO</option>
+                    <option>IRPF</option><option>CONTRATO_SOCIAL</option><option>EXTRATO</option><option>OUTRO</option>
+                  </select>
+                </label>
+                <label>Arquivo
+                  <input type="file" id="doc-arquivo" multiple />
+                </label>
+              </div>
+              <button type="button" class="add-linha" onclick="anexarDocumentos()">+ Anexar arquivo(s) selecionado(s)</button>
+              <div class="arquivos-lista" id="lista-documentos"></div>
+              <p class="vazio" style="margin-top:14px;">Ao enviar, você confirma que os dados são verdadeiros e autoriza o uso deles para preparar o diagnóstico EDRAS 360° e para contato da equipe, conforme a LGPD (Lei 13.709/2018). Os dados ficam com a LcAdvisory e não são compartilhados com terceiros sem a sua autorização.</p>
+            </div>
+
+            <div class="navegacao">
+              <button type="button" class="btn btn-outline" id="btn-voltar" onclick="mudarPasso(-1)" style="display:none;">← Voltar</button>
+              <button type="button" class="btn" id="btn-avancar" onclick="mudarPasso(1)">Continuar →</button>
+              <button type="submit" class="btn" id="btn-enviar" style="display:none;">Enviar meu cadastro completo</button>
+            </div>
+            <div id="msg-cadastro" class="msg"></div>
+            <p class="atalho-simples">Sem tempo agora? <button type="button" onclick="enviarContatoSimples()">Deixe só nome e e-mail</button> e completamos o resto com você depois.</p>
+          </form>
+          <div class="form-success" id="sucesso-cadastro">
+            <div class="check">✓</div>
+            <h2>Cadastro recebido!</h2>
+            <p>Obrigado. Nossa equipe vai entrar em contato pelo e-mail ou telefone informado para iniciar o seu relatório EDRAS 360°. Guarde este momento: o diagnóstico começa pela conversa com você.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <section id="recebe">
+      <div class="wrap">
+        <h2 class="section-title">O que você recebe</h2>
+        <p class="section-sub">Um diagnóstico completo, com os dados reais da sua empresa e da sua família, e a leitura de quem entende de crédito, contabilidade e governança.</p>
+        <div class="cards">
+          <div class="card">
+            <div class="icon">📊</div>
+            <h3>Análise de crédito</h3>
+            <p>Leitura da capacidade de crédito e do perfil de risco da empresa, com os fatores que pesam na avaliação.</p>
+          </div>
+          <div class="card">
+            <div class="icon">🏦</div>
+            <h3>BACEN/SCR e e-CAC</h3>
+            <p>Posição junto ao Banco Central e situação fiscal no e-CAC, organizadas em um só lugar.</p>
+          </div>
+          <div class="card">
+            <div class="icon">🏛️</div>
+            <h3>Governança</h3>
+            <p>Avaliação da organização, dos controles e da gestão da empresa, com pontos de atenção e melhorias.</p>
+          </div>
+          <div class="card">
+            <div class="icon">👨‍👩‍👧</div>
+            <h3>Sucessão patrimonial</h3>
+            <p>Previdência e seguros analisados diante das suas metas — e se a proteção atual atende às necessidades da família.</p>
+          </div>
+          <div class="card">
+            <div class="icon">🧾</div>
+            <h3>Planejamento fiscal</h3>
+            <p>Verificação de migração de regime tributário, PAT e CNAEs por segmento, com a leitura de quem vive o dia a dia fiscal.</p>
+          </div>
+          <div class="card">
+            <div class="icon">🧭</div>
+            <h3>Plano de ação</h3>
+            <p>Recomendações priorizadas para os próximos passos da empresa e da família, em linguagem direta.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="por-que" style="padding-top:0;">
+      <div class="wrap">
+        <h2 class="section-title">Por que o cadastro completo?</h2>
+        <p class="section-sub">Um relatório genérico usa dados genéricos. Com o cadastro completo, o diagnóstico fala da sua empresa — e da sua família.</p>
+        <div class="cards">
+          <div class="card">
+            <div class="icon">🎯</div>
+            <h3>Diagnóstico mais preciso</h3>
+            <p>Renda, patrimônio, bancos e cartões mostram a posição real — e o relatório responde com recomendações para o seu caso, não para um caso médio.</p>
+          </div>
+          <div class="card">
+            <div class="icon">🛡️</div>
+            <h3>Proteção da família</h3>
+            <p>Previdência e seguros só fazem sentido comparados com as suas metas e com o custo de um inventário. É isso que o planejamento sucessório verifica.</p>
+          </div>
+          <div class="card">
+            <div class="icon">💰</div>
+            <h3>Menos imposto, dentro da lei</h3>
+            <p>Regime tributário, PAT e CNAEs dependem dos números reais da empresa. Com eles em mãos, a equipe avalia as alternativas com fundamento.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="como-funciona" style="padding-top:0;">
+      <div class="wrap">
+        <h2 class="section-title">Como funciona</h2>
+        <p class="section-sub">Simples e direto — você se cadastra, nossa equipe conversa com você e o relatório é preparado.</p>
+        <div class="steps">
+          <div class="step">
+            <div class="num">1</div>
+            <h3>Você se cadastra</h3>
+            <p>Preencha o cadastro completo em 6 passos curtos. Pode pular o que não tiver em mãos e completar depois com a equipe.</p>
+          </div>
+          <div class="step">
+            <div class="num">2</div>
+            <h3>Conversamos com você</h3>
+            <p>Nossa equipe entra em contato para entender o momento da empresa e da família e levantar os dados do diagnóstico.</p>
+          </div>
+          <div class="step">
+            <div class="num">3</div>
+            <h3>Você recebe o relatório 360°</h3>
+            <p>O diagnóstico completo é preparado e apresentado, com as recomendações para a sua empresa e o seu patrimônio.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section style="padding-top:0;">
+      <div class="wrap">
+        <div class="faixa">
+          <h2>Comece pelo diagnóstico</h2>
+          <p>Antes de decidir qualquer mudança, veja a empresa por inteiro: crédito, fiscal, governança, sucessão e patrimônio em um só relatório.</p>
+          <a href="#cadastro" class="btn">Quero fazer meu cadastro completo</a>
+        </div>
+      </div>
+    </section>
+
+    <section style="padding-top:0;">
+      <div class="wrap">
+        <h2 class="section-title" style="font-size:26px;">Seus dados, sob o seu controle</h2>
+        <p class="section-sub" style="margin-bottom:36px;">Transparência antes de qualquer cadastro.</p>
+        <div class="privacidade">
+          <div>
+            <h3>🔒 Só para o diagnóstico</h3>
+            <p>Os dados do cadastro servem apenas para preparar o relatório EDRAS 360° e para o contato da equipe. Nada de venda ou compartilhamento com terceiros sem a sua autorização.</p>
+          </div>
+          <div>
+            <h3>👤 Revisão humana</h3>
+            <p>O cadastro chega como lead e é revisado pela equipe antes de virar cliente no sistema. Nenhuma decisão é tomada só por um sistema.</p>
+          </div>
+          <div>
+            <h3>📄 Conforme a LGPD</h3>
+            <p>Tratamento de dados pessoais nos termos da Lei 13.709/2018. Você pode pedir a correção ou a exclusão dos seus dados a qualquer momento, falando com a equipe.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span><strong style="color:var(--text);">LcAdvisory</strong> · EDRAS 360° — Análise de Crédito, BACEN/SCR &amp; Governança</span>
+      <span>
+        <a href="/">Área do cliente</a>
+        <a href="#cadastro">Cadastrar-se</a>
+      </span>
+    </div>
+  </footer>
+
+  <script>
+    const TOTAL_PASSOS = 6;
+    const ROTULOS = { 1: 'Você', 2: 'Seus dados', 3: 'Família', 4: 'Patrimônio e investimentos', 5: 'Bancos, cartões e metas', 6: 'Seguros e documentos' };
+    let passoAtual = 1;
+    let docsAnexados = [];
+
+    const CAMPOS_LISTA = {
+      patrimonio: [['tipo', 'select', ['IMOVEL', 'VEICULO', 'EMPRESA_PARTICIPACAO', 'OUTRO'], 'Tipo'], ['descricao', 'text', 'Descrição'], ['valor', 'number', 'Valor (R$)'], ['onus', 'text', 'Ônus (ex.: alienação, sem ônus)'], ['observacao', 'text', 'Observação']],
+      investimentos: [['tipo', 'select', ['POUPANCA', 'CDB', 'TESOURO_DIRETO', 'ACOES', 'FII', 'FUNDO', 'PREVIDENCIA', 'CRIPTO', 'OUTRO'], 'Tipo'], ['instituicao', 'text', 'Instituição'], ['valor', 'number', 'Valor (R$)'], ['rendimento_mensal_pct', 'number', 'Rendimento mensal (%)'], ['aporte_mensal', 'number', 'Aporte mensal (R$)'], ['observacao', 'text', 'Observação']],
+      bancos: [['banco', 'text', 'Banco'], ['agencia', 'text', 'Agência'], ['conta', 'text', 'Conta'], ['tipo_conta', 'select', ['CORRENTE', 'POUPANCA', 'PJ'], 'Tipo de conta'], ['saldo', 'number', 'Saldo (R$)'], ['limite_credito', 'number', 'Limite de crédito (R$)'], ['gerente_nome', 'text', 'Gerente'], ['gerente_telefone', 'text', 'Telefone do gerente']],
+      cartoes: [['banco_bandeira', 'text', 'Banco / bandeira'], ['final_cartao', 'text', 'Final do cartão (4 dígitos)'], ['limite', 'number', 'Limite (R$)'], ['fatura_media_mensal', 'number', 'Fatura média mensal (R$)'], ['dia_vencimento', 'number', 'Dia do vencimento'], ['tipo', 'select', ['CREDITO', 'DEBITO'], 'Tipo']],
+      metas: [['descricao', 'text', 'Meta'], ['valor_alvo', 'number', 'Valor alvo (R$)'], ['valor_atual', 'number', 'Valor atual (R$)'], ['prazo', 'date', 'Prazo'], ['prioridade', 'select', ['ALTA', 'MEDIA', 'BAIXA'], 'Prioridade']],
+      seguros: [['tipo', 'select', ['VIDA', 'INVALIDEZ', 'SAUDE', 'RESIDENCIAL', 'AUTO', 'EMPRESARIAL', 'OUTRO'], 'Tipo'], ['seguradora', 'text', 'Seguradora'], ['capital_segurado', 'number', 'Capital segurado (R$)'], ['premio_mensal', 'number', 'Prêmio mensal (R$)'], ['vigencia_inicio', 'date', 'Vigência — início'], ['vigencia_fim', 'date', 'Vigência — fim'], ['beneficiarios', 'text', 'Beneficiários'], ['observacao', 'text', 'Observação']],
+    };
+
+    function mostrarPasso(n) {
+      passoAtual = n;
+      document.querySelectorAll('.passo').forEach(el => el.classList.toggle('ativo', Number(el.dataset.passo) === n));
+      document.getElementById('barra-progresso').style.width = (n / TOTAL_PASSOS * 100) + '%';
+      document.getElementById('passo-rotulo').textContent = 'Passo ' + n + ' de ' + TOTAL_PASSOS + ' — ' + ROTULOS[n];
+      document.getElementById('passo-pct').textContent = n + ' / ' + TOTAL_PASSOS;
+      document.getElementById('btn-voltar').style.display = n > 1 ? '' : 'none';
+      document.getElementById('btn-avancar').style.display = n < TOTAL_PASSOS ? '' : 'none';
+      document.getElementById('btn-enviar').style.display = n === TOTAL_PASSOS ? '' : 'none';
+      document.getElementById('form-cadastro').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function validarPasso(n) {
+      const msg = document.getElementById('msg-cadastro');
+      msg.textContent = '';
+      if (n === 1) {
+        const form = document.getElementById('form-cadastro');
+        if (!form.nome.value.trim()) { msg.textContent = 'Informe seu nome para continuar.'; msg.className = 'msg err'; return false; }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.value.trim())) { msg.textContent = 'Informe um e-mail válido para continuar.'; msg.className = 'msg err'; return false; }
+        if (!document.getElementById('lgpd').checked) { msg.textContent = 'É necessário autorizar o uso dos dados (LGPD) para continuar.'; msg.className = 'msg err'; return false; }
+      }
+      return true;
+    }
+
+    function mudarPasso(delta) {
+      if (delta > 0 && !validarPasso(passoAtual)) return;
+      const proximo = Math.min(TOTAL_PASSOS, Math.max(1, passoAtual + delta));
+      mostrarPasso(proximo);
+    }
+
+    function campoHtml(def) {
+      const [nome, tipo, extra, rotulo] = def;
+      const label = rotulo || extra || nome;
+      if (tipo === 'select') {
+        return `<label>${label}<select data-campo="${nome}">${extra.map(o => `<option>${o}</option>`).join('')}</select></label>`;
+      }
+      const attrs = tipo === 'number' ? 'min="0" step="0.01"' : '';
+      return `<label>${label}<input data-campo="${nome}" type="${tipo}" ${attrs} /></label>`;
+    }
+
+    function adicionarLinha(tipo) {
+      const lista = document.getElementById('lista-' + tipo);
+      const div = document.createElement('div');
+      div.className = 'linha-dinamica';
+      div.dataset.lista = tipo;
+      div.innerHTML = '<button type="button" class="remover" onclick="this.parentElement.remove(); atualizarVazio(\'' + tipo + '\')">Remover ✕</button>'
+        + CAMPOS_LISTA[tipo].map(campoHtml).join('');
+      lista.appendChild(div);
+      atualizarVazio(tipo);
+    }
+
+    function atualizarVazio(tipo) {
+      const vazio = document.getElementById('vazio-' + tipo);
+      if (vazio) vazio.style.display = document.querySelectorAll('#lista-' + tipo + ' .linha-dinamica').length ? 'none' : '';
+    }
+
+    function coletarLista(tipo) {
+      const itens = [];
+      document.querySelectorAll('#lista-' + tipo + ' .linha-dinamica').forEach(linha => {
+        const item = {};
+        let temAlgo = false;
+        linha.querySelectorAll('[data-campo]').forEach(inp => {
+          const v = (inp.value || '').trim();
+          if (v !== '') temAlgo = true;
+          item[inp.dataset.campo] = v === '' ? null : (inp.type === 'number' ? Number(v) : v);
+        });
+        if (temAlgo) itens.push(item);
+      });
+      return itens;
+    }
+
+    function anexarDocumentos() {
+      const msg = document.getElementById('msg-cadastro');
+      const input = document.getElementById('doc-arquivo');
+      const tipo = document.getElementById('doc-tipo').value;
+      if (!input.files.length) { msg.textContent = 'Escolha um arquivo para anexar.'; msg.className = 'msg err'; return; }
+      if (docsAnexados.length + input.files.length > 5) { msg.textContent = 'No máximo 5 arquivos por cadastro.'; msg.className = 'msg err'; return; }
+      msg.textContent = '';
+      Array.from(input.files).forEach(arquivo => {
+        if (arquivo.size > 5 * 1024 * 1024) { msg.textContent = 'O arquivo "' + arquivo.name + '" passa de 5 MB.'; msg.className = 'msg err'; return; }
+        const leitor = new FileReader();
+        leitor.onload = () => {
+          const base64 = String(leitor.result).split(',')[1] || '';
+          docsAnexados.push({ tipo_documento: tipo, nome_arquivo: arquivo.name, mime_type: arquivo.type || 'application/octet-stream', tamanho_bytes: arquivo.size, conteudo_base64: base64 });
+          renderDocumentos();
+        };
+        leitor.readAsDataURL(arquivo);
+      });
+      input.value = '';
+    }
+
+    function renderDocumentos() {
+      document.getElementById('lista-documentos').innerHTML = docsAnexados.map((d, i) =>
+        `<div><span>${d.tipo_documento} — ${d.nome_arquivo} (${(d.tamanho_bytes / 1024).toFixed(0)} KB)</span><button type="button" onclick="docsAnexados.splice(${i}, 1); renderDocumentos();">Remover</button></div>`
+      ).join('');
+    }
+
+    function coletarFormulario() {
+      const form = document.getElementById('form-cadastro');
+      const v = nome => { const el = form.elements[nome]; return el ? (el.value || '').trim() : ''; };
+      const num = nome => { const s = v(nome); return s === '' ? null : Number(s); };
+      const cliente = {
+        tipo_pessoa: v('tipo_pessoa') || 'PF', nome: v('nome'), documento: v('documento') || null,
+        rg: v('rg') || null, data_nascimento: v('data_nascimento') || null,
+        estado_civil: v('estado_civil') || null, regime_bens: v('regime_bens') || null,
+        email: v('email'), telefone: v('telefone') || null, whatsapp: v('telefone') || null,
+        endereco_logradouro: v('endereco_logradouro') || null, endereco_numero: v('endereco_numero') || null,
+        endereco_complemento: v('endereco_complemento') || null, endereco_bairro: v('endereco_bairro') || null,
+        endereco_cidade: v('endereco_cidade') || null, endereco_uf: v('endereco_uf') || null,
+        endereco_cep: v('endereco_cep') || null, profissao: v('profissao') || null,
+        empresa_trabalho: v('empresa_trabalho') || v('empresa') || null,
+        renda_mensal: num('renda_mensal'), outras_receitas_mensais: num('outras_receitas_mensais'),
+        fonte_renda: v('fonte_renda') || null,
+        conjuge_nome: v('conjuge_nome') || null, conjuge_documento: v('conjuge_documento') || null,
+        conjuge_data_nascimento: v('conjuge_data_nascimento') || null, conjuge_profissao: v('conjuge_profissao') || null,
+        conjuge_renda_mensal: num('conjuge_renda_mensal'), conjuge_telefone: v('conjuge_telefone') || null,
+        conjuge_email: v('conjuge_email') || null,
+        dependentes: num('dependentes'), patrimonio_total_declarado: num('patrimonio_total_declarado'),
+        observacoes: v('observacoes') || null,
+      };
+      return {
+        nome: cliente.nome, email: cliente.email, telefone: cliente.telefone,
+        empresa: v('empresa') || null, segmento: v('segmento') || null,
+        faturamento_faixa: v('faturamento_faixa') || 'NAO_INFORMADO',
+        interesse: v('mensagem') || null, lgpd: true, cliente,
+        patrimonio: coletarLista('patrimonio'), investimentos: coletarLista('investimentos'),
+        bancos: coletarLista('bancos'), cartoes: coletarLista('cartoes'),
+        metas: coletarLista('metas'), seguros: coletarLista('seguros'),
+        documentos: docsAnexados,
+      };
+    }
+
+    async function enviarCadastroCompleto(ev) {
+      ev.preventDefault();
+      const msg = document.getElementById('msg-cadastro');
+      if (!validarPasso(1)) { mostrarPasso(1); return; }
+      const btn = document.getElementById('btn-enviar');
+      btn.disabled = true;
+      msg.textContent = 'Enviando seu cadastro...';
+      msg.className = 'msg';
+      try {
+        const r = await fetch('/api/public/lead-completo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(coletarFormulario()),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.erro || 'Não foi possível enviar o cadastro. Tente novamente.');
+        document.getElementById('form-cadastro').style.display = 'none';
+        document.getElementById('sucesso-cadastro').style.display = 'block';
+      } catch (e) {
+        msg.textContent = e.message;
+        msg.className = 'msg err';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function enviarContatoSimples() {
+      const msg = document.getElementById('msg-cadastro');
+      const form = document.getElementById('form-cadastro');
+      if (!form.nome.value.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.value.trim())) {
+        msg.textContent = 'Para deixar só o contato, preencha nome e e-mail no passo 1.';
+        msg.className = 'msg err';
+        mostrarPasso(1);
+        return;
+      }
+      if (!document.getElementById('lgpd').checked) {
+        msg.textContent = 'É necessário autorizar o uso dos dados (LGPD) para continuar.';
+        msg.className = 'msg err';
+        mostrarPasso(1);
+        return;
+      }
+      msg.textContent = 'Enviando...';
+      msg.className = 'msg';
+      try {
+        const r = await fetch('/api/public/lead', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nome: form.nome.value.trim(), email: form.email.value.trim(),
+            whatsapp: form.telefone.value.trim() || null, empresa: form.empresa.value.trim() || null,
+            segmento: form.segmento.value || null, faturamento_faixa: form.faturamento_faixa.value || 'NAO_INFORMADO',
+            interesse: form.mensagem.value.trim() || null, lgpd_aceite: true,
+          }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.erro || 'Não foi possível enviar. Tente novamente.');
+        document.getElementById('form-cadastro').style.display = 'none';
+        document.getElementById('sucesso-cadastro').style.display = 'block';
+      } catch (e) {
+        msg.textContent = e.message;
+        msg.className = 'msg err';
+      }
+    }
+  </script>
+</body>
+</html>
