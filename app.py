@@ -220,13 +220,13 @@ def api_logout():
 
 
 try:
-    from routes_consultoria import consultoria_bp
+    from routes.routes_consultoria import consultoria_bp
     app.register_blueprint(consultoria_bp)
 except Exception as e:
     app.logger.error(f"Falha ao registrar routes_consultoria: {e}")
 
 try:
-    from routes_planejamento import planejamento_bp
+    from routes.routes_planejamento import planejamento_bp
     app.register_blueprint(planejamento_bp)
 except Exception as e:
     app.logger.error(f"Falha ao registrar routes_planejamento: {e}")

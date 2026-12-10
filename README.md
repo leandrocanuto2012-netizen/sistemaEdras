@@ -42,25 +42,28 @@ Os endpoints públicos (`/api/public/*`) não exigem login. O envio público **n
 
 ## Estrutura do repositório
 
-Os arquivos Python ficam na **raiz** — o `app.py` importa os módulos pelo nome e o Render sobe com `gunicorn app:app`. Não mova os `.py` para subpastas sem ajustar os imports e o `render.yaml`.
+O `app.py` fica na raiz e o Render sobe com `gunicorn app:app`. Os módulos Python ficam em pacotes (`routes/`, `models/`, `services/`, `scripts/`) e o `app.py` importa os blueprints pelos pacotes.
 
 ```
 .
 ├── app.py                    # Aplicação Flask: rotas /, /site, /entrar, /contrato-adesao, /health, /api/login
-├── routes.py                 # APIs REST isoladas por empresa_id e endpoints administrativos
-├── routes_consultoria.py     # APIs de Consultoria 360° (diagnóstico, indicadores, plano de ação)
-├── routes_planejamento.py    # Cadastro do Cliente, sucessão, planejamento fiscal e leads do site (blueprint planejamento)
-├── models.py                 # Empresa, Usuario, Plano, Assinatura e módulos operacionais (ERP, WMS, CRM, SAP)
-├── models_consultoria.py     # Diagnostico360, IndicadorMensal, ProblemaOportunidade, PlanoAcao, contabilidade
-├── models_planejamento.py    # Clientes, patrimônio, investimentos, bancos, cartões, metas, documentos, seguros, sucessão, fiscal, leads
-├── consultoria_engine.py     # Motor do diagnóstico: consolida dados por competência, scores e achados
-├── sap_contabil_service.py   # Partidas dobradas, estorno, fechamento de competência, balancete e DRE
-├── saas.py                   # Autenticação, CSRF e catálogo de planos (Start, Business, Professional, Enterprise)
-├── services.py               # Serviços auxiliares
-├── seed_cerebro_edras.py     # Seed do "cérebro" EDRAS
-├── init_db.py                # Criação inicial do banco
-├── create_superadmin.py      # Criação interativa do superadmin (pede nome, e-mail e senha)
-├── governanca_macro.html     # Trecho HTML do módulo de Governança Macro (fragmento para embutir)
+├── routes/                   # APIs REST (pacote)
+│   ├── routes.py             # APIs REST isoladas por empresa_id e endpoints administrativos
+│   ├── routes_consultoria.py # APIs de Consultoria 360° (diagnóstico, indicadores, plano de ação)
+│   └── routes_planejamento.py # Cadastro do Cliente, sucessão, planejamento fiscal, leads e contrato (blueprint planejamento)
+├── models/                   # Modelos SQLAlchemy (pacote)
+│   ├── models.py             # Empresa, Usuario, Plano, Assinatura e módulos operacionais (ERP, WMS, CRM, SAP)
+│   ├── models_consultoria.py # Diagnostico360, IndicadorMensal, ProblemaOportunidade, PlanoAcao, contabilidade
+│   └── models_planejamento.py # Clientes, patrimônio, investimentos, bancos, cartões, metas, documentos, seguros, sucessão, fiscal, leads
+├── services/                 # Serviços (pacote)
+│   ├── consultoria_engine.py # Motor do diagnóstico: consolida dados por competência, scores e achados
+│   ├── sap_contabil_service.py # Partidas dobradas, estorno, fechamento de competência, balancete e DRE
+│   ├── saas.py               # Autenticação, CSRF e catálogo de planos (Start, Business, Professional, Enterprise)
+│   └── erp.py                # Ordens de compra e faturamento do ERP
+├── scripts/                  # Scripts de manutenção (pacote; rodar a partir da raiz: python -m scripts.*)
+│   ├── seed_cerebro_edras.py # Seed do "cérebro" EDRAS
+│   ├── init_db.py            # Criação inicial do banco
+│   └── create_superadmin.py  # Criação interativa do superadmin (pede nome, e-mail e senha)
 ├── render.yaml               # Serviço sistema-edras-360 no Render
 ├── requirements.txt
 ├── .env.example
@@ -70,14 +73,15 @@ Os arquivos Python ficam na **raiz** — o `app.py` importa os módulos pelo nom
     ├── DEPLOY_RENDER_SUPABASE.md
     ├── MIGRACAO_SUPABASE_MERCADOPAGO.md
     ├── SECURITY.md
-    └── CONTRATO_ADESAO_EDRAS360.md   # Contrato de Adesão (minuta — revisar com advogado antes do uso em produção)
+    ├── CONTRATO_ADESAO_EDRAS360.md   # Contrato de Adesão (minuta — revisar com advogado antes do uso em produção)
+    └── governanca_macro.html # Trecho HTML do módulo de Governança Macro (fragmento para embutir)
 ```
 
 ### `sql/` — migrações (rodar no SQL Editor do Supabase, nesta ordem)
 
-1. `sql/supabase_cadastro_sucessao_fiscal.sql` — 12 tabelas do cadastro, sucessão, planejamento fiscal e leads.
-2. `sql/supabase_lead_completo.sql` — coluna `leads_site.dados_completos` (JSONB) do cadastro completo do site.
-3. `sql/21-corrige-colunas-500.sql` — correção das colunas do resumo 360.
+1. `sql/01-cadastro-sucessao-fiscal.sql` — 12 tabelas do cadastro, sucessão, planejamento fiscal e leads.
+2. `sql/02-lead-completo.sql` — coluna `leads_site.dados_completos` (JSONB) do cadastro completo do site.
+3. `sql/03-corrige-colunas-500.sql` — correção das colunas do resumo 360.
 
 Sem a migração 2, o cadastro completo e a assinatura do contrato devolvem erro 503 com a mensagem da migração pendente.
 
@@ -93,8 +97,8 @@ Sem a migração 2, o cadastro completo e a assinatura do contrato devolvem erro
 ```bash
 pip install -r requirements.txt
 cp .env.example .env        # preencha DATABASE_URL e SECRET_KEY
-python init_db.py
-python create_superadmin.py # cria o superadmin (não há senha padrão)
+python -m scripts.init_db
+python -m scripts.create_superadmin # cria o superadmin (não há senha padrão)
 python app.py               # abre em http://localhost:10000
 ```
 
@@ -110,6 +114,6 @@ O serviço `sistema-edras-360` faz deploy automático a partir da branch `main`.
 
 ## Segurança
 
-- **Não há senha padrão de superadmin.** Crie uma senha forte e exclusiva com `create_superadmin.py` (mínimo de 12 caracteres recomendado).
+- **Não há senha padrão de superadmin.** Crie uma senha forte e exclusiva com `python -m scripts.create_superadmin` (mínimo de 12 caracteres recomendado).
 - A senha padrão do *seed* existe apenas nos dados de exemplo do código — troque-a antes de usar em produção.
 - Credenciais ficam em variáveis de ambiente (`.env`, fora do repositório). Nunca commite o `.env`.

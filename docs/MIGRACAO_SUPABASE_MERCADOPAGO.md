@@ -3,7 +3,7 @@
 ## Escopo desta versão
 
 - PostgreSQL/Supabase: mantém `DATABASE_URL`; a inicialização cria as tabelas novas e executa migração incremental das colunas de assinatura.
-- SUPERADMIN: criação manual e segura pelo script `python create_superadmin.py`.
+- SUPERADMIN: criação manual e segura pelo script `python -m scripts.create_superadmin`.
 - Mercado Pago: endpoint de criação de assinatura recorrente (`POST /preapproval`) e webhook autenticado para atualização de status/pagamentos.
 
 > Não configure credenciais reais no código nem envie `.env` ao GitHub. Configure tudo em Environment do Render.
@@ -34,7 +34,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_saas_assinaturas_mp_preapproval_id
 Depois de configurar `DATABASE_URL` e `SECRET_KEY` no ambiente local/de deploy:
 
 ```bash
-python create_superadmin.py
+python -m scripts.create_superadmin
 ```
 
 Informe nome, e-mail e uma senha forte com pelo menos 12 caracteres. Não existe senha padrão. Execute uma única vez por conta mestre. Em Render, use Shell se disponível; caso contrário execute localmente apontando para o mesmo `DATABASE_URL` de produção, com cuidado para não expor a URI.

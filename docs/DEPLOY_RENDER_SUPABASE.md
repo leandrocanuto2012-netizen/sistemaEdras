@@ -10,7 +10,7 @@
 
 1. Baixe e extraia o pacote do EDRAS SaaS.
 2. Substitua os arquivos correspondentes no repositório conectado ao Render, preservando arquivos próprios que não estejam no pacote.
-3. Confira se `app.py`, `models.py`, `saas.py`, `static/portal.html`, `static/admin.html`, `static/edras-logo.gif`, `requirements.txt`, `render.yaml` e `.python-version` foram enviados.
+3. Confira se `app.py`, `models/models.py`, `services/saas.py`, `static/portal.html`, `static/admin.html`, `static/logo.png`, `requirements.txt`, `render.yaml` e `.python-version` foram enviados.
 4. Faça commit e push para a branch que o Render acompanha.
 
 ## 2. Configurar o Render
@@ -45,7 +45,7 @@ Não configure `DATABASE_URL` com o arquivo SQLite local. O armazenamento local 
 No Shell do serviço Render, execute:
 
 ```bash
-python create_superadmin.py
+python -m scripts.create_superadmin
 ```
 
 Informe nome, e-mail e uma senha exclusiva com pelo menos 12 caracteres. Depois abra o domínio do EDRAS e entre com esse usuário. O console central fica em `/admin`.

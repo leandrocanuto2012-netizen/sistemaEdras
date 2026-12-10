@@ -1,0 +1,1672 @@
+"""Blueprint EDRAS 360° — Cadastro do Cliente (ADM), Sucessão Patrimonial,
+Planejamento Fiscal e Leads do site público.
+
+Padrão seguido: o mesmo de routes_consultoria.py (psycopg direto no
+Supabase, sem ORM em runtime): get_db(), login_required_api delegado à
+config do app, _resolver_empresa_id() e checagem defensiva de tabelas
+(to_regclass) para devolver erro claro quando a migração ainda não foi
+rodada no Supabase.
+
+Tabelas (sql/01-cadastro-sucessao-fiscal.sql — RODAR NO SUPABASE):
+  clientes_consultoria, cliente_patrimonio, cliente_investimentos,
+  cliente_bancos, cliente_cartoes, cliente_metas, cliente_documentos,
+  cliente_seguros, planos_sucessao, planejamentos_fiscais, fiscal_cnaes,
+  leads_site. O cadastro completo do site usa ainda a coluna
+  leads_site.dados_completos (JSONB), criada por
+  sql/02-lead-completo.sql — RODAR NO SUPABASE DEPOIS da primeira
+  migração. Sem ela, o endpoint de cadastro completo devolve 503.
+
+Acesso: cadastro, sucessão, fiscal e leads exigem login; escrita e leitura
+do cadastro exigem perfil ADM (SUPERADMIN, CONSULTOR, ADMIN ou
+ADMIN_CLIENTE). Os endpoints públicos de lead (POST /api/public/lead e
+POST /api/public/lead-completo) não exigem login — são o formulário do
+site público (static/site.html). O envio público NUNCA cria cliente
+direto: vira lead (status NOVO) e só o ADM revisa e converte.
+
+Observação de segurança herdada do app: o login atual define role ADMIN
+por padrão quando o usuário não tem perfil no banco; o controle de perfil
+aqui é uma camada a mais, não a única. Manter usuarios.perfil atualizado.
+"""
+import base64
+import hashlib
+import json
+import os
+import re
+from datetime import datetime, date
+from decimal import Decimal
+from functools import wraps
+
+from flask import Blueprint, request, jsonify, current_app, Response
+import psycopg
+from psycopg.rows import dict_row
+
+planejamento_bp = Blueprint("planejamento", __name__)
+
+MAX_DOC_BYTES = 5 * 1024 * 1024  # 5 MB por documento anexado
+ROLES_ADM = {"ADMIN", "SUPERADMIN", "CONSULTOR", "ADMIN_CLIENTE"}
+TABELAS_NOVAS = [
+    "clientes_consultoria", "cliente_patrimonio", "cliente_investimentos",
+    "cliente_bancos", "cliente_cartoes", "cliente_metas",
+    "cliente_documentos", "cliente_seguros", "planos_sucessao",
+    "planejamentos_fiscais", "fiscal_cnaes", "leads_site",
+]
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def get_db():
+    db_url = os.getenv("DATABASE_URL", "")
+    if db_url.startswith("postgres://"):
+        db_url = db_url.replace("postgres://", "postgresql://", 1)
+    if not db_url:
+        raise RuntimeError("DATABASE_URL não configurada.")
+    return psycopg.connect(db_url, row_factory=dict_row)
+
+
+def login_required_api(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        auth_fn = current_app.config.get("LOGIN_REQUIRED_API")
+        if auth_fn:
+            return auth_fn(fn)(*args, **kwargs)
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+def _ctx():
+    return getattr(request, "usuario_ctx", None) or {}
+
+
+def _exigir_adm():
+    """Retorna (ctx, None) se o perfil for ADM, ou (None, resposta 403)."""
+    ctx = _ctx()
+    role = (ctx.get("role") or "ADMIN").upper()
+    if role not in ROLES_ADM:
+        return None, (jsonify({"erro": "Acesso restrito ao administrador."}), 403)
+    return ctx, None
+
+
+def _resolver_empresa_id(cur):
+    emp_id = request.args.get("empresa_id")
+    if not emp_id and request.is_json:
+        body = request.get_json(silent=True) or {}
+        emp_id = body.get("empresa_id")
+    if emp_id:
+        return str(emp_id)
+    cur.execute("SELECT to_regclass('public.empresas') AS exists")
+    if cur.fetchone()["exists"]:
+        cur.execute("SELECT id FROM public.empresas ORDER BY created_at ASC LIMIT 1")
+        row = cur.fetchone()
+        if row:
+            return str(row["id"])
+    return os.getenv("DEFAULT_EMPRESA_ID", "00000000-0000-0000-0000-000000000001")
+
+
+def _tabela_existe(cur, nome):
+    cur.execute("SELECT to_regclass(%s) AS reg", (f"public.{nome}",))
+    return bool(cur.fetchone()["reg"])
+
+
+def _tabelas_ok(cur):
+    """Verifica a migração; devolve (True, None) ou (False, mensagem)."""
+    faltando = [t for t in TABELAS_NOVAS if not _tabela_existe(cur, t)]
+    if faltando:
+        return False, (
+            "Migração pendente: rode sql/01-cadastro-sucessao-fiscal.sql "
+            f"no Supabase. Tabelas ausentes: {', '.join(faltando)}."
+        )
+    return True, None
+
+
+def _num(v, padrao=0.0):
+    try:
+        if v is None or v == "":
+            return padrao
+        return float(v)
+    except (TypeError, ValueError):
+        return padrao
+
+
+def _s(obj):
+    """Serializa linha do psycopg para JSON (Decimal/date/datetime)."""
+    if isinstance(obj, Decimal):
+        return float(obj)
+    if isinstance(obj, (datetime, date)):
+        return obj.isoformat()
+    if isinstance(obj, dict):
+        return {k: _s(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_s(v) for v in obj]
+    return obj
+
+
+def _cliente_pertence(cur, empresa_id, cliente_id):
+    cur.execute(
+        "SELECT id FROM public.clientes_consultoria "
+        "WHERE id = %s AND empresa_id::text = %s",
+        (cliente_id, empresa_id),
+    )
+    return cur.fetchone() is not None
+
+
+def _totais_cliente(cur, empresa_id, cliente_id):
+    totais = {
+        "patrimonio": 0.0, "investimentos": 0.0, "previdencia": 0.0,
+        "bancos_saldo": 0.0, "seguros_capital": 0.0, "metas_total": 0.0,
+    }
+    consultas = [
+        ("patrimonio", "SELECT COALESCE(SUM(valor),0) AS t FROM public.cliente_patrimonio WHERE cliente_id=%s AND empresa_id::text=%s"),
+        ("investimentos", "SELECT COALESCE(SUM(valor),0) AS t FROM public.cliente_investimentos WHERE cliente_id=%s AND empresa_id::text=%s"),
+        ("previdencia", "SELECT COALESCE(SUM(valor),0) AS t FROM public.cliente_investimentos WHERE cliente_id=%s AND empresa_id::text=%s AND tipo='PREVIDENCIA'"),
+        ("bancos_saldo", "SELECT COALESCE(SUM(saldo),0) AS t FROM public.cliente_bancos WHERE cliente_id=%s AND empresa_id::text=%s"),
+        ("seguros_capital", "SELECT COALESCE(SUM(capital_segurado),0) AS t FROM public.cliente_seguros WHERE cliente_id=%s AND empresa_id::text=%s"),
+        ("metas_total", "SELECT COALESCE(SUM(valor_alvo),0) AS t FROM public.cliente_metas WHERE cliente_id=%s AND empresa_id::text=%s"),
+    ]
+    for chave, sql in consultas:
+        cur.execute(sql, (cliente_id, empresa_id))
+        totais[chave] = _num(cur.fetchone()["t"])
+    return totais
+
+
+# ============================================================================
+# LEAD PÚBLICO — formulário do site (sem login)
+# ============================================================================
+@planejamento_bp.route("/api/public/lead", methods=["POST", "OPTIONS"])
+def lead_publico():
+    if request.method == "OPTIONS":
+        return jsonify({"ok": True}), 200
+    data = request.get_json(silent=True) or {}
+    nome = (data.get("nome") or "").strip()
+    email = (data.get("email") or "").strip().lower()
+    whatsapp = (data.get("whatsapp") or "").strip()
+    empresa = (data.get("empresa") or "").strip()
+    segmento = (data.get("segmento") or "").strip()
+    faixa = (data.get("faturamento_faixa") or "NAO_INFORMADO").strip()
+    interesse = (data.get("interesse") or "").strip()
+    lgpd = bool(data.get("lgpd_aceite"))
+
+    if len(nome) < 2:
+        return jsonify({"erro": "Informe seu nome."}), 400
+    if not EMAIL_RE.match(email):
+        return jsonify({"erro": "Informe um e-mail válido."}), 400
+    if not lgpd:
+        return jsonify({"erro": "É necessário aceitar o termo LGPD para receber o relatório."}), 400
+    if faixa not in {"ATE_30K", "30K_100K", "100K_500K", "ACIMA_500K", "NAO_INFORMADO"}:
+        faixa = "NAO_INFORMADO"
+
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            cur.execute(
+                """INSERT INTO public.leads_site
+                   (nome, email, whatsapp, empresa, segmento, faturamento_faixa,
+                    interesse, origem, status, lgpd_aceite)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, 'SITE_PUBLICO', 'NOVO', TRUE)
+                   RETURNING id""",
+                (nome, email, whatsapp, empresa, segmento, faixa, interesse),
+            )
+            lead_id = cur.fetchone()["id"]
+            conn.commit()
+        return jsonify({
+            "ok": True,
+            "lead_id": lead_id,
+            "mensagem": "Cadastro recebido. A equipe EDRAS vai entrar em contato para preparar o seu relatório 360°.",
+        }), 201
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+# ============================================================================
+# LEAD COMPLETO PÚBLICO — cadastro completo do site (sem login)
+# ============================================================================
+def _coluna_dados_completos(cur):
+    """True se leads_site.dados_completos existe (migração lead_completo)."""
+    cur.execute(
+        "SELECT 1 FROM information_schema.columns "
+        "WHERE table_schema = 'public' AND table_name = 'leads_site' "
+        "AND column_name = 'dados_completos'"
+    )
+    return cur.fetchone() is not None
+
+
+def _limpar_cliente_publico(raw):
+    """Filtra o dicionário 'cliente' do site para os campos do cadastro ADM."""
+    if not isinstance(raw, dict):
+        return {}
+    limpo = {}
+    for campo in CAMPOS_CLIENTE:
+        if campo in ("lgpd_aceite", "status"):
+            continue
+        valor = raw.get(campo)
+        if valor is None or valor == "":
+            continue
+        if campo in CAMPOS_NUMERICOS_CLIENTE:
+            limpo[campo] = _num(valor)
+        elif campo == "dependentes":
+            limpo[campo] = int(_num(valor))
+        else:
+            limpo[campo] = str(valor)[:200] if campo not in ("observacoes",) else str(valor)
+    if limpo.get("tipo_pessoa") not in ("PF", "PJ"):
+        limpo.pop("tipo_pessoa", None)
+    if limpo.get("estado_civil") not in ("SOLTEIRO", "CASADO", "UNIAO_ESTAVEL", "DIVORCIADO", "VIUVO"):
+        limpo.pop("estado_civil", None)
+    if limpo.get("regime_bens") not in ("COMUNHAO_PARCIAL", "COMUNHAO_UNIVERSAL", "SEPARACAO_TOTAL", "PARTICIPACAO_FINAL"):
+        limpo.pop("regime_bens", None)
+    return limpo
+
+
+def _limpar_lista_publica(lista, recurso):
+    """Filtra uma lista do site para os campos da sub-tabela correspondente."""
+    if not isinstance(lista, list):
+        return []
+    tabela, campos, numericos = SUBRECURSOS[recurso]
+    limpa = []
+    for item in lista[:50]:
+        if not isinstance(item, dict):
+            continue
+        novo = {}
+        tem_algo = False
+        for campo in campos:
+            valor = item.get(campo)
+            if valor is None or valor == "":
+                continue
+            tem_algo = True
+            if campo in numericos:
+                novo[campo] = _num(valor)
+            elif campo == "dia_vencimento":
+                novo[campo] = int(_num(valor))
+            else:
+                novo[campo] = str(valor)[:200] if campo != "observacao" else str(valor)
+        if tem_algo:
+            limpa.append(novo)
+    return limpa
+
+
+@planejamento_bp.route("/api/public/lead-completo", methods=["POST", "OPTIONS"])
+def lead_completo_publico():
+    """Recebe o cadastro completo do site e salva como lead (status NOVO).
+
+    Não cria cliente direto: o ADM revisa o lead em
+    static/cadastro-cliente.html e converte quando aprovar. Os documentos
+    anexados (base64, até 5 MB cada, no máximo 5) ficam dentro de
+    dados_completos.documentos e migram para cliente_documentos na conversão.
+    """
+    if request.method == "OPTIONS":
+        return jsonify({"ok": True}), 200
+    data = request.get_json(silent=True) or {}
+    nome = (data.get("nome") or "").strip()
+    email = (data.get("email") or "").strip().lower()
+    whatsapp = (data.get("telefone") or data.get("whatsapp") or "").strip()
+    empresa = (data.get("empresa") or "").strip()
+    segmento = (data.get("segmento") or "").strip()
+    faixa = (data.get("faturamento_faixa") or "NAO_INFORMADO").strip()
+    interesse = (data.get("interesse") or "").strip()
+    lgpd = bool(data.get("lgpd"))
+
+    if len(nome) < 2:
+        return jsonify({"erro": "Informe seu nome."}), 400
+    if not EMAIL_RE.match(email):
+        return jsonify({"erro": "Informe um e-mail válido."}), 400
+    if not lgpd:
+        return jsonify({"erro": "É necessário aceitar o termo LGPD para enviar o cadastro."}), 400
+    if faixa not in {"ATE_30K", "30K_100K", "100K_500K", "ACIMA_500K", "NAO_INFORMADO"}:
+        faixa = "NAO_INFORMADO"
+
+    dados_completos = {
+        "cliente": _limpar_cliente_publico(data.get("cliente")),
+        "patrimonio": _limpar_lista_publica(data.get("patrimonio"), "patrimonio"),
+        "investimentos": _limpar_lista_publica(data.get("investimentos"), "investimentos"),
+        "bancos": _limpar_lista_publica(data.get("bancos"), "bancos"),
+        "cartoes": _limpar_lista_publica(data.get("cartoes"), "cartoes"),
+        "metas": _limpar_lista_publica(data.get("metas"), "metas"),
+        "seguros": _limpar_lista_publica(data.get("seguros"), "seguros"),
+        "documentos": [],
+    }
+    docs = data.get("documentos")
+    if isinstance(docs, list):
+        for doc in docs[:5]:
+            if not isinstance(doc, dict):
+                continue
+            b64 = (doc.get("conteudo_base64") or "").strip()
+            if not b64:
+                continue
+            try:
+                bruto = base64.b64decode(b64, validate=True)
+            except Exception:
+                return jsonify({"erro": "Documento anexado inválido."}), 400
+            if len(bruto) > MAX_DOC_BYTES:
+                return jsonify({"erro": "Arquivo maior que 5 MB."}), 400
+            dados_completos["documentos"].append({
+                "tipo_documento": (doc.get("tipo_documento") or "OUTRO").strip()[:40],
+                "nome_arquivo": (doc.get("nome_arquivo") or "documento").strip()[:255],
+                "mime_type": (doc.get("mime_type") or "application/octet-stream").strip()[:100],
+                "tamanho_bytes": len(bruto),
+                "conteudo_base64": b64,
+            })
+
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            if not _coluna_dados_completos(cur):
+                return jsonify({"erro": (
+                    "Migração pendente: rode sql/02-lead-completo.sql "
+                    "no Supabase (depois de sql/01-cadastro-sucessao-fiscal.sql)."
+                )}), 503
+            cur.execute(
+                """INSERT INTO public.leads_site
+                   (nome, email, whatsapp, empresa, segmento, faturamento_faixa,
+                    interesse, origem, status, lgpd_aceite, dados_completos)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, 'SITE_PUBLICO', 'NOVO', TRUE, %s::jsonb)
+                   RETURNING id""",
+                (nome, email, whatsapp, empresa, segmento, faixa, interesse,
+                 json.dumps(dados_completos)),
+            )
+            lead_id = cur.fetchone()["id"]
+            conn.commit()
+        return jsonify({
+            "ok": True,
+            "lead_id": lead_id,
+            "mensagem": "Cadastro completo recebido. A equipe EDRAS vai entrar em contato para preparar o seu relatório 360°.",
+        }), 201
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+# ============================================================================
+# CONTRATO DE ADESÃO PÚBLICO — assinatura digital após o cadastro (sem login)
+# ============================================================================
+MAX_ASSINATURA_TEXTO = 700 * 1024  # ~700 KB de texto (base64 ou nome digitado)
+
+
+@planejamento_bp.route("/api/public/contrato-assinar", methods=["POST", "OPTIONS"])
+def contrato_assinar_publico():
+    """Registra a assinatura digital do Contrato de Adesão EDRAS 360°.
+
+    Público, como os endpoints de lead: a página static/contrato-adesao.html
+    envia lead_id (opcional), nome, documento, email, tipo_assinatura
+    (desenho/digitada/upload), assinatura (base64 da imagem ou nome
+    digitado) e aceite_lgpd. Gera protocolo e hash SHA-256 de integridade
+    e grava tudo em leads_site.dados_completos.contrato_adesao, sem tocar
+    no restante dos dados do lead. Sem lead_id, registra só o protocolo
+    e o hash na resposta (não há lead para vincular).
+    """
+    if request.method == "OPTIONS":
+        return jsonify({"ok": True}), 200
+    data = request.get_json(silent=True) or {}
+    lead_id = data.get("lead_id")
+    nome = (data.get("nome") or "").strip()
+    documento = (data.get("documento") or "").strip()
+    email = (data.get("email") or "").strip().lower()
+    tipo = (data.get("tipo_assinatura") or "").strip()
+    assinatura = data.get("assinatura") or ""
+    aceite_lgpd = bool(data.get("aceite_lgpd"))
+
+    if lead_id is not None:
+        try:
+            lead_id = int(lead_id)
+        except (TypeError, ValueError):
+            return jsonify({"erro": "lead_id inválido."}), 400
+    if len(nome) < 2:
+        return jsonify({"erro": "Informe seu nome completo."}), 400
+    if not EMAIL_RE.match(email):
+        return jsonify({"erro": "Informe um e-mail válido."}), 400
+    if tipo not in {"desenho", "digitada", "upload"}:
+        return jsonify({"erro": "Tipo de assinatura inválido."}), 400
+    if not isinstance(assinatura, str) or not assinatura.strip():
+        return jsonify({"erro": "Envie a assinatura (desenho, nome digitado ou imagem)."}), 400
+    if len(assinatura) > MAX_ASSINATURA_TEXTO:
+        return jsonify({"erro": "Assinatura muito grande (máximo ~700 KB)."}), 400
+    if not aceite_lgpd:
+        return jsonify({"erro": "É necessário aceitar o termo LGPD para assinar o contrato."}), 400
+
+    agora = datetime.now()
+    data_iso = agora.isoformat(timespec="seconds")
+    # Sufixo aleatório de 4 dígitos: duas assinaturas no mesmo segundo
+    # para o mesmo lead não podem gerar o mesmo protocolo.
+    seq = int.from_bytes(os.urandom(2), "big") % 10000
+    protocolo = "EDRAS-%s-%s-%04d" % (
+        agora.strftime("%Y%m%d"),
+        str(lead_id) if lead_id is not None else "AVULSO",
+        seq,
+    )
+    hash_base = "|".join([
+        str(lead_id or ""), nome, documento, email, tipo, data_iso,
+        "EDRAS360-CONTRATO-ADESAO",
+    ])
+    hash_assinatura = hashlib.sha256(hash_base.encode("utf-8")).hexdigest()
+
+    contrato = {
+        "protocolo": protocolo,
+        "hash": hash_assinatura,
+        "tipo_assinatura": tipo,
+        "nome": nome,
+        "documento": documento,
+        "email": email,
+        "data_assinatura": data_iso,
+        "aceite_lgpd": True,
+    }
+    if tipo in {"desenho", "upload"}:
+        contrato["assinatura_base64"] = assinatura
+    else:
+        contrato["assinatura_digitada"] = assinatura
+
+    if lead_id is None:
+        return jsonify({"ok": True, "protocolo": protocolo, "hash": hash_assinatura}), 201
+
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            if not _coluna_dados_completos(cur):
+                return jsonify({"erro": (
+                    "Migração pendente: rode sql/02-lead-completo.sql "
+                    "no Supabase (depois de sql/01-cadastro-sucessao-fiscal.sql)."
+                )}), 503
+            cur.execute(
+                "SELECT id, dados_completos FROM public.leads_site WHERE id = %s",
+                (lead_id,),
+            )
+            lead = cur.fetchone()
+            if not lead:
+                return jsonify({"erro": "Cadastro (lead) não encontrado."}), 404
+            dados = lead.get("dados_completos") or {}
+            if not isinstance(dados, dict):
+                dados = {}
+            dados["contrato_adesao"] = contrato
+            cur.execute(
+                "UPDATE public.leads_site SET dados_completos = %s::jsonb WHERE id = %s",
+                (json.dumps(dados), lead_id),
+            )
+            conn.commit()
+        return jsonify({"ok": True, "protocolo": protocolo, "hash": hash_assinatura}), 201
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+# ============================================================================
+# CADASTRO DO CLIENTE (ADM)
+# ============================================================================
+CAMPOS_CLIENTE = [
+    "tipo_pessoa", "nome", "documento", "rg", "data_nascimento",
+    "estado_civil", "regime_bens", "email", "telefone", "whatsapp",
+    "endereco_logradouro", "endereco_numero", "endereco_complemento",
+    "endereco_bairro", "endereco_cidade", "endereco_uf", "endereco_cep",
+    "profissao", "empresa_trabalho", "renda_mensal",
+    "outras_receitas_mensais", "fonte_renda",
+    "conjuge_nome", "conjuge_documento", "conjuge_data_nascimento",
+    "conjuge_profissao", "conjuge_renda_mensal", "conjuge_telefone",
+    "conjuge_email", "dependentes", "patrimonio_total_declarado",
+    "observacoes", "lgpd_aceite", "status",
+]
+CAMPOS_NUMERICOS_CLIENTE = {
+    "renda_mensal", "outras_receitas_mensais", "conjuge_renda_mensal",
+    "patrimonio_total_declarado",
+}
+
+
+@planejamento_bp.route("/api/planejamento/clientes", methods=["GET", "OPTIONS"])
+@login_required_api
+def listar_clientes():
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    busca = (request.args.get("busca") or "").strip()
+    status = (request.args.get("status") or "").strip()
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            sql = ("SELECT * FROM public.clientes_consultoria "
+                   "WHERE empresa_id::text = %s")
+            params = [empresa_id]
+            if status:
+                sql += " AND status = %s"
+                params.append(status)
+            if busca:
+                sql += " AND (nome ILIKE %s OR documento ILIKE %s OR email ILIKE %s)"
+                params += [f"%{busca}%"] * 3
+            sql += " ORDER BY nome ASC LIMIT 200"
+            cur.execute(sql, params)
+            return jsonify({"ok": True, "clientes": _s(cur.fetchall())}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/clientes", methods=["POST", "OPTIONS"])
+@login_required_api
+def criar_cliente():
+    ctx, erro = _exigir_adm()
+    if erro:
+        return erro
+    data = request.get_json(silent=True) or {}
+    nome = (data.get("nome") or "").strip()
+    if len(nome) < 2:
+        return jsonify({"erro": "Informe o nome do cliente."}), 400
+    email = (data.get("email") or "").strip().lower()
+    if email and not EMAIL_RE.match(email):
+        return jsonify({"erro": "E-mail inválido."}), 400
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            colunas = ["empresa_id", "criado_por", "lgpd_aceite_em"]
+            valores = [empresa_id, ctx.get("email"), datetime.utcnow() if data.get("lgpd_aceite") else None]
+            for campo in CAMPOS_CLIENTE:
+                if campo not in data:
+                    continue
+                colunas.append(campo)
+                if campo in CAMPOS_NUMERICOS_CLIENTE:
+                    valores.append(_num(data.get(campo)))
+                elif campo == "dependentes":
+                    valores.append(int(_num(data.get(campo))))
+                elif campo == "lgpd_aceite":
+                    valores.append(bool(data.get(campo)))
+                else:
+                    valores.append(data.get(campo) or None)
+            placeholders = ", ".join(["%s"] * len(colunas))
+            cur.execute(
+                f"INSERT INTO public.clientes_consultoria ({', '.join(colunas)}) "
+                f"VALUES ({placeholders}) RETURNING id",
+                valores,
+            )
+            novo_id = cur.fetchone()["id"]
+            conn.commit()
+        return jsonify({"ok": True, "id": novo_id}), 201
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>", methods=["GET", "OPTIONS"])
+@login_required_api
+def detalhe_cliente(cliente_id):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            cur.execute(
+                "SELECT * FROM public.clientes_consultoria "
+                "WHERE id = %s AND empresa_id::text = %s",
+                (cliente_id, empresa_id),
+            )
+            cliente = cur.fetchone()
+            if not cliente:
+                return jsonify({"erro": "Cliente não encontrado."}), 404
+            totais = _totais_cliente(cur, empresa_id, cliente_id)
+            return jsonify({"ok": True, "cliente": _s(cliente), "totais": totais}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>", methods=["PUT", "OPTIONS"])
+@login_required_api
+def atualizar_cliente(cliente_id):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    data = request.get_json(silent=True) or {}
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            if not _cliente_pertence(cur, empresa_id, cliente_id):
+                return jsonify({"erro": "Cliente não encontrado."}), 404
+            sets, valores = [], []
+            for campo in CAMPOS_CLIENTE:
+                if campo not in data:
+                    continue
+                sets.append(f"{campo} = %s")
+                if campo in CAMPOS_NUMERICOS_CLIENTE:
+                    valores.append(_num(data.get(campo)))
+                elif campo == "dependentes":
+                    valores.append(int(_num(data.get(campo))))
+                elif campo == "lgpd_aceite":
+                    valores.append(bool(data.get(campo)))
+                else:
+                    valores.append(data.get(campo) or None)
+            if not sets:
+                return jsonify({"erro": "Nada para atualizar."}), 400
+            sets.append("atualizado_em = now()")
+            valores += [cliente_id, empresa_id]
+            cur.execute(
+                "UPDATE public.clientes_consultoria SET " + ", ".join(sets) +
+                " WHERE id = %s AND empresa_id::text = %s",
+                valores,
+            )
+            conn.commit()
+        return jsonify({"ok": True}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>", methods=["DELETE", "OPTIONS"])
+@login_required_api
+def excluir_cliente(cliente_id):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            cur.execute(
+                "DELETE FROM public.clientes_consultoria "
+                "WHERE id = %s AND empresa_id::text = %s",
+                (cliente_id, empresa_id),
+            )
+            conn.commit()
+        return jsonify({"ok": True}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+# --- Sub-recursos do cadastro (patrimônio, investimentos, bancos, cartões, metas, seguros)
+SUBRECURSOS = {
+    "patrimonio": ("cliente_patrimonio", ["tipo", "descricao", "valor", "onus", "observacao"], {"valor"}),
+    "investimentos": ("cliente_investimentos", ["tipo", "instituicao", "valor", "rendimento_mensal_pct", "aporte_mensal", "observacao"], {"valor", "rendimento_mensal_pct", "aporte_mensal"}),
+    "bancos": ("cliente_bancos", ["banco", "agencia", "conta", "tipo_conta", "saldo", "limite_credito", "gerente_nome", "gerente_telefone"], {"saldo", "limite_credito"}),
+    "cartoes": ("cliente_cartoes", ["banco_bandeira", "final_cartao", "limite", "fatura_media_mensal", "dia_vencimento", "tipo"], {"limite", "fatura_media_mensal"}),
+    "metas": ("cliente_metas", ["descricao", "valor_alvo", "valor_atual", "prazo", "prioridade", "status"], {"valor_alvo", "valor_atual"}),
+    "seguros": ("cliente_seguros", ["tipo", "seguradora", "capital_segurado", "premio_mensal", "vigencia_inicio", "vigencia_fim", "beneficiarios", "observacao"], {"capital_segurado", "premio_mensal"}),
+}
+
+
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>/<recurso>", methods=["GET", "OPTIONS"])
+@login_required_api
+def listar_subrecurso(cliente_id, recurso):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    if recurso not in SUBRECURSOS:
+        return jsonify({"erro": "Recurso desconhecido."}), 404
+    tabela = SUBRECURSOS[recurso][0]
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            if not _cliente_pertence(cur, empresa_id, cliente_id):
+                return jsonify({"erro": "Cliente não encontrado."}), 404
+            cur.execute(
+                f"SELECT * FROM public.{tabela} "
+                "WHERE cliente_id = %s AND empresa_id::text = %s ORDER BY id DESC",
+                (cliente_id, empresa_id),
+            )
+            return jsonify({"ok": True, "itens": _s(cur.fetchall())}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>/<recurso>", methods=["POST", "OPTIONS"])
+@login_required_api
+def criar_subrecurso(cliente_id, recurso):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    if recurso not in SUBRECURSOS:
+        return jsonify({"erro": "Recurso desconhecido."}), 404
+    tabela, campos, numericos = SUBRECURSOS[recurso]
+    data = request.get_json(silent=True) or {}
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            if not _cliente_pertence(cur, empresa_id, cliente_id):
+                return jsonify({"erro": "Cliente não encontrado."}), 404
+            colunas = ["cliente_id", "empresa_id"]
+            valores = [cliente_id, empresa_id]
+            for campo in campos:
+                if campo not in data:
+                    continue
+                colunas.append(campo)
+                if campo in numericos:
+                    valores.append(_num(data.get(campo)))
+                elif campo == "dia_vencimento":
+                    valores.append(int(_num(data.get(campo))) if data.get(campo) not in (None, "") else None)
+                else:
+                    valores.append(data.get(campo) or None)
+            placeholders = ", ".join(["%s"] * len(colunas))
+            cur.execute(
+                f"INSERT INTO public.{tabela} ({', '.join(colunas)}) "
+                f"VALUES ({placeholders}) RETURNING id",
+                valores,
+            )
+            novo_id = cur.fetchone()["id"]
+            conn.commit()
+        return jsonify({"ok": True, "id": novo_id}), 201
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>/<recurso>/<int:item_id>", methods=["DELETE", "OPTIONS"])
+@login_required_api
+def excluir_subrecurso(cliente_id, recurso, item_id):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    if recurso not in SUBRECURSOS:
+        return jsonify({"erro": "Recurso desconhecido."}), 404
+    tabela = SUBRECURSOS[recurso][0]
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            cur.execute(
+                f"DELETE FROM public.{tabela} "
+                "WHERE id = %s AND cliente_id = %s AND empresa_id::text = %s",
+                (item_id, cliente_id, empresa_id),
+            )
+            conn.commit()
+        return jsonify({"ok": True}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+# --- Documentos anexados
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>/documentos", methods=["GET", "OPTIONS"])
+@login_required_api
+def listar_documentos(cliente_id):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            if not _cliente_pertence(cur, empresa_id, cliente_id):
+                return jsonify({"erro": "Cliente não encontrado."}), 404
+            cur.execute(
+                "SELECT id, tipo_documento, nome_arquivo, mime_type, tamanho_bytes, "
+                "enviado_por, enviado_em FROM public.cliente_documentos "
+                "WHERE cliente_id = %s AND empresa_id::text = %s ORDER BY enviado_em DESC",
+                (cliente_id, empresa_id),
+            )
+            return jsonify({"ok": True, "documentos": _s(cur.fetchall())}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>/documentos", methods=["POST", "OPTIONS"])
+@login_required_api
+def enviar_documento(cliente_id):
+    ctx, erro = _exigir_adm()
+    if erro:
+        return erro
+    arquivo = request.files.get("arquivo")
+    tipo_documento = (request.form.get("tipo_documento") or "OUTRO").strip()
+    if not arquivo or not arquivo.filename:
+        return jsonify({"erro": "Nenhum arquivo enviado."}), 400
+    conteudo = arquivo.read()
+    if len(conteudo) > MAX_DOC_BYTES:
+        return jsonify({"erro": "Arquivo maior que 5 MB."}), 400
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            if not _cliente_pertence(cur, empresa_id, cliente_id):
+                return jsonify({"erro": "Cliente não encontrado."}), 404
+            cur.execute(
+                """INSERT INTO public.cliente_documentos
+                   (cliente_id, empresa_id, tipo_documento, nome_arquivo,
+                    mime_type, tamanho_bytes, conteudo_base64, enviado_por)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                (cliente_id, empresa_id, tipo_documento, arquivo.filename,
+                 arquivo.mimetype or "application/octet-stream", len(conteudo),
+                 base64.b64encode(conteudo).decode("ascii"),
+                 ctx.get("email")),
+            )
+            doc_id = cur.fetchone()["id"]
+            conn.commit()
+        return jsonify({"ok": True, "id": doc_id}), 201
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/documentos/<int:doc_id>/download", methods=["GET", "OPTIONS"])
+@login_required_api
+def baixar_documento(doc_id):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            cur.execute(
+                "SELECT nome_arquivo, mime_type, conteudo_base64 "
+                "FROM public.cliente_documentos "
+                "WHERE id = %s AND empresa_id::text = %s",
+                (doc_id, empresa_id),
+            )
+            doc = cur.fetchone()
+            if not doc or not doc["conteudo_base64"]:
+                return jsonify({"erro": "Documento não encontrado."}), 404
+            dados = base64.b64decode(doc["conteudo_base64"])
+            return Response(
+                dados,
+                mimetype=doc["mime_type"] or "application/octet-stream",
+                headers={"Content-Disposition": f'attachment; filename="{doc["nome_arquivo"]}"'},
+            )
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/documentos/<int:doc_id>", methods=["DELETE", "OPTIONS"])
+@login_required_api
+def excluir_documento(doc_id):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            cur.execute(
+                "DELETE FROM public.cliente_documentos "
+                "WHERE id = %s AND empresa_id::text = %s",
+                (doc_id, empresa_id),
+            )
+            conn.commit()
+        return jsonify({"ok": True}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+# ============================================================================
+# SUCESSÃO PATRIMONIAL — aposentadoria, previdência, seguros, metas
+# ============================================================================
+CAMPOS_SUCESSAO = [
+    "idade_aposentadoria_desejada", "renda_mensal_desejada",
+    "anos_aposentadoria_esperados", "custo_inventario_estimado",
+    "testamento", "holding_familiar", "doacao_planejada",
+]
+
+
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>/sucessao", methods=["GET", "OPTIONS"])
+@login_required_api
+def obter_sucessao(cliente_id):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            if not _cliente_pertence(cur, empresa_id, cliente_id):
+                return jsonify({"erro": "Cliente não encontrado."}), 404
+            cur.execute(
+                "SELECT * FROM public.planos_sucessao "
+                "WHERE cliente_id = %s AND empresa_id::text = %s",
+                (cliente_id, empresa_id),
+            )
+            plano = cur.fetchone()
+            totais = _totais_cliente(cur, empresa_id, cliente_id)
+            return jsonify({"ok": True, "plano": _s(plano), "totais": totais}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>/sucessao", methods=["POST", "OPTIONS"])
+@login_required_api
+def salvar_sucessao(cliente_id):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    data = request.get_json(silent=True) or {}
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            if not _cliente_pertence(cur, empresa_id, cliente_id):
+                return jsonify({"erro": "Cliente não encontrado."}), 404
+            valores = {
+                "idade_aposentadoria_desejada": int(_num(data.get("idade_aposentadoria_desejada"))) if data.get("idade_aposentadoria_desejada") not in (None, "") else None,
+                "renda_mensal_desejada": _num(data.get("renda_mensal_desejada")),
+                "anos_aposentadoria_esperados": int(_num(data.get("anos_aposentadoria_esperados"), 20)),
+                "custo_inventario_estimado": _num(data.get("custo_inventario_estimado")),
+                "testamento": (data.get("testamento") or "NAO").strip(),
+                "holding_familiar": (data.get("holding_familiar") or "NAO").strip(),
+                "doacao_planejada": bool(data.get("doacao_planejada")),
+            }
+            cur.execute(
+                "SELECT id FROM public.planos_sucessao WHERE cliente_id = %s AND empresa_id::text = %s",
+                (cliente_id, empresa_id),
+            )
+            existente = cur.fetchone()
+            if existente:
+                sets = ", ".join([f"{k} = %s" for k in valores])
+                cur.execute(
+                    f"UPDATE public.planos_sucessao SET {sets}, atualizado_em = now() "
+                    "WHERE id = %s",
+                    list(valores.values()) + [existente["id"]],
+                )
+                plano_id = existente["id"]
+            else:
+                colunas = ["cliente_id", "empresa_id"] + list(valores.keys())
+                cur.execute(
+                    f"INSERT INTO public.planos_sucessao ({', '.join(colunas)}) "
+                    f"VALUES ({', '.join(['%s'] * len(colunas))}) RETURNING id",
+                    [cliente_id, empresa_id] + list(valores.values()),
+                )
+                plano_id = cur.fetchone()["id"]
+            conn.commit()
+        return jsonify({"ok": True, "id": plano_id}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>/sucessao/analisar", methods=["POST", "OPTIONS"])
+@login_required_api
+def analisar_sucessao(cliente_id):
+    """Cobertura x necessidade: previdência + investimentos + seguros
+    (capital segurado de vida/invalidez) comparados com a necessidade
+    (renda desejada x anos de aposentadoria + custo de inventário)."""
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            if not _cliente_pertence(cur, empresa_id, cliente_id):
+                return jsonify({"erro": "Cliente não encontrado."}), 404
+            cur.execute(
+                "SELECT * FROM public.planos_sucessao "
+                "WHERE cliente_id = %s AND empresa_id::text = %s",
+                (cliente_id, empresa_id),
+            )
+            plano = cur.fetchone()
+            if not plano:
+                return jsonify({"erro": "Salve o plano sucessório antes de analisar."}), 400
+            totais = _totais_cliente(cur, empresa_id, cliente_id)
+            renda = _num(plano["renda_mensal_desejada"])
+            anos = _num(plano["anos_aposentadoria_esperados"], 20)
+            custo_inv = _num(plano["custo_inventario_estimado"])
+            necessidade = renda * 12 * anos + custo_inv
+            cobertura = totais["previdencia"] + totais["investimentos"] + totais["seguros_capital"]
+            gap = max(0.0, necessidade - cobertura)
+            if necessidade <= 0:
+                status, pct = "SEM_DADOS", 0.0
+            else:
+                pct = (cobertura / necessidade) * 100
+                status = "ATENDE" if pct >= 100 else ("PARCIAL" if pct >= 60 else "NAO_ATENDE")
+            linhas = [
+                f"Necessidade estimada: R$ {necessidade:,.2f} "
+                f"(renda de R$ {renda:,.2f}/mês por {int(anos)} anos"
+                + (f" + custo de inventário R$ {custo_inv:,.2f}" if custo_inv > 0 else "") + ").",
+                f"Cobertura atual: R$ {cobertura:,.2f} — previdência R$ {totais['previdencia']:,.2f}, "
+                f"outros investimentos R$ {totais['investimentos']:,.2f}, "
+                f"capital segurado R$ {totais['seguros_capital']:,.2f} ({pct:.0f}% da necessidade).",
+            ]
+            if status == "ATENDE":
+                linhas.append("O plano atual cobre a necessidade estimada. Revisar anualmente e após mudanças de renda, família ou patrimônio.")
+            elif status == "PARCIAL":
+                linhas.append(f"Faltam R$ {gap:,.2f}. Avaliar aumento do aporte em previdência/investimentos e revisão do capital segurado.")
+            elif status == "NAO_ATENDE":
+                linhas.append(f"Faltam R$ {gap:,.2f}. Priorizar: aporte mensal em previdência, capital segurado de vida/invalidez e revisão das metas.")
+            else:
+                linhas.append("Informe a renda mensal desejada na aposentadoria para calcular a necessidade.")
+            if (plano["testamento"] or "NAO") == "NAO":
+                linhas.append("Testamento ainda não feito — incluir no plano sucessório.")
+            if (plano["holding_familiar"] or "NAO") == "NAO" and totais["patrimonio"] > 0:
+                linhas.append("Avaliar holding familiar / doação planejada para organizar a transmissão do patrimônio.")
+            texto = " ".join(linhas)
+            cur.execute(
+                """UPDATE public.planos_sucessao
+                   SET necessidade_total = %s, cobertura_total = %s, gap = %s,
+                       status_atendimento = %s, analise_texto = %s, atualizado_em = now()
+                   WHERE id = %s""",
+                (necessidade, cobertura, gap, status, texto, plano["id"]),
+            )
+            conn.commit()
+        return jsonify({
+            "ok": True,
+            "necessidade_total": necessidade,
+            "cobertura_total": cobertura,
+            "gap": gap,
+            "percentual_cobertura": round(pct, 1),
+            "status_atendimento": status,
+            "analise": texto,
+            "totais": totais,
+        }), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+# ============================================================================
+# PLANEJAMENTO FISCAL — regime, PAT, CNAEs, segmentos
+# ============================================================================
+# Anexo I do Simples Nacional — alíquota nominal e parcela a deduzir por faixa
+# de receita bruta anual (RBT12). A alíquota efetiva é (RBT12 x alíquota -
+# dedução) / RBT12. Valores oficiais da tabela do Simples Nacional.
+ANEXO_I = [
+    (180000.00, 0.040, 0.00),
+    (360000.00, 0.073, 5940.00),
+    (720000.00, 0.095, 13860.00),
+    (1800000.00, 0.107, 22500.00),
+    (3600000.00, 0.143, 87300.00),
+    (4800000.00, 0.190, 378000.00),
+]
+
+
+def _aliquota_simples_efetiva(receita_anual):
+    for teto, aliquota, deducao in ANEXO_I:
+        if receita_anual <= teto:
+            if receita_anual <= 0:
+                return 0.0
+            return max(0.0, (receita_anual * aliquota - deducao) / receita_anual * 100)
+    return 19.0
+
+
+def _presuncao_atividade(tipo_atividade):
+    # Lucro Presumido: presunção de 8% (comércio/indústria) ou 32% (serviços)
+    # para IRPJ; 12% (comércio/indústria) ou 32% (serviços) para CSLL.
+    if (tipo_atividade or "COMERCIO").upper().startswith("SERV"):
+        return 0.32, 0.32
+    return 0.08, 0.12
+
+
+def _comparar_regimes(receita, folha_mensal, margem_pct, tipo_atividade, aliquota_atual):
+    lucro = receita * (margem_pct / 100.0)
+    folha_anual = folha_mensal * 12
+    cpp = folha_anual * 0.20  # INSS patronal 20% sobre a folha (fora do Simples)
+
+    simples_aliquota = aliquota_atual if aliquota_atual else _aliquota_simples_efetiva(receita)
+    simples_custo = receita * (simples_aliquota / 100.0)
+
+    pres_irpj, pres_csll = _presuncao_atividade(tipo_atividade)
+    base_irpj = receita * pres_irpj
+    irpj_pres = base_irpj * 0.15 + max(0.0, base_irpj - 240000.0) * 0.10
+    csll_pres = receita * pres_csll * 0.09
+    pis_pres = receita * 0.0065
+    cofins_pres = receita * 0.03
+    presumido_custo = irpj_pres + csll_pres + pis_pres + cofins_pres + cpp
+
+    irpj_real = max(0.0, lucro) * 0.15 + max(0.0, max(0.0, lucro) - 240000.0) * 0.10
+    csll_real = max(0.0, lucro) * 0.09
+    pis_real = receita * 0.0165
+    cofins_real = receita * 0.076
+    real_custo = irpj_real + csll_real + pis_real + cofins_real + cpp
+
+    regimes = [
+        {"regime": "SIMPLES_NACIONAL", "custo_anual": round(simples_custo, 2),
+         "aliquota_efetiva": round(simples_aliquota, 2),
+         "detalhe": "Alíquota efetiva do Anexo I (já inclui CPP na maioria dos anexos)."},
+        {"regime": "LUCRO_PRESUMIDO", "custo_anual": round(presumido_custo, 2),
+         "aliquota_efetiva": round((presumido_custo / receita * 100) if receita > 0 else 0, 2),
+         "detalhe": f"Presunção IRPJ {pres_irpj*100:.0f}% / CSLL {pres_csll*100:.0f}% + PIS 0,65% + COFINS 3% + CPP 20% da folha."},
+        {"regime": "LUCRO_REAL", "custo_anual": round(real_custo, 2),
+         "aliquota_efetiva": round((real_custo / receita * 100) if receita > 0 else 0, 2),
+         "detalhe": "IRPJ/CSLL sobre o lucro real + PIS 1,65% + COFINS 7,6% (sem créditos) + CPP 20% da folha."},
+    ]
+    return regimes, lucro
+
+
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>/fiscal", methods=["GET", "OPTIONS"])
+@login_required_api
+def obter_fiscal(cliente_id):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            if not _cliente_pertence(cur, empresa_id, cliente_id):
+                return jsonify({"erro": "Cliente não encontrado."}), 404
+            cur.execute(
+                "SELECT * FROM public.planejamentos_fiscais "
+                "WHERE cliente_id = %s AND empresa_id::text = %s",
+                (cliente_id, empresa_id),
+            )
+            plano = cur.fetchone()
+            cnaes = []
+            if plano:
+                cur.execute(
+                    "SELECT * FROM public.fiscal_cnaes WHERE planejamento_id = %s ORDER BY id",
+                    (plano["id"],),
+                )
+                cnaes = _s(cur.fetchall())
+            # Sugestão de preenchimento a partir do e-CAC, quando existir
+            ecac = None
+            if _tabela_existe(cur, "ecac_situacao_fiscal"):
+                cur.execute(
+                    "SELECT regime_tributario, aliquota_efetiva_pct FROM public.ecac_situacao_fiscal "
+                    "WHERE empresa_id::text = %s ORDER BY importado_em DESC LIMIT 1",
+                    (empresa_id,),
+                )
+                ecac = cur.fetchone()
+            return jsonify({
+                "ok": True, "plano": _s(plano), "cnaes": cnaes,
+                "ecac": _s(ecac),
+            }), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>/fiscal", methods=["POST", "OPTIONS"])
+@login_required_api
+def salvar_fiscal(cliente_id):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    data = request.get_json(silent=True) or {}
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            if not _cliente_pertence(cur, empresa_id, cliente_id):
+                return jsonify({"erro": "Cliente não encontrado."}), 404
+            valores = {
+                "regime_atual": (data.get("regime_atual") or "NAO_INFORMADO").strip(),
+                "receita_bruta_anual": _num(data.get("receita_bruta_anual")),
+                "folha_mensal": _num(data.get("folha_mensal")),
+                "margem_lucro_pct": _num(data.get("margem_lucro_pct")),
+                "aliquota_efetiva_atual": _num(data.get("aliquota_efetiva_atual")) if data.get("aliquota_efetiva_atual") not in (None, "") else None,
+                "cnae_principal": (data.get("cnae_principal") or "").strip() or None,
+                "segmento": (data.get("segmento") or "").strip() or None,
+                "tipo_atividade": (data.get("tipo_atividade") or "COMERCIO").strip(),
+                "pat_ativo": bool(data.get("pat_ativo")),
+                "pat_valor_mensal": _num(data.get("pat_valor_mensal")),
+                "pat_funcionarios": int(_num(data.get("pat_funcionarios"))),
+            }
+            cur.execute(
+                "SELECT id FROM public.planejamentos_fiscais WHERE cliente_id = %s AND empresa_id::text = %s",
+                (cliente_id, empresa_id),
+            )
+            existente = cur.fetchone()
+            if existente:
+                sets = ", ".join([f"{k} = %s" for k in valores])
+                cur.execute(
+                    f"UPDATE public.planejamentos_fiscais SET {sets}, atualizado_em = now() WHERE id = %s",
+                    list(valores.values()) + [existente["id"]],
+                )
+                plano_id = existente["id"]
+            else:
+                colunas = ["cliente_id", "empresa_id"] + list(valores.keys())
+                cur.execute(
+                    f"INSERT INTO public.planejamentos_fiscais ({', '.join(colunas)}) "
+                    f"VALUES ({', '.join(['%s'] * len(colunas))}) RETURNING id",
+                    [cliente_id, empresa_id] + list(valores.values()),
+                )
+                plano_id = cur.fetchone()["id"]
+            conn.commit()
+        return jsonify({"ok": True, "id": plano_id}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>/fiscal/analisar", methods=["POST", "OPTIONS"])
+@login_required_api
+def analisar_fiscal(cliente_id):
+    """Simulação de regimes tributários + PAT + orientações de CNAE/segmento.
+    É uma simulação com premissas declaradas — não substitui o contador."""
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            if not _cliente_pertence(cur, empresa_id, cliente_id):
+                return jsonify({"erro": "Cliente não encontrado."}), 404
+            cur.execute(
+                "SELECT * FROM public.planejamentos_fiscais "
+                "WHERE cliente_id = %s AND empresa_id::text = %s",
+                (cliente_id, empresa_id),
+            )
+            plano = cur.fetchone()
+            if not plano:
+                return jsonify({"erro": "Salve os dados fiscais antes de analisar."}), 400
+            receita = _num(plano["receita_bruta_anual"])
+            if receita <= 0:
+                return jsonify({"erro": "Informe a receita bruta anual para simular os regimes."}), 400
+            aliquota_atual = _num(plano["aliquota_efetiva_atual"]) if plano["aliquota_efetiva_atual"] is not None else None
+            if aliquota_atual is None and _tabela_existe(cur, "ecac_situacao_fiscal"):
+                cur.execute(
+                    "SELECT aliquota_efetiva_pct FROM public.ecac_situacao_fiscal "
+                    "WHERE empresa_id::text = %s ORDER BY importado_em DESC LIMIT 1",
+                    (empresa_id,),
+                )
+                ecac = cur.fetchone()
+                if ecac and ecac["aliquota_efetiva_pct"] is not None:
+                    aliquota_atual = float(ecac["aliquota_efetiva_pct"])
+            regimes, lucro = _comparar_regimes(
+                receita, _num(plano["folha_mensal"]), _num(plano["margem_lucro_pct"]),
+                plano["tipo_atividade"], aliquota_atual,
+            )
+            regime_atual = (plano["regime_atual"] or "NAO_INFORMADO").upper()
+            custo_atual = None
+            for r in regimes:
+                if r["regime"] == regime_atual:
+                    custo_atual = r["custo_anual"]
+            melhor = min(regimes, key=lambda r: r["custo_anual"])
+            economia = round(max(0.0, (custo_atual - melhor["custo_anual"]) if custo_atual is not None else 0.0), 2)
+
+            # PAT — dedução de até 4% do IRPJ devido com gastos de alimentação
+            irpj_melhor = 0.0
+            if melhor["regime"] == "LUCRO_PRESUMIDO":
+                pres_irpj, _ = _presuncao_atividade(plano["tipo_atividade"])
+                base = receita * pres_irpj
+                irpj_melhor = base * 0.15 + max(0.0, base - 240000.0) * 0.10
+            elif melhor["regime"] == "LUCRO_REAL":
+                irpj_melhor = max(0.0, lucro) * 0.15 + max(0.0, max(0.0, lucro) - 240000.0) * 0.10
+            gasto_pat_anual = _num(plano["pat_valor_mensal"]) * 12
+            economia_pat = round(min(gasto_pat_anual, 0.04 * irpj_melhor), 2) if gasto_pat_anual > 0 and irpj_melhor > 0 else 0.0
+
+            observacoes = [
+                "Simulação com premissas declaradas — validar com o contador antes de qualquer mudança de regime.",
+                f"Lucro anual estimado: R$ {lucro:,.2f} (margem de {_num(plano['margem_lucro_pct']):.1f}% sobre a receita).",
+            ]
+            if melhor["regime"] != regime_atual and custo_atual is not None:
+                observacoes.append(
+                    f"Menor custo simulado: {melhor['regime']} (R$ {melhor['custo_anual']:,.2f}/ano), "
+                    f"economia estimada de R$ {economia:,.2f}/ano frente ao regime atual."
+                )
+            elif custo_atual is not None:
+                observacoes.append("O regime atual já é o de menor custo nesta simulação.")
+            if economia_pat > 0:
+                observacoes.append(
+                    f"PAT: economia estimada de R$ {economia_pat:,.2f}/ano "
+                    "(dedução de até 4% do IRPJ devido com alimentação do trabalhador)."
+                )
+            elif _num(plano["pat_funcionarios"]) > 0:
+                observacoes.append("PAT não ativo: avaliar adesão — a dedução pode chegar a 4% do IRPJ devido.")
+            if plano["cnae_principal"]:
+                observacoes.append(
+                    f"CNAE principal {plano['cnae_principal']}: conferir o enquadramento no anexo do Simples "
+                    "e avaliar desmembrar atividades com alíquota menor em CNAE próprio."
+                )
+            else:
+                observacoes.append("Informe o CNAE principal para avaliar troca/abertura de CNAEs por segmento.")
+            observacoes.append(
+                "Segmentos de produtos com alíquota menor: comparar o mix por CNAE/anexo antes de precificar — "
+                "a alíquota efetiva muda por atividade."
+            )
+
+            resultado = {
+                "regimes": regimes,
+                "lucro_anual_estimado": round(lucro, 2),
+                "melhor_regime": melhor["regime"],
+                "economia_anual_regime": economia,
+                "pat": {
+                    "ativo": bool(plano["pat_ativo"]),
+                    "gasto_anual": round(gasto_pat_anual, 2),
+                    "economia_anual_estimada": economia_pat,
+                },
+                "observacoes": observacoes,
+                "aviso": "Simulação — não é cálculo oficial nem promessa de economia. Validar com contador.",
+            }
+            recomendacao = (
+                f"Regime de menor custo simulado: {melhor['regime']}. "
+                f"Economia estimada de R$ {economia:,.2f}/ano vs. regime atual"
+                + (f" + R$ {economia_pat:,.2f}/ano de PAT." if economia_pat > 0 else ".")
+            )
+            cur.execute(
+                """UPDATE public.planejamentos_fiscais
+                   SET resultado_json = %s::jsonb, recomendacao = %s,
+                       economia_anual_estimada = %s, status = 'ANALISADO',
+                       atualizado_em = now()
+                   WHERE id = %s""",
+                (json.dumps(resultado), recomendacao, economia + economia_pat, plano["id"]),
+            )
+            conn.commit()
+        return jsonify({"ok": True, "resultado": resultado, "recomendacao": recomendacao}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>/fiscal/cnaes", methods=["POST", "OPTIONS"])
+@login_required_api
+def adicionar_cnae(cliente_id):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    data = request.get_json(silent=True) or {}
+    cnae = (data.get("cnae") or "").strip()
+    if not cnae:
+        return jsonify({"erro": "Informe o CNAE."}), 400
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            cur.execute(
+                "SELECT id FROM public.planejamentos_fiscais WHERE cliente_id = %s AND empresa_id::text = %s",
+                (cliente_id, empresa_id),
+            )
+            plano = cur.fetchone()
+            if not plano:
+                return jsonify({"erro": "Salve os dados fiscais antes de registrar CNAEs."}), 400
+            cur.execute(
+                """INSERT INTO public.fiscal_cnaes
+                   (planejamento_id, cnae, descricao, segmento, aliquota_indicativa, acao, observacao)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                (plano["id"], cnae, (data.get("descricao") or "").strip() or None,
+                 (data.get("segmento") or "").strip() or None,
+                 _num(data.get("aliquota_indicativa")) if data.get("aliquota_indicativa") not in (None, "") else None,
+                 (data.get("acao") or "MANTER").strip(),
+                 (data.get("observacao") or "").strip() or None),
+            )
+            novo_id = cur.fetchone()["id"]
+            conn.commit()
+        return jsonify({"ok": True, "id": novo_id}), 201
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/fiscal/cnaes/<int:cnae_id>", methods=["DELETE", "OPTIONS"])
+@login_required_api
+def excluir_cnae(cnae_id):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            cur.execute("DELETE FROM public.fiscal_cnaes WHERE id = %s", (cnae_id,))
+            conn.commit()
+        return jsonify({"ok": True}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+# ============================================================================
+# LEADS (ADM) — lista e conversão em cadastro
+# ============================================================================
+@planejamento_bp.route("/api/planejamento/leads", methods=["GET", "OPTIONS"])
+@login_required_api
+def listar_leads():
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    status = (request.args.get("status") or "").strip()
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            # dados_completos sem os documentos (base64) para a lista ficar leve;
+            # cadastro_completo/qtd_documentos alimentam a tabela do ADM.
+            if _coluna_dados_completos(cur):
+                sql = (
+                    "SELECT id, nome, email, whatsapp, empresa, segmento, "
+                    "faturamento_faixa, interesse, origem, status, lgpd_aceite, "
+                    "empresa_id, convertido_cliente_id, criado_em, "
+                    "CASE WHEN dados_completos IS NULL OR dados_completos = '{}'::jsonb "
+                    "THEN FALSE ELSE TRUE END AS cadastro_completo, "
+                    "CASE WHEN dados_completos ? 'documentos' "
+                    "THEN jsonb_array_length(dados_completos->'documentos') ELSE 0 END "
+                    "AS qtd_documentos, "
+                    "dados_completos - 'documentos' AS dados_completos "
+                    "FROM public.leads_site"
+                )
+            else:
+                sql = "SELECT *, FALSE AS cadastro_completo, 0 AS qtd_documentos FROM public.leads_site"
+            params = []
+            if status:
+                sql += " WHERE status = %s"
+                params.append(status)
+            sql += " ORDER BY criado_em DESC LIMIT 200"
+            cur.execute(sql, params)
+            return jsonify({"ok": True, "leads": _s(cur.fetchall())}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/leads/<int:lead_id>", methods=["GET", "OPTIONS"])
+@login_required_api
+def detalhe_lead(lead_id):
+    """Devolve o lead com o cadastro completo para revisão do ADM antes
+    de converter. Os documentos vêm sem o conteúdo base64 (só metadados)."""
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            if _coluna_dados_completos(cur):
+                cur.execute(
+                    "SELECT id, nome, email, whatsapp, empresa, segmento, "
+                    "faturamento_faixa, interesse, origem, status, lgpd_aceite, "
+                    "empresa_id, convertido_cliente_id, criado_em, dados_completos "
+                    "FROM public.leads_site WHERE id = %s",
+                    (lead_id,),
+                )
+            else:
+                cur.execute("SELECT * FROM public.leads_site WHERE id = %s", (lead_id,))
+            lead = cur.fetchone()
+            if not lead:
+                return jsonify({"erro": "Lead não encontrado."}), 404
+            lead = dict(lead)
+            dc = lead.get("dados_completos") or {}
+            if isinstance(dc, dict) and isinstance(dc.get("documentos"), list):
+                dc = dict(dc)
+                dc["documentos"] = [
+                    {k: v for k, v in d.items() if k != "conteudo_base64"}
+                    for d in dc["documentos"] if isinstance(d, dict)
+                ]
+                lead["dados_completos"] = dc
+            return jsonify({"ok": True, "lead": _s(lead)}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/leads/<int:lead_id>", methods=["PATCH", "OPTIONS"])
+@login_required_api
+def atualizar_lead(lead_id):
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    data = request.get_json(silent=True) or {}
+    status = (data.get("status") or "").strip()
+    if status not in {"NOVO", "CONTATADO", "CONVERTIDO", "DESCARTADO"}:
+        return jsonify({"erro": "Status inválido."}), 400
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            cur.execute(
+                "UPDATE public.leads_site SET status = %s WHERE id = %s",
+                (status, lead_id),
+            )
+            conn.commit()
+        return jsonify({"ok": True}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/leads/<int:lead_id>/converter", methods=["POST", "OPTIONS"])
+@login_required_api
+def converter_lead(lead_id):
+    """Cria o cadastro do cliente a partir do lead e marca o lead CONVERTIDO.
+    É assim que o lead do site alimenta o fluxo de relatórios 360°: o
+    cadastro vira cliente da consultoria e pode receber diagnóstico.
+    Lead com cadastro completo (dados_completos): importa os dados pessoais,
+    endereço, renda, cônjuge, patrimônio, investimentos, bancos, cartões,
+    metas, seguros e documentos para o cliente e as sub-tabelas. Lead
+    simples (só contato): mantém o comportamento anterior."""
+    ctx, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            cur.execute("SELECT * FROM public.leads_site WHERE id = %s", (lead_id,))
+            lead = cur.fetchone()
+            if not lead:
+                return jsonify({"erro": "Lead não encontrado."}), 404
+            if lead["status"] == "CONVERTIDO" and lead["convertido_cliente_id"]:
+                return jsonify({"ok": True, "cliente_id": lead["convertido_cliente_id"], "ja_convertido": True}), 200
+            dc = lead.get("dados_completos") or {}
+            if not isinstance(dc, dict):
+                dc = {}
+            dc_cliente = dc.get("cliente") or {}
+            if not isinstance(dc_cliente, dict):
+                dc_cliente = {}
+
+            # --- Monta o cadastro do cliente: base do lead + dados completos
+            cliente = {
+                "nome": lead["nome"],
+                "email": lead["email"],
+                "whatsapp": lead["whatsapp"],
+                "empresa_trabalho": lead["empresa"],
+                "observacoes": (
+                    f"Lead do site público ({lead['origem']}) — segmento: {lead['segmento'] or 'não informado'}; "
+                    f"faturamento: {lead['faturamento_faixa'] or 'não informado'}. "
+                    f"Interesse: {lead['interesse'] or '-'}"
+                ),
+                "lgpd_aceite": True,
+            }
+            for campo in CAMPOS_CLIENTE:
+                if campo in ("lgpd_aceite", "status"):
+                    continue
+                valor = dc_cliente.get(campo)
+                if valor is None or valor == "":
+                    continue
+                cliente[campo] = valor
+            if "tipo_pessoa" not in cliente:
+                # Lead simples (sem cadastro completo) mantém o comportamento anterior.
+                cliente["tipo_pessoa"] = "PJ" if not dc else "PF"
+
+            documento = (cliente.get("documento") or "").strip()
+            if documento:
+                cur.execute(
+                    "SELECT id, nome FROM public.clientes_consultoria "
+                    "WHERE empresa_id::text = %s AND documento = %s",
+                    (empresa_id, documento),
+                )
+                existente = cur.fetchone()
+                if existente:
+                    return jsonify({
+                        "erro": f"Já existe um cliente com este documento: {existente['nome']} (#{existente['id']}).",
+                        "cliente_id": existente["id"],
+                    }), 409
+
+            colunas = ["empresa_id"]
+            valores = [empresa_id]
+            placeholders = ["%s"]
+            for campo in CAMPOS_CLIENTE:
+                if campo not in cliente:
+                    continue
+                colunas.append(campo)
+                if campo in CAMPOS_NUMERICOS_CLIENTE:
+                    valores.append(_num(cliente[campo]))
+                elif campo == "dependentes":
+                    valores.append(int(_num(cliente[campo])))
+                else:
+                    valores.append(cliente[campo])
+                placeholders.append("%s")
+            colunas += ["lgpd_aceite_em", "criado_por", "status"]
+            placeholders += ["now()", "%s", "'ATIVO'"]
+            valores.append(ctx.get("email"))
+            cur.execute(
+                f"INSERT INTO public.clientes_consultoria ({', '.join(colunas)}) "
+                f"VALUES ({', '.join(placeholders)}) RETURNING id",
+                valores,
+            )
+            cliente_id = cur.fetchone()["id"]
+
+            # --- Importa as sub-tabelas do cadastro completo
+            importados = {}
+            for recurso in ("patrimonio", "investimentos", "bancos", "cartoes", "metas", "seguros"):
+                itens = _limpar_lista_publica(dc.get(recurso), recurso)
+                tabela = SUBRECURSOS[recurso][0]
+                n = 0
+                for item in itens:
+                    cols = ["cliente_id", "empresa_id"] + list(item.keys())
+                    vals = [cliente_id, empresa_id] + list(item.values())
+                    cur.execute(
+                        f"INSERT INTO public.{tabela} ({', '.join(cols)}) "
+                        f"VALUES ({', '.join(['%s'] * len(cols))})",
+                        vals,
+                    )
+                    n += 1
+                importados[recurso] = n
+            n_docs = 0
+            docs = dc.get("documentos")
+            if isinstance(docs, list):
+                for doc in docs:
+                    if not isinstance(doc, dict):
+                        continue
+                    b64 = (doc.get("conteudo_base64") or "").strip()
+                    if not b64:
+                        continue
+                    try:
+                        bruto = base64.b64decode(b64, validate=True)
+                    except Exception:
+                        continue
+                    if len(bruto) > MAX_DOC_BYTES:
+                        continue
+                    cur.execute(
+                        """INSERT INTO public.cliente_documentos
+                           (cliente_id, empresa_id, tipo_documento, nome_arquivo,
+                            mime_type, tamanho_bytes, conteudo_base64, enviado_por)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s, 'SITE_PUBLICO')""",
+                        (cliente_id, empresa_id,
+                         (doc.get("tipo_documento") or "OUTRO")[:40],
+                         (doc.get("nome_arquivo") or "documento")[:255],
+                         (doc.get("mime_type") or "application/octet-stream")[:100],
+                         len(bruto), b64),
+                    )
+                    n_docs += 1
+            importados["documentos"] = n_docs
+
+            cur.execute(
+                "UPDATE public.leads_site SET status = 'CONVERTIDO', convertido_cliente_id = %s, empresa_id = %s WHERE id = %s",
+                (cliente_id, empresa_id, lead_id),
+            )
+            conn.commit()
+        return jsonify({"ok": True, "cliente_id": cliente_id, "importados": importados}), 201
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
