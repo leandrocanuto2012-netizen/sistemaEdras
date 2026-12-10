@@ -57,6 +57,7 @@
             <th>Empresa</th>
             <th>Setor</th>
             <th>Score 360°</th>
+            <th>Nível de Confiança</th>
             <th>Faturamento mensal</th>
             <th>Margem líquida</th>
             <th>Saldo caixa</th>
@@ -76,6 +77,16 @@
     function formatarBRL(v) {
       return (v === null || v === undefined || v === '') ? '—'
         : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    // Selo do Nível de Confiança (Bronze / Prata / Ouro — nunca
+    // Baixo / Médio / Alto). Sem dado, é Bronze.
+    function seloNivel(nivel) {
+      const cores = { BRONZE: '#cd7f32', PRATA: '#8a94a6', OURO: '#b8860b' };
+      const rotulos = { BRONZE: 'Bronze', PRATA: 'Prata', OURO: 'Ouro' };
+      const n = String(nivel || 'BRONZE').toUpperCase();
+      const cor = cores[n] || cores.BRONZE;
+      return `<span style="display:inline-block; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:700; border:1px solid ${cor}; color:${cor};">● ${rotulos[n] || 'Bronze'}</span>`;
     }
 
     async function carregarCarteira() {
@@ -107,7 +118,7 @@
       document.getElementById('total-potencial').textContent = formatarBRL(empresas.reduce((a, e) => a + (Number(e.potencial_receita_edras) || 0), 0));
 
       if (!empresas.length) {
-        tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:var(--muted); padding:16px;">Nenhuma empresa cadastrada ainda.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; color:var(--muted); padding:16px;">Nenhuma empresa cadastrada ainda.</td></tr>';
         return;
       }
       tbody.innerHTML = empresas.map(c => `
@@ -115,6 +126,7 @@
           <td><strong>${c.nome || '—'}</strong><br><span style="font-size:12px; color:var(--muted);">${c.cnpj || '—'}</span></td>
           <td>${c.setor || '—'}</td>
           <td>${c.score_360 ?? '—'}</td>
+          <td>${seloNivel(c.nivel_confianca)}</td>
           <td>${formatarBRL(c.faturamento_mensal)}</td>
           <td>${c.margem_liquida === null || c.margem_liquida === undefined ? '—' : Number(c.margem_liquida).toFixed(1) + '%'}</td>
           <td>${formatarBRL(c.saldo_caixa)}</td>

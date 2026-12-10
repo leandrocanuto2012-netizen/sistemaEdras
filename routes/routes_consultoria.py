@@ -1,10 +1,12 @@
 import os
 import re
 from functools import wraps
-from datetime import datetime
+from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify, current_app
 import psycopg
 from psycopg.rows import dict_row
+
+from services.nivel_confianca import calcular_nivel_confianca
 
 consultoria_bp = Blueprint("consultoria", __name__)
 
@@ -228,6 +230,29 @@ class DiagnosticoEngine:
     def executar_diagnostico_360(self) -> dict:
         with self.conn.cursor() as cur:
             m = self.coletar_metricas_reais(cur)
+            # Nível de Confiança (Bronze / Prata / Ouro), calculado dos
+            # dados conectados — nunca manual; sem dados, é Bronze. Uma
+            # falha aqui não derruba o relatório: cai para Bronze.
+            try:
+                nivel_confianca = calcular_nivel_confianca(
+                    cur, self.empresa_id, self.data_inicio, self.data_fim
+                )
+            except Exception:
+                nivel_confianca = {
+                    "nivel": "BRONZE",
+                    "rotulo": "Bronze",
+                    "cor": "#cd7f32",
+                    "fontes": {
+                        "open_finance": {"conectado": False, "bancos": 0, "instituicoes": []},
+                        "imposto_renda": {"conectado": False},
+                        "corretoras": {"conectado": False, "instituicoes": []},
+                        "relatorios_empresa": {"conectado": False},
+                    },
+                    "o_que_falta": [
+                        "Open Finance", "Imposto de Renda",
+                        "Corretoras", "Relatórios da empresa",
+                    ],
+                }
             problemas = []
             penalidade_total = 0.0
 
@@ -333,6 +358,12 @@ class DiagnosticoEngine:
                     getattr(self, "fontes_dados", {}).values()
                 ),
                 "fontes_dados": getattr(self, "fontes_dados", {}),
+                # Nível de Confiança (Bronze / Prata / Ouro) + número da
+                # conta do cliente (o empresa_id) — o banco parceiro
+                # consulta a posição por esse número (ver
+                # GET /api/parceiro/cliente/<numero>).
+                "nivel_confianca": nivel_confianca,
+                "numero_conta": self.empresa_id,
                 "data_inicio": self.data_inicio,
                 "data_fim": self.data_fim,
                 "score_geral": score_geral,
@@ -543,6 +574,8 @@ def admin_carteira_360():
                     "nome": emp.get("nome") or emp.get("razao_social") or f"Empresa {emp_id[:6]}",
                     "cnpj": emp.get("cnpj") or "Não informado",
                     "setor": emp.get("setor_codigo") or "GERAL",
+                    "numero_conta": emp_id,
+                    "nivel_confianca": (diag.get("nivel_confianca") or {}).get("nivel", "BRONZE"),
                     "score_360": diag["score_geral"],
                     "faturamento_mensal": fat,
                     "margem_liquida": diag["margem_liquida"],
@@ -561,3 +594,60 @@ def admin_carteira_360():
         "total_empresas": len(empresas_resultado),
         "empresas": empresas_resultado,
     }), 200
+
+
+# ============================================================================
+# CONSULTA DE PARCEIRO (BANCO) — POSIÇÃO DO CLIENTE PELO NÚMERO DA CONTA
+# ============================================================================
+@consultoria_bp.route("/api/parceiro/cliente/<numero>", methods=["GET"])
+def parceiro_consultar_cliente(numero):
+    """Consulta de parceiro (banco) pela posição do cliente — por número.
+
+    O número é o identificador da conta do cliente no EDRAS (o
+    ``empresa_id``) — nunca um número inventado. O cliente baixa o
+    relatório 360 e o encaminha ao banco com esse número; o banco
+    parceiro consulta aqui a posição (nível de confiança + score) sem
+    receber valores financeiros, documentos ou dados sensíveis.
+
+    Sem autenticação de parceiro nesta versão — o número (UUID) não é
+    adivinhável. Antes do uso em produção com bancos reais, exigir
+    chave de API do parceiro (TODO) e registrar a consulta em auditoria.
+    """
+    numero = (numero or "").strip()
+    if not numero:
+        return jsonify({"erro": "Informe o número da conta do cliente."}), 400
+    try:
+        with get_db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT to_regclass('public.empresas') AS reg")
+                if not cur.fetchone()["reg"]:
+                    return jsonify({"erro": "Cliente não encontrado."}), 404
+                cur.execute(
+                    "SELECT * FROM public.empresas WHERE id::text = %s LIMIT 1",
+                    (numero,),
+                )
+                emp = cur.fetchone()
+                if not emp:
+                    return jsonify({"erro": "Cliente não encontrado."}), 404
+            engine = DiagnosticoEngine(
+                conn, str(emp["id"]), "2026-09-01",
+                datetime.now().strftime("%Y-%m-%d"),
+            )
+            resultado = engine.executar_diagnostico_360()
+            nivel = resultado.get("nivel_confianca") or {}
+            fontes = nivel.get("fontes") or {}
+            return jsonify({
+                "numero": str(emp["id"]),
+                "empresa": emp.get("nome") or emp.get("razao_social"),
+                "nivel_confianca": nivel.get("nivel", "BRONZE"),
+                "nivel_confianca_rotulo": nivel.get("rotulo", "Bronze"),
+                "score_geral": resultado.get("score_geral"),
+                "dados_demonstracao": resultado.get("dados_demonstracao"),
+                "fontes_conectadas": {
+                    chave: bool((valor or {}).get("conectado", False))
+                    for chave, valor in fontes.items()
+                },
+                "atualizado_em": datetime.now(timezone.utc).isoformat(),
+            }), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500

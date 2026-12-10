@@ -50,17 +50,31 @@ Dois planos, lado a lado no site público (`#plano`) e no portal de cadastro:
 | **Compra Antecipada** | **R$ 30,00 uma única vez** via Pix | 12 meses isento de mensalidade. Válido **somente para os 100 primeiros assinantes** (contador em `GET /api/saas/planos` → `planos.ANTECIPADO.vagas_restantes`). Após os 12 meses, passa para o plano mensal R$ 9,90/mês, salvo cancelamento. |
 
 - Catálogo em `services/saas.py:CATALOGO_PLANOS` (EDRAS360 e ANTECIPADO).
-- Migração do banco: `sql/04-plano-assinatura-pix.sql` (tabelas `planos`, `assinaturas`, `pix_automatico_autorizacoes`) — rodar no Supabase **depois** de sql/01, sql/02 e sql/03.
-- Endpoints SaaS (`routes/routes_saas.py`, blueprint `saas_bp` registrado em `app.py`): `GET /api/saas/planos`, `POST /api/saas/registro` (aceita `"plano": "EDRAS360" | "ANTECIPADO"`), `POST /api/saas/login`, `POST /api/saas/logout`, `GET /api/saas/sessao`, `POST /api/saas/alterar-senha`, `POST /api/saas/pix-automatico/ativar`, `POST /api/saas/antecipado/pagar` (gera o QR Code Pix de R$ 30,00) e `POST /api/saas/mercadopago/webhook` (HMAC verificado; pagamento aprovado de `ANTECIPADO:<id>` ativa 12 meses).
+- Migração do banco: `sql/04-plano-assinatura-pix.sql` (tabelas `planos`, `assinaturas`, `pix_automatico_autorizacoes`) e `sql/05-renomeia-colunas-psp.sql` (renomeia `mp_preapproval_id` → `psp_recorrencia_id` e `mp_payment_id` → `psp_pagamento_id`) — rodar no Supabase **depois** de sql/01, sql/02 e sql/03.
+- Endpoints SaaS (`routes/routes_saas.py`, blueprint `saas_bp` registrado em `app.py`): `GET /api/saas/planos`, `POST /api/saas/registro` (aceita `"plano": "EDRAS360" | "ANTECIPADO"`), `POST /api/saas/login`, `POST /api/saas/logout`, `GET /api/saas/sessao`, `POST /api/saas/alterar-senha`, `POST /api/saas/pix-automatico/ativar`, `POST /api/saas/antecipado/pagar` (gera o QR Code Pix de R$ 30,00) e os webhooks de pagamento `POST /api/saas/pagamento/webhook/rec`, `/cobr` e `/pix` (validação por consulta à API do Inter; pagamento aprovado de `ANTECIPADO:<id>` ativa 12 meses).
 - A conversão lead → cliente (ADM) e a assinatura do contrato criam a conta em `usuarios` (e-mail + senha ou senha temporária, que o cliente troca em `/api/saas/alterar-senha`), para o cliente conseguir entrar em `/entrar`.
 
 ### Pix Automático — configuração (obrigatório para cobrar ao vivo)
 
 Sem credencial de PSP, o fluxo **registra o consentimento e deixa o status `AGUARDANDO_PSP`** — nunca finge uma cobrança ao vivo. Para ativar:
 
-1. No Render → Environment, definir `PIX_AUTOMATICO_PROVIDER=mercadopago` (já está em `render.yaml`), `MP_ACCESS_TOKEN` (token de acesso do Mercado Pago) e `MP_WEBHOOK_SECRET` (segredo do webhook).
-2. No Mercado Pago, cadastrar o webhook apontando para `https://sistemaedras.onrender.com/api/saas/mercadopago/webhook`.
-3. O Pix Automático recorrente é uma **preapproval** do Mercado Pago (criada em `services/pix_automatico.py:criar_preapproval_mp`, com início após o trial). O pagamento único da Compra Antecipada é um **pagamento Pix** (`criar_pagamento_pix_unico`), com QR Code e copia-e-cola.
+1. No Render → Environment, definir `PAGAMENTO_PROVIDER=inter` (já está em `render.yaml`), `PAGAMENTO_CLIENT_ID`, `PAGAMENTO_CLIENT_SECRET`, `PAGAMENTO_CERT_PEM`, `PAGAMENTO_KEY_PEM` (certificado mTLS do Inter) e `PAGAMENTO_PIX_CHAVE` (chave Pix da conta PJ do Inter).
+2. No portal do Inter, registrar os webhooks apontando para `https://sistemaedras.onrender.com/api/saas/pagamento/webhook`: `PUT /webhookrec` (→ `/rec`), `PUT /webhookcobr` (→ `/cobr`) e `PUT /pix/v2/webhook/{chave}` (→ `/pix`). Os webhooks do Inter não têm assinatura HMAC — a validação é por consulta à API.
+3. O Pix Automático recorrente é uma **recorrência** do Banco Inter (criada em `services/pix_automatico.py:criar_recorrencia_pix_automatico` — `POST /locrec` → `POST /rec` → `GET /rec/{idRec}` com o QR Code da Jornada 2, com início após o trial). O pagamento único da Compra Antecipada é um **pagamento Pix** (`criar_pagamento_pix_unico` — `PUT /cob/{txid}` + `GET /loc/{id}/qrcode`), com QR Code e copia-e-cola. A cobrança mensal (`criar_cobranca_recorrente`, `PUT /cobr/{txid}`) é chamada por um trabalho agendado futuro, de 2 a 10 dias antes de cada vencimento.
+
+## Nível de Confiança — Bronze / Prata / Ouro
+
+O nível mede o quanto o cliente está conectado ao EDRAS 360° — calculado a partir dos dados, nunca escolhido manualmente (regras em `services/nivel_confianca.py`):
+
+| Nível | O que significa |
+| --- | --- |
+| **Bronze** | Cliente cadastrou pouco ou nada — nenhum dado conectado. |
+| **Prata** | Open Finance conectado em alguns bancos. |
+| **Ouro** | Open Finance + Imposto de Renda + corretoras + relatórios da empresa — visão completa. |
+
+- Sinais reais do Supabase: `open_finance_contas` (instituições distintas), documento `IRPF` em `cliente_documentos`, investimentos com instituição em `cliente_investimentos`, lançamentos em `lancamentos_contabeis` no período. Sem dados, é Bronze — nada é inventado.
+- Onde aparece: relatório 360 do cliente (`GET /api/consultoria/resumo-360` → `nivel_confianca`, selo na Visão Geral e no relatório final baixável), carteira do ADM (`GET /api/admin/carteira-360` → `nivel_confianca` por empresa) e portal do cliente (`GET /api/saas/sessao` → `nivel_confianca`).
+- **Consulta de parceiro (banco):** o cliente baixa o relatório e o encaminha ao banco com o seu **número da conta** — o identificador da conta dele no EDRAS (`empresa_id`, campo `numero_conta` do relatório). O banco parceiro consulta a posição em `GET /api/parceiro/cliente/<numero>` e recebe só o nível de confiança, o score e quais fontes estão conectadas — sem valores financeiros ou documentos. Antes do uso em produção com bancos reais, exigir chave de API do parceiro e registrar a consulta em auditoria (TODO no código).
 
 ## Estrutura do repositório
 
@@ -80,7 +94,7 @@ O `app.py` fica na raiz e o Render sobe com `gunicorn app:app`. Os módulos Pyth
 ├── services/                 # Serviços (pacote)
 │   ├── consultoria_engine.py # Motor do diagnóstico: consolida dados por competência, scores e achados
 │   ├── sap_contabil_service.py # Partidas dobradas, estorno, fechamento de competência, balancete e DRE
-│   ├── saas.py               # Autenticação, CSRF e catálogo de planos (Start, Business, Professional, Enterprise)
+│   ├── saas.py               # Autenticação, CSRF e catálogo de planos (EDRAS360, ANTECIPADO)
 │   └── erp.py                # Ordens de compra e faturamento do ERP
 ├── scripts/                  # Scripts de manutenção (pacote; rodar a partir da raiz: python -m scripts.*)
 │   ├── seed_cerebro_edras.py # Seed do "cérebro" EDRAS
@@ -93,7 +107,7 @@ O `app.py` fica na raiz e o Render sobe com `gunicorn app:app`. Os módulos Pyth
 ├── static/                   # Páginas: site.html, index.html, admin.html, contrato-adesao.html, cadastro-cliente.html, ...
 └── docs/                     # Documentação
     ├── DEPLOY_RENDER_SUPABASE.md
-    ├── MIGRACAO_SUPABASE_MERCADOPAGO.md
+    ├── MIGRACAO_SUPABASE_PAGAMENTO.md
     ├── SECURITY.md
     ├── CONTRATO_ADESAO_EDRAS360.md   # Contrato de Adesão (minuta — revisar com advogado antes do uso em produção)
     └── governanca_macro.html # Trecho HTML do módulo de Governança Macro (fragmento para embutir)
@@ -104,6 +118,8 @@ O `app.py` fica na raiz e o Render sobe com `gunicorn app:app`. Os módulos Pyth
 1. `sql/01-cadastro-sucessao-fiscal.sql` — 12 tabelas do cadastro, sucessão, planejamento fiscal e leads.
 2. `sql/02-lead-completo.sql` — coluna `leads_site.dados_completos` (JSONB) do cadastro completo do site.
 3. `sql/03-corrige-colunas-500.sql` — correção das colunas do resumo 360.
+4. `sql/04-plano-assinatura-pix.sql` — planos, assinaturas e autorizações do Pix Automático.
+5. `sql/05-renomeia-colunas-psp.sql` — renomeia as colunas do PSP (`mp_*` → `psp_*`).
 
 Sem a migração 2, o cadastro completo e a assinatura do contrato devolvem erro 503 com a mensagem da migração pendente.
 
@@ -126,7 +142,7 @@ python app.py               # abre em http://localhost:10000
 
 ## Deploy no Render
 
-O serviço `sistema-edras-360` faz deploy automático a partir da branch `main`. Variáveis de ambiente no painel do Render: `DATABASE_URL`, `SECRET_KEY`, `MP_ACCESS_TOKEN` e `MP_WEBHOOK_SECRET`. Detalhes em `docs/DEPLOY_RENDER_SUPABASE.md`.
+O serviço `sistema-edras-360` faz deploy automático a partir da branch `main`. Variáveis de ambiente no painel do Render: `DATABASE_URL`, `SECRET_KEY`, `PAGAMENTO_PROVIDER`, `PAGAMENTO_CLIENT_ID`, `PAGAMENTO_CLIENT_SECRET`, `PAGAMENTO_CERT_PEM`, `PAGAMENTO_KEY_PEM` e `PAGAMENTO_PIX_CHAVE`. Detalhes em `docs/DEPLOY_RENDER_SUPABASE.md`.
 
 ## LGPD e contrato de adesão
 

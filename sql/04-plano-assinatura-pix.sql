@@ -101,7 +101,7 @@ CREATE INDEX IF NOT EXISTS idx_assinaturas_plano_status ON public.assinaturas (p
 -- --------------------------------------------------------------------------
 -- 3. AUTORIZAÇÕES DO PIX AUTOMÁTICO (consentimento do cliente)
 --    status: REGISTRADA | ATIVA | CANCELADA
---    psp: NENHUM (sem PSP configurado) | mercadopago
+--    psp: NENHUM (sem PSP configurado) | inter
 -- --------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.pix_automatico_autorizacoes (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

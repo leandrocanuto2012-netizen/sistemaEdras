@@ -439,6 +439,7 @@
                 <span style="font-size:14px; font-weight:700; color:var(--green);" id="kpi-score-futuro">→ -- / 100</span>
               </div>
               <span id="badge-status-empresa" class="badge badge-green">Potencial de Alta com Projeto</span>
+              <span id="kpi-nivel-confianca" style="font-size:12px; color:var(--text-muted); margin-left:6px;">Nível de Confiança: —</span>
             </div>
             <div class="card" style="margin-bottom:0;">
               <span class="label">Risco de Negócio & Rating Crédito</span>
@@ -1293,6 +1294,7 @@
                   <th>Empresa / CNPJ</th>
                   <th>Status Conexão</th>
                   <th>Score 360°</th>
+                  <th>Nível de Confiança</th>
                   <th>Faturamento / Caixa</th>
                   <th>Oportunidades Grandes</th>
                   <th>Potencial Receita</th>
@@ -1667,6 +1669,19 @@
     }
 
     let scoreBaseApi = 76;
+    // Nível de Confiança (Bronze / Prata / Ouro) + número da conta do
+    // cliente (empresa_id) — vêm de GET /api/consultoria/resumo-360 e
+    // alimentam o selo da Visão Geral e o relatório final (Fichário 6).
+    let nivelConfiancaAtual = null;
+    let numeroContaAtual = '';
+
+    function seloNivel(nivel) {
+      const cores = { BRONZE: '#cd7f32', PRATA: '#8a94a6', OURO: '#d4af37' };
+      const rotulos = { BRONZE: 'Bronze', PRATA: 'Prata', OURO: 'Ouro' };
+      const n = String(nivel || 'BRONZE').toUpperCase();
+      const cor = cores[n] || cores.BRONZE;
+      return `<span class="badge" style="border:1px solid ${cor}; color:${cor}; background:transparent;">● ${rotulos[n] || 'Bronze'}</span>`;
+    }
 
     async function carregarResumo360() {
       const per = obterPeriodoSelecionado();
@@ -1697,6 +1712,17 @@
         const margem = Number(data.margem_operacional || 23.0);
         scoreBaseApi = Number(data.score_geral || 76);
 
+        // Nível de Confiança (calculado pelo servidor, dos dados
+        // conectados) + número da conta do cliente.
+        nivelConfiancaAtual = data.nivel_confianca || null;
+        numeroContaAtual = data.numero_conta || data.empresa_id || '';
+        const badgeNivel = document.getElementById('kpi-nivel-confianca');
+        if (badgeNivel) {
+          badgeNivel.innerHTML = nivelConfiancaAtual
+            ? `Nível de Confiança: ${seloNivel(nivelConfiancaAtual.nivel)}`
+            : 'Nível de Confiança: —';
+        }
+
         document.getElementById('kpi-receita-mes').innerText = formatBRL(receita);
         document.getElementById('mp-faturamento').value = receita;
         document.getElementById('margem-atual').value = margem;
@@ -1709,6 +1735,8 @@
         document.getElementById('kpi-receita-mes').innerText = '—';
         document.getElementById('kpi-margem-mes').innerText = '—';
         document.getElementById('kpi-risco-negocio').innerText = '—';
+        const badgeNivelFalha = document.getElementById('kpi-nivel-confianca');
+        if (badgeNivelFalha) badgeNivelFalha.innerText = 'Nível de Confiança: —';
         avisoDemo.textContent = 'Não foi possível carregar o relatório. Tente novamente.';
         avisoDemo.style.display = 'block';
         renderizarTabelaDiagnosticos([]);
@@ -2056,8 +2084,15 @@
       const nomeObj = document.getElementById('objetivo-estrategico').selectedOptions[0].text;
       document.getElementById('data-relatorio').innerText = `Período: ${per.label} • Emitido em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR')}`;
 
+      const ncRel = (dadosApi && dadosApi.nivel_confianca) || nivelConfiancaAtual;
+      const numRel = (dadosApi && (dadosApi.numero_conta || dadosApi.empresa_id)) || numeroContaAtual;
+      const nivelTxt = ncRel ? (ncRel.rotulo || ncRel.nivel) : '—';
+      const faltaTxt = (ncRel && ncRel.o_que_falta && ncRel.o_que_falta.length)
+        ? ` • Para subir de nível: ${ncRel.o_que_falta.join(', ')}`
+        : '';
       document.getElementById('rel-identificacao-cliente').innerHTML = `
         <div><strong>Empresa / Proponente:</strong> ${clienteAtualInfo.nome} • <strong>CNPJ:</strong> ${clienteAtualInfo.cnpj} • <strong>Setor:</strong> ${clienteAtualInfo.setor}</div>
+        <div><strong>Nível de Confiança EDRAS:</strong> ${nivelTxt}${faltaTxt} • <strong>Número da conta EDRAS:</strong> ${numRel || '—'} <span style="font-size:12px;">(o banco parceiro consulta a posição do cliente por este número)</span></div>
         <div><strong>Sócio Titular / Avalista (IRPF):</strong> ${socioNome} • <strong>Patrimônio Declarado PF:</strong> ${formatBRL(carteiraIrpf)}</div>
         <div><strong>Fontes Auditadas:</strong> Portal e-CAC (CND: ${cndStatus} | Alíquota ${(aliqEcac * 100).toFixed(1)}%), SCR BACEN (Carteira ${formatBRL(dividaScr)} | Vencido ${formatBRL(vencidoScr)}), Open Finance (${formatBRL(saldoCaixa)}), Agenda CERC/CIP (${formatBRL(agendaRecebiveis)}) e Livro Eletrônico.</div>
       `;
@@ -2143,7 +2178,7 @@
 
       const corpoTabela = document.getElementById('tabela-admin-empresas-body');
       if (!lista.length) {
-        corpoTabela.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:16px;">Nenhuma empresa cadastrada ainda — cadastre um cliente no ADM para vê-lo aqui.</td></tr>';
+        corpoTabela.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:16px;">Nenhuma empresa cadastrada ainda — cadastre um cliente no ADM para vê-lo aqui.</td></tr>';
         return;
       }
       corpoTabela.innerHTML = lista.map(emp => `
@@ -2158,6 +2193,7 @@
               : `<span class="badge ${emp.online_agora ? 'badge-green' : 'badge-amber'}">${emp.online_agora ? '● Conectado Agora' : '○ Sincronizado Hoje'}</span>`}
           </td>
           <td><strong style="color:var(--accent);">${emp.score_360 ?? '—'} / 100</strong></td>
+          <td>${seloNivel(emp.nivel_confianca)}</td>
           <td>
             <div>Fat: <strong>${formatBRL(emp.faturamento_mensal || 0)}</strong></div>
             <div style="font-size:11px; color:var(--green); font-weight:600;">Caixa: ${formatBRL(emp.saldo_caixa || 0)}</div>
@@ -2180,6 +2216,22 @@
 
     function inspecionarClienteComoAdmin(nome, cnpj, setor, fat, caixa) {
       clienteAtualInfo = { nome, cnpj, setor };
+      // Nível de Confiança do cliente inspecionado (vem da carteira, não
+      // do resumo da empresa do ADM).
+      const empCache = (carteiraAdminCache || []).find(e => e.nome === nome);
+      if (empCache && empCache.nivel_confianca) {
+        const nv = String(empCache.nivel_confianca).toUpperCase();
+        nivelConfiancaAtual = {
+          nivel: nv,
+          rotulo: nv.charAt(0) + nv.slice(1).toLowerCase(),
+          o_que_falta: [],
+        };
+        numeroContaAtual = empCache.numero_conta || empCache.id || '';
+        const badgeNivelAdm = document.getElementById('kpi-nivel-confianca');
+        if (badgeNivelAdm) {
+          badgeNivelAdm.innerHTML = `Nível de Confiança: ${seloNivel(nv)}`;
+        }
+      }
       document.getElementById('mp-faturamento').value = fat;
       document.getElementById('mp-saldo-medio').value = caixa;
       document.getElementById('visao-admin').style.display = 'none';

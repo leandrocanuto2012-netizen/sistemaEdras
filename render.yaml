@@ -11,9 +11,21 @@ services:
         generateValue: true
       - key: DATABASE_URL
         sync: false
-      - key: MP_ACCESS_TOKEN
+      - key: PAGAMENTO_PROVIDER
+        value: inter
+      - key: PAGAMENTO_AMBIENTE
+        value: producao
+      - key: PAGAMENTO_CLIENT_ID
         sync: false
-      - key: MP_WEBHOOK_SECRET
+      - key: PAGAMENTO_CLIENT_SECRET
         sync: false
-      - key: PIX_AUTOMATICO_PROVIDER
-        value: mercadopago
+      - key: PAGAMENTO_CERT_PEM
+        sync: false
+      - key: PAGAMENTO_KEY_PEM
+        sync: false
+      - key: PAGAMENTO_PIX_CHAVE
+        sync: false
+      - key: PAGAMENTO_CONTA_CORRENTE
+        sync: false
+      - key: PAGAMENTO_AGENCIA
+        sync: false
