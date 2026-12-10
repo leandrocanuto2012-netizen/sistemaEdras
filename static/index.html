@@ -7,7 +7,10 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     :root {
-      --bg-main: #f8fafc;
+      /* Fundo do EDRAS em dois azuis: topo azul igual ao do site (#070a12)
+         e o fundo geral num azul bem claro, quase branco (#eaf3fe).
+         A tela de login (#tela-login) fica como está. */
+      --bg-main: #eaf3fe;
       --bg-card: #ffffff;
       --bg-box: #f1f5f9;
       --border: #e2e8f0;
@@ -100,10 +103,10 @@
       line-height: 1.45;
     }
 
-    /* TOPBAR LIMPA */
+    /* TOPBAR — azul do site (#070a12), igual ao topo do site público */
     .topbar {
-      background: var(--bg-card);
-      border-bottom: 1px solid var(--border);
+      background: #070a12;
+      border-bottom: 1px solid rgba(255, 255, 255, .11);
       padding: 14px 24px;
       display: flex;
       flex-wrap: wrap;
@@ -115,6 +118,8 @@
       z-index: 50;
       box-shadow: var(--shadow-sm);
     }
+    .topbar .brand { color: #f8fafc; }
+    .topbar .brand-lcadvisory { color: #c7a66a; }
     .brand {
       font-weight: 800;
       font-size: 20px;

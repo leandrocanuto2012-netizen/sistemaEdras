@@ -28,6 +28,7 @@ por padrão quando o usuário não tem perfil no banco; o controle de perfil
 aqui é uma camada a mais, não a única. Manter usuarios.perfil atualizado.
 """
 import base64
+import hashlib
 import json
 import os
 import re
@@ -370,6 +371,118 @@ def lead_completo_publico():
             "lead_id": lead_id,
             "mensagem": "Cadastro completo recebido. A equipe EDRAS vai entrar em contato para preparar o seu relatório 360°.",
         }), 201
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+# ============================================================================
+# CONTRATO DE ADESÃO PÚBLICO — assinatura digital após o cadastro (sem login)
+# ============================================================================
+MAX_ASSINATURA_TEXTO = 700 * 1024  # ~700 KB de texto (base64 ou nome digitado)
+
+
+@planejamento_bp.route("/api/public/contrato-assinar", methods=["POST", "OPTIONS"])
+def contrato_assinar_publico():
+    """Registra a assinatura digital do Contrato de Adesão EDRAS 360°.
+
+    Público, como os endpoints de lead: a página static/contrato-adesao.html
+    envia lead_id (opcional), nome, documento, email, tipo_assinatura
+    (desenho/digitada/upload), assinatura (base64 da imagem ou nome
+    digitado) e aceite_lgpd. Gera protocolo e hash SHA-256 de integridade
+    e grava tudo em leads_site.dados_completos.contrato_adesao, sem tocar
+    no restante dos dados do lead. Sem lead_id, registra só o protocolo
+    e o hash na resposta (não há lead para vincular).
+    """
+    if request.method == "OPTIONS":
+        return jsonify({"ok": True}), 200
+    data = request.get_json(silent=True) or {}
+    lead_id = data.get("lead_id")
+    nome = (data.get("nome") or "").strip()
+    documento = (data.get("documento") or "").strip()
+    email = (data.get("email") or "").strip().lower()
+    tipo = (data.get("tipo_assinatura") or "").strip()
+    assinatura = data.get("assinatura") or ""
+    aceite_lgpd = bool(data.get("aceite_lgpd"))
+
+    if lead_id is not None:
+        try:
+            lead_id = int(lead_id)
+        except (TypeError, ValueError):
+            return jsonify({"erro": "lead_id inválido."}), 400
+    if len(nome) < 2:
+        return jsonify({"erro": "Informe seu nome completo."}), 400
+    if not EMAIL_RE.match(email):
+        return jsonify({"erro": "Informe um e-mail válido."}), 400
+    if tipo not in {"desenho", "digitada", "upload"}:
+        return jsonify({"erro": "Tipo de assinatura inválido."}), 400
+    if not isinstance(assinatura, str) or not assinatura.strip():
+        return jsonify({"erro": "Envie a assinatura (desenho, nome digitado ou imagem)."}), 400
+    if len(assinatura) > MAX_ASSINATURA_TEXTO:
+        return jsonify({"erro": "Assinatura muito grande (máximo ~700 KB)."}), 400
+    if not aceite_lgpd:
+        return jsonify({"erro": "É necessário aceitar o termo LGPD para assinar o contrato."}), 400
+
+    agora = datetime.now()
+    data_iso = agora.isoformat(timespec="seconds")
+    # Sufixo aleatório de 4 dígitos: duas assinaturas no mesmo segundo
+    # para o mesmo lead não podem gerar o mesmo protocolo.
+    seq = int.from_bytes(os.urandom(2), "big") % 10000
+    protocolo = "EDRAS-%s-%s-%04d" % (
+        agora.strftime("%Y%m%d"),
+        str(lead_id) if lead_id is not None else "AVULSO",
+        seq,
+    )
+    hash_base = "|".join([
+        str(lead_id or ""), nome, documento, email, tipo, data_iso,
+        "EDRAS360-CONTRATO-ADESAO",
+    ])
+    hash_assinatura = hashlib.sha256(hash_base.encode("utf-8")).hexdigest()
+
+    contrato = {
+        "protocolo": protocolo,
+        "hash": hash_assinatura,
+        "tipo_assinatura": tipo,
+        "nome": nome,
+        "documento": documento,
+        "email": email,
+        "data_assinatura": data_iso,
+        "aceite_lgpd": True,
+    }
+    if tipo in {"desenho", "upload"}:
+        contrato["assinatura_base64"] = assinatura
+    else:
+        contrato["assinatura_digitada"] = assinatura
+
+    if lead_id is None:
+        return jsonify({"ok": True, "protocolo": protocolo, "hash": hash_assinatura}), 201
+
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            if not _coluna_dados_completos(cur):
+                return jsonify({"erro": (
+                    "Migração pendente: rode sql/supabase_lead_completo.sql "
+                    "no Supabase (depois de sql/supabase_cadastro_sucessao_fiscal.sql)."
+                )}), 503
+            cur.execute(
+                "SELECT id, dados_completos FROM public.leads_site WHERE id = %s",
+                (lead_id,),
+            )
+            lead = cur.fetchone()
+            if not lead:
+                return jsonify({"erro": "Cadastro (lead) não encontrado."}), 404
+            dados = lead.get("dados_completos") or {}
+            if not isinstance(dados, dict):
+                dados = {}
+            dados["contrato_adesao"] = contrato
+            cur.execute(
+                "UPDATE public.leads_site SET dados_completos = %s::jsonb WHERE id = %s",
+                (json.dumps(dados), lead_id),
+            )
+            conn.commit()
+        return jsonify({"ok": True, "protocolo": protocolo, "hash": hash_assinatura}), 201
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
 

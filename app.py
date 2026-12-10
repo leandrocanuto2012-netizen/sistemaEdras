@@ -127,6 +127,15 @@ def site_publico():
     return jsonify({"erro": "site.html não encontrado em static/site.html"}), 404
 
 
+@app.route("/contrato-adesao")
+def contrato_adesao():
+    caminho = os.path.join("static", "contrato-adesao.html")
+    if os.path.exists(caminho):
+        with open(caminho, "r", encoding="utf-8") as f:
+            return f.read(), 200, {"Content-Type": "text/html; charset=utf-8"}
+    return jsonify({"erro": "contrato-adesao.html não encontrado em static/contrato-adesao.html"}), 404
+
+
 @app.route("/health")
 def health():
     return jsonify({"status": "ok"}), 200
