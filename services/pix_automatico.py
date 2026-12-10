@@ -1,28 +1,25 @@
 """Pix Automático (Pix recorrente) — ponto de integração com o PSP.
 
-Provedor vigente (decisão LEANDRO1, 2026-12-10): **Banco Inter** — o
-Mercado Pago saiu (ele teve problema com ele) e o InfinitePay não tem
-API de cobrança recorrente (só link de pagamento único, sem Pix
-Automático). O Inter implementa o Pix Automático do Banco Central via
-API: recorrência (Jornada 2, por QR Code) + cobrança recorrente mensal.
+Provedor vigente (decisão LEANDRO1, 2026-12-10 15:40): **Mercado Pago** —
+o Inter não aceita a conta MEI dele e a conta PJ dele é no Mercado Pago.
+Antes disso o provedor chegou a ser o Inter (commit e2348d8a); o
+InfinitePay não tem API de cobrança recorrente (só link de pagamento
+único).
 
 Modelo comercial (decisão LEANDRO1, 2026-12-10): 6 meses grátis; depois
-R$ 9,90/mês por empresa, cobrado via Pix Automático.
+R$ 9,90/mês por empresa, cobrado via assinatura recorrente
+(preapproval) do Mercado Pago.
 
 Variáveis de ambiente — NOMES GENÉRICOS, sem nome de banco/provedor
 (decisão LEANDRO1, 2026-12-10 14:06: trocar de provedor depois não pode
 exigir renomear variável; o provedor entra só como VALOR de
 ``PAGAMENTO_PROVIDER``):
 
-- ``PAGAMENTO_PROVIDER=inter``
-- ``PAGAMENTO_CLIENT_ID`` + ``PAGAMENTO_CLIENT_SECRET`` — credenciais
-  OAuth2 do portal de desenvolvedores do Inter (conta PJ).
-- ``PAGAMENTO_CERT_PEM`` + ``PAGAMENTO_KEY_PEM`` — certificado mTLS do
-  Inter (conteúdo PEM, gerado no portal; validade 1 ano).
-- ``PAGAMENTO_PIX_CHAVE`` — chave Pix da conta PJ do Inter que recebe.
-- ``PAGAMENTO_AMBIENTE=producao`` (ou ``sandbox`` para testes).
-- ``PAGAMENTO_CONTA_CORRENTE`` + ``PAGAMENTO_AGENCIA`` (opcional) —
-  conta do recebedor usada na cobrança recorrente mensal.
+- ``PAGAMENTO_PROVIDER=mercadopago``
+- ``PAGAMENTO_ACCESS_TOKEN`` — Access Token da aplicação no painel de
+  desenvolvedores do Mercado Pago (conta PJ).
+- ``PAGAMENTO_WEBHOOK_SECRET`` — segredo de assinatura dos webhooks do
+  Mercado Pago (configurado no painel, em Webhooks).
 
 Como funciona HOJE (sem credencial configurada):
 - o cadastro / contrato registra a AUTORIZAÇÃO do cliente (CPF +
@@ -33,216 +30,58 @@ Como funciona HOJE (sem credencial configurada):
   tentada;
 - nada neste módulo finge integração ao vivo.
 
-Fluxo com o PSP configurado (Banco Inter, Pix Automático — Jornada 2):
-1. ``criar_recorrencia_pix_automatico``: ``POST /locrec`` (cria a
-   location da recorrência) → ``POST /rec`` (cria a recorrência mensal
-   de R$ 9,90, início no fim do trial) → ``GET /rec/{idRec}`` devolve
-   ``dadosQR.pixCopiaECola`` — o pagador lê o QR no app do banco dele e
-   autoriza a recorrência. O Inter avisa o webhook
-   (``/api/saas/pagamento/webhook/rec``) quando o status muda.
-2. Cobrança mensal (trabalho futuro, após o trial): com a recorrência
-   ``APROVADA``, ``criar_cobranca_recorrente`` cria a cobrança do ciclo
-   (``PUT /cobr/{txid}``) de 2 a 10 dias antes do vencimento.
+Com o PSP configurado, ``criar_preapproval`` cria a assinatura
+recorrente no Mercado Pago e devolve o ``init_point``: o pagador conclui
+a autorização (escolhendo o Pix) na página do Mercado Pago, e o Mercado
+Pago avisa o webhook (``/api/saas/mercadopago/webhook``) quando a
+autorização é aprovada. O valor da primeira cobrança é R$ 9,90 e o
+início é o fim do trial (6 meses). A cobrança mensal é feita pelo
+próprio Mercado Pago (a preapproval cobra todo mês sozinha) — não há
+trabalho agendado mensal no EDRAS.
 
 Compra Antecipada (plano ANTECIPADO): pagamento ÚNICO de R$ 30,00 via
-Pix, criado por ``criar_pagamento_pix_unico`` — ``PUT /cob/{txid}`` +
-``GET /loc/{id}/qrcode`` — devolve o QR Code copia-e-cola e a imagem do
-QR Code para o cliente pagar. A confirmação chega pelo webhook Pix
-(``/api/saas/pagamento/webhook/pix``), que resolve a cobrança com
-``buscar_cobranca_pix`` e ativa 12 meses isentos.
+Pix, criado por ``criar_pagamento_pix_unico`` — devolve o QR Code
+copia-e-cola e a imagem do QR Code para o cliente pagar. A confirmação
+chega pelo webhook (tipo ``payment``), que resolve o pagamento com
+``buscar_pagamento`` e ativa 12 meses isentos.
 
-Webhooks do Inter: NÃO têm assinatura HMAC — a validação é por consulta
-à API (o webhook só diz "mudou"; o status verdadeiro vem de
-``GET /rec/{idRec}`` / ``GET /cobr/{txid}`` / ``GET /cob/{txid}``).
-Registrar no portal do Inter (ver ``registrar_webhooks``):
-``PUT /webhookrec`` e ``PUT /webhookcobr`` apontando para
-``https://sistemaedras.onrender.com/api/saas/pagamento/webhook`` e
-``PUT /pix/v2/webhook/{chave}`` com a mesma URL base.
-
-Fontes (API real documentada, lida em 2026-12-10): especificação
-OpenAPI do Pix Automático do Banco Inter (base
-``https://cdpj.partners.bancointer.com.br/pix/v2``; sandbox
-``https://cdpj-sandbox.partners.uatinter.co/pix/v2``) e API Pix do BCB
-(Cobrança Imediata — ``POST /cob``, ``GET /loc/{id}/qrcode``).
+Webhook: o Mercado Pago assina as notificações com HMAC-SHA256
+(``x-signature: ts=<ts>,v1=<hmac>`` + ``x-request-id``). A assinatura é
+verificada com ``PAGAMENTO_WEBHOOK_SECRET`` antes de qualquer mudança
+de estado; sem o segredo configurado, NADA é processado (503).
+Registrar a URL no painel do Mercado Pago (Webhooks):
+``https://sistemaedras.onrender.com/api/saas/mercadopago/webhook``.
 """
+import hashlib
+import hmac
 import os
-import secrets
-import string
-import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import requests
 
 VALOR_MENSAL = 9.90
 VALOR_ANTECIPADO = 30.00
-
-# Bases do Banco Inter (produção / sandbox).
-_BASES_OAUTH = {
-    "producao": "https://cdpj.partners.bancointer.com.br",
-    "sandbox": "https://cdpj-sandbox.partners.uatinter.co",
-}
-
-# Cache do token OAuth2 (válido 60 min no Inter; renovamos com folga).
-_token_cache = {"token": None, "expira_em": None, "escopos": None}
-_cert_paths = None
-
-
-def _ambiente():
-    return (os.getenv("PAGAMENTO_AMBIENTE") or "producao").strip().lower()
-
-
-def _base_oauth():
-    return _BASES_OAUTH.get(_ambiente(), _BASES_OAUTH["producao"])
-
-
-def _base_pix():
-    return _base_oauth() + "/pix/v2"
+PAGAMENTO_API_BASE = "https://api.mercadopago.com"
 
 
 def provedor_configurado():
     """True somente quando há PSP e credencial para cobrar de verdade."""
     provedor = (os.getenv("PAGAMENTO_PROVIDER") or "").strip().lower()
-    if provedor != "inter":
+    if provedor != "mercadopago":
         return False
-    return bool(
-        (os.getenv("PAGAMENTO_CLIENT_ID") or "").strip()
-        and (os.getenv("PAGAMENTO_CLIENT_SECRET") or "").strip()
-        and (os.getenv("PAGAMENTO_CERT_PEM") or "").strip()
-        and (os.getenv("PAGAMENTO_KEY_PEM") or "").strip()
-        and (os.getenv("PAGAMENTO_PIX_CHAVE") or "").strip()
-    )
+    return bool((os.getenv("PAGAMENTO_ACCESS_TOKEN") or "").strip())
 
 
 def _exigir_configurado():
-    if (os.getenv("PAGAMENTO_PROVIDER") or "").strip().lower() != "inter":
+    if (os.getenv("PAGAMENTO_PROVIDER") or "").strip().lower() != "mercadopago":
         raise RuntimeError(
-            "Pagamento não configurado: defina PAGAMENTO_PROVIDER=inter "
+            "Pagamento não configurado: defina PAGAMENTO_PROVIDER=mercadopago "
             "no Render."
         )
-    faltando = [
-        nome
-        for nome in (
-            "PAGAMENTO_CLIENT_ID",
-            "PAGAMENTO_CLIENT_SECRET",
-            "PAGAMENTO_CERT_PEM",
-            "PAGAMENTO_KEY_PEM",
-            "PAGAMENTO_PIX_CHAVE",
-        )
-        if not (os.getenv(nome) or "").strip()
-    ]
-    if faltando:
+    if not (os.getenv("PAGAMENTO_ACCESS_TOKEN") or "").strip():
         raise RuntimeError(
-            "Pagamento não configurado: falta(m) no Render: "
-            + ", ".join(faltando)
-            + "."
+            "Pagamento não configurado: PAGAMENTO_ACCESS_TOKEN ausente no Render."
         )
-
-
-def _caminhos_certificado():
-    """Grava o certificado mTLS (PEM das variáveis) em arquivos 0600.
-
-    O ``requests`` precisa de caminhos de arquivo para o mTLS; o
-    conteúdo PEM nunca vai para log nem para o repositório.
-    """
-    global _cert_paths
-    if _cert_paths:
-        return _cert_paths
-    cert_pem = (os.getenv("PAGAMENTO_CERT_PEM") or "").strip()
-    key_pem = (os.getenv("PAGAMENTO_KEY_PEM") or "").strip()
-    if not cert_pem or not key_pem:
-        raise RuntimeError(
-            "Pagamento não configurado: PAGAMENTO_CERT_PEM / "
-            "PAGAMENTO_KEY_PEM ausentes no Render."
-        )
-    cert_path = tempfile.NamedTemporaryFile(
-        prefix="edras-inter-cert-", suffix=".pem", delete=False
-    )
-    key_path = tempfile.NamedTemporaryFile(
-        prefix="edras-inter-key-", suffix=".pem", delete=False
-    )
-    try:
-        os.chmod(cert_path.name, 0o600)
-        os.chmod(key_path.name, 0o600)
-        cert_path.write(cert_pem.encode("utf-8"))
-        key_path.write(key_pem.encode("utf-8"))
-    finally:
-        cert_path.close()
-        key_path.close()
-    _cert_paths = (cert_path.name, key_path.name)
-    return _cert_paths
-
-
-def _obter_token(escopos):
-    """Token OAuth2 client_credentials do Inter (mTLS + 60 min).
-
-    ``escopos`` é a lista de escopos da operação (ex.: ["rec.write"]).
-    O token é reutilizado até 5 min antes de expirar.
-    """
-    _exigir_configurado()
-    chave = " ".join(sorted(escopos))
-    agora = datetime.now(timezone.utc)
-    if (
-        _token_cache["token"]
-        and _token_cache["escopos"] == chave
-        and _token_cache["expira_em"]
-        and agora < _token_cache["expira_em"]
-    ):
-        return _token_cache["token"]
-    client_id = (os.getenv("PAGAMENTO_CLIENT_ID") or "").strip()
-    client_secret = (os.getenv("PAGAMENTO_CLIENT_SECRET") or "").strip()
-    resp = requests.post(
-        _base_oauth() + "/oauth/v2/token",
-        data={
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "grant_type": "client_credentials",
-            "scope": chave,
-        },
-        cert=_caminhos_certificado(),
-        timeout=30,
-    )
-    if resp.status_code != 200:
-        raise RuntimeError(
-            "Inter recusou a autenticação OAuth2 "
-            f"(HTTP {resp.status_code}). Verifique PAGAMENTO_CLIENT_ID / "
-            "PAGAMENTO_CLIENT_SECRET e o certificado mTLS no Render."
-        )
-    dados = resp.json()
-    token = dados.get("access_token") or ""
-    if not token:
-        raise RuntimeError("Inter não devolveu access_token na autenticação.")
-    _token_cache.update(
-        {
-            "token": token,
-            "escopos": chave,
-            "expira_em": agora + timedelta(seconds=55 * 60),
-        }
-    )
-    return token
-
-
-def _chamar(metodo, caminho, escopos, corpo=None):
-    """Chamada autenticada (OAuth2 + mTLS) à API Pix do Inter."""
-    token = _obter_token(escopos)
-    resp = requests.request(
-        metodo,
-        _base_pix() + caminho,
-        headers={
-            "Authorization": "Bearer " + token,
-            "Content-Type": "application/json",
-        },
-        json=corpo,
-        cert=_caminhos_certificado(),
-        timeout=30,
-    )
-    return resp
-
-
-def _gerar_txid(prefixo="EDRAS"):
-    """txid único do recebedor: 26–35 caracteres alfanuméricos (BCB)."""
-    alfabeto = string.ascii_uppercase + string.digits
-    resto = "".join(secrets.choice(alfabeto) for _ in range(25))
-    return (prefixo + resto)[:30]
 
 
 def _tabela_autorizacoes_existe(cur):
@@ -262,7 +101,7 @@ def registrar_autorizacao(cur, empresa_id, usuario_id, cpf, origem):
     guarda o consentimento nos dados do lead) e o status volta
     "SEM_TABELA".
     """
-    psp = "inter" if provedor_configurado() else "NENHUM"
+    psp = "mercadopago" if provedor_configurado() else "NENHUM"
     if not _tabela_autorizacoes_existe(cur):
         return {
             "registrada": False,
@@ -292,254 +131,205 @@ def registrar_autorizacao(cur, empresa_id, usuario_id, cpf, origem):
     }
 
 
-def criar_recorrencia_pix_automatico(empresa_id, devedor_nome, devedor_cpf,
-                                     trial_fim=None):
-    """Cria a recorrência do Pix Automático no Inter (Jornada 2, por QR).
+def criar_preapproval(empresa_id, payer_email, trial_fim=None):
+    """Cria a assinatura recorrente no Mercado Pago.
 
     Levanta RuntimeError quando o PSP não está configurado — o chamador
     deve tratar como "Pix Automático pendente de configuração" e manter a
     assinatura em TRIAL, sem fingir cobrança ativa.
 
-    Passos: ``POST /locrec`` → ``POST /rec`` (mensal, R$ 9,90, início no
-    fim do trial) → ``GET /rec/{idRec}`` (``dadosQR.pixCopiaECola``).
-    Retorna {"recorrencia_id", "qr_code", "qr_code_copia_e_cola",
-    "status"}. O pagador lê o QR no app do banco dele e autoriza; o
-    Inter avisa o webhook ``/api/saas/pagamento/webhook/rec``.
+    Retorna {"init_point": str, "preapproval_id": str}.
+    O pagador conclui a autorização no init_point (escolhendo o Pix); o
+    Mercado Pago notifica o webhook com o status da preapproval. A
+    cobrança mensal de R$ 9,90 é feita pelo próprio Mercado Pago a
+    partir do fim do trial.
     """
     _exigir_configurado()
-    cpf = "".join(c for c in (devedor_cpf or "") if c.isdigit())
-    if len(cpf) != 11:
-        raise RuntimeError(
-            "Pix Automático: CPF do responsável inválido (11 dígitos)."
-        )
+    token = (os.getenv("PAGAMENTO_ACCESS_TOKEN") or "").strip()
+
+    auto_recurring = {
+        "frequency": 1,
+        "frequency_type": "months",
+        "transaction_amount": VALOR_MENSAL,
+        "currency_id": "BRL",
+    }
     if trial_fim is not None:
         fim = trial_fim
         if fim.tzinfo is None:
             fim = fim.replace(tzinfo=timezone.utc)
-        data_inicial = fim.astimezone(timezone.utc).date().isoformat()
-    else:
-        data_inicial = datetime.now(timezone.utc).date().isoformat()
-    # A data inicial não pode estar no passado.
-    hoje = datetime.now(timezone.utc).date().isoformat()
-    if data_inicial < hoje:
-        data_inicial = hoje
+        auto_recurring["start_date"] = fim.astimezone(timezone.utc).isoformat()
 
-    resp_loc = _chamar("POST", "/locrec", ["payloadlocationrec.write"])
-    if resp_loc.status_code not in (200, 201):
-        raise RuntimeError(
-            "Inter recusou a criação da location da recorrência "
-            f"(HTTP {resp_loc.status_code})."
-        )
-    loc_id = (resp_loc.json() or {}).get("id")
-    if not loc_id:
-        raise RuntimeError("Inter não devolveu o id da location (locrec).")
-
-    corpo_rec = {
-        "vinculo": {
-            "contrato": "EDRAS360",
-            "devedor": {
-                "nome": (devedor_nome or "Cliente EDRAS 360")[:140],
-                "cpf": cpf,
-            },
-            "objeto": "Assinatura EDRAS 360",
-        },
-        "calendario": {
-            "dataInicial": data_inicial,
-            "periodicidade": "MENSAL",
-        },
-        "valor": {"valorRec": f"{VALOR_MENSAL:.2f}"},
-        "politicaRetentativa": "PERMITE_3R_7D",
-        "loc": loc_id,
+    base_url = (os.getenv("APP_BASE_URL") or "").strip().rstrip("/")
+    payload = {
+        "reason": "Assinatura EDRAS 360° — R$ 9,90/mês por empresa",
+        "auto_recurring": auto_recurring,
+        "payer_email": payer_email,
+        "external_reference": str(empresa_id),
+        "status": "pending",
     }
-    resp_rec = _chamar("POST", "/rec", ["rec.write"], corpo_rec)
-    if resp_rec.status_code not in (200, 201):
-        raise RuntimeError(
-            "Inter recusou a criação da recorrência do Pix Automático "
-            f"(HTTP {resp_rec.status_code})."
-        )
-    dados_rec = resp_rec.json() or {}
-    id_rec = str(dados_rec.get("idRec") or "")
-    if not id_rec:
-        raise RuntimeError("Inter não devolveu o idRec da recorrência.")
+    if base_url:
+        payload["back_url"] = base_url + "/entrar?assinatura=ok"
 
-    # QR composto da recorrência (Jornada 2 — sem txid).
-    resp_qr = _chamar("GET", f"/rec/{id_rec}", ["rec.read"])
-    qr_code = ""
-    if resp_qr.status_code == 200:
-        qr_code = str(((resp_qr.json() or {}).get("dadosQR") or {}).get("pixCopiaECola") or "")
+    resp = requests.post(
+        PAGAMENTO_API_BASE + "/preapproval",
+        headers={
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+        },
+        json=payload,
+        timeout=30,
+    )
+    if resp.status_code not in (200, 201):
+        raise RuntimeError(
+            "Mercado Pago recusou a criação da assinatura recorrente "
+            f"(HTTP {resp.status_code})."
+        )
+    data = resp.json()
     return {
-        "recorrencia_id": id_rec,
-        "qr_code": qr_code,
-        "qr_code_copia_e_cola": qr_code,
-        "status": str(dados_rec.get("status") or "CRIADA"),
+        "init_point": data.get("init_point") or "",
+        "preapproval_id": str(data.get("id") or ""),
     }
 
 
-def buscar_recorrencia(id_rec):
-    """Consulta uma recorrência no Inter (validação do webhook /rec).
+def verificar_assinatura_webhook(request):
+    """Valida a assinatura HMAC do webhook do Mercado Pago.
 
-    Levanta RuntimeError sem credencial configurada. Retorna o JSON da
-    recorrência (com status) ou None se não achada.
+    O Mercado Pago envia ``x-signature: ts=<ts>,v1=<hmac>`` e
+    ``x-request-id``; o manifesto assinado é
+    ``id=<data.id>;request-id=<x-request-id>;ts=<ts>`` com HMAC-SHA256
+    usando o PAGAMENTO_WEBHOOK_SECRET (docs do Mercado Pago, validação
+    de notificações webhook).
+
+    Retorna True quando a assinatura confere. Levanta RuntimeError quando
+    o segredo não está configurado — nesse caso o webhook NÃO deve
+    processar a notificação.
     """
-    _exigir_configurado()
-    resp = _chamar("GET", f"/rec/{id_rec}", ["rec.read"])
-    if resp.status_code == 404:
-        return None
-    if resp.status_code != 200:
+    secret = (os.getenv("PAGAMENTO_WEBHOOK_SECRET") or "").strip()
+    if not secret:
         raise RuntimeError(
-            f"Inter devolveu HTTP {resp.status_code} ao buscar a recorrência."
+            "Webhook não configurado: PAGAMENTO_WEBHOOK_SECRET ausente no Render."
         )
-    return resp.json()
+    assinatura = request.headers.get("x-signature", "")
+    partes = {}
+    for pedaco in assinatura.split(","):
+        if "=" in pedaco:
+            chave, valor = pedaco.split("=", 1)
+            partes[chave.strip()] = valor.strip()
+    ts = partes.get("ts", "")
+    v1 = partes.get("v1", "")
+    request_id = request.headers.get("x-request-id", "")
+    corpo = request.get_json(silent=True) or {}
+    data_id = str((corpo.get("data") or {}).get("id") or corpo.get("id") or "")
+    if not ts or not v1 or not data_id:
+        return False
+    manifesto = f"id={data_id};request-id={request_id};ts={ts}"
+    esperado = hmac.new(
+        secret.encode("utf-8"), manifesto.encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+    return hmac.compare_digest(esperado, v1)
 
 
 def criar_pagamento_pix_unico(empresa_id, payer_email, valor=30.00,
                               descricao="Compra Antecipada EDRAS 360° — 12 meses",
                               external_reference=None):
-    """Cria um pagamento ÚNICO via Pix no Inter (plano ANTECIPADO).
+    """Cria um pagamento ÚNICO via Pix no Mercado Pago (plano ANTECIPADO).
 
     Levanta RuntimeError quando o PSP não está configurado — o chamador
     deve tratar como "pagamento pendente de configuração" e manter a
     assinatura em AGUARDANDO_PAGAMENTO, sem fingir cobrança ativa.
 
     ``external_reference`` identifica a assinatura no webhook (o chamador
-    passa "ANTECIPADO:<assinatura_id>"); o txid gerado aqui é gravado
-    como ``psp_pagamento_id`` da assinatura e é ele que o webhook Pix
-    usa para resolver o pagamento. Retorna {"payment_id" (txid),
-    "qr_code", "qr_code_base64", "status"}.
+    passa "ANTECIPADO:<assinatura_id>"); sem ele, usa a empresa.
+    Retorna {"payment_id", "qr_code", "qr_code_base64", "status"}.
     """
     _exigir_configurado()
-    txid = _gerar_txid()
-    corpo = {
-        "calendario": {"expiracao": 604800},  # 7 dias (tolerância p/ pagar)
-        "valor": {"original": f"{float(valor):.2f}"},
-        "chave": (os.getenv("PAGAMENTO_PIX_CHAVE") or "").strip(),
-        "solicitacaoPagador": (descricao or "")[:140],
+    token = (os.getenv("PAGAMENTO_ACCESS_TOKEN") or "").strip()
+    return _criar_pagamento_pix_unico(token, empresa_id, payer_email,
+                                      valor, descricao, external_reference)
+
+
+def _criar_pagamento_pix_unico(token, empresa_id, payer_email, valor,
+                               descricao, external_reference=None):
+    payload = {
+        "transaction_amount": float(valor),
+        "description": descricao,
+        "payment_method_id": "pix",
+        "payer": {"email": payer_email},
+        "external_reference": external_reference or str(empresa_id),
     }
-    resp = _chamar("PUT", f"/cob/{txid}", ["cob.write"], corpo)
+    resp = requests.post(
+        PAGAMENTO_API_BASE + "/v1/payments",
+        headers={
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+            "X-Idempotency-Key": f"edras-antecipado-{empresa_id}-{payer_email}",
+        },
+        json=payload,
+        timeout=30,
+    )
     if resp.status_code not in (200, 201):
         raise RuntimeError(
-            "Inter recusou a criação do pagamento Pix "
+            "Mercado Pago recusou a criação do pagamento Pix "
             f"(HTTP {resp.status_code})."
         )
-    dados = resp.json() or {}
-    loc = dados.get("loc") or {}
-    loc_id = loc.get("id")
-    qr_code = ""
-    qr_base64 = ""
-    if loc_id:
-        resp_qr = _chamar("GET", f"/loc/{loc_id}/qrcode", ["cob.read"])
-        if resp_qr.status_code == 200:
-            dados_qr = resp_qr.json() or {}
-            qr_code = str(dados_qr.get("qrcode") or "")
-            qr_base64 = str(dados_qr.get("imagemQrcode") or "")
+    data = resp.json()
+    poi = (data.get("point_of_interaction") or {}).get("transaction_data") or {}
     return {
-        "payment_id": txid,
-        "qr_code": qr_code,
-        "qr_code_base64": qr_base64,
-        "status": str(dados.get("status") or "ATIVA"),
+        "payment_id": str(data.get("id") or ""),
+        "qr_code": poi.get("qr_code") or "",
+        "qr_code_base64": poi.get("qr_code_base64") or "",
+        "status": str(data.get("status") or ""),
     }
 
 
-def buscar_cobranca_pix(txid):
-    """Consulta uma cobrança Pix imediata no Inter (webhook /pix).
+def buscar_pagamento(payment_id):
+    """Busca um pagamento no Mercado Pago (para o webhook).
+
+    Levanta RuntimeError sem credencial configurada. Retorna o JSON do
+    pagamento (com status e external_reference) ou None se não achado.
+    """
+    token = (os.getenv("PAGAMENTO_ACCESS_TOKEN") or "").strip()
+    if not token:
+        raise RuntimeError(
+            "Consulta ao Mercado Pago indisponível: PAGAMENTO_ACCESS_TOKEN ausente."
+        )
+    resp = requests.get(
+        PAGAMENTO_API_BASE + f"/v1/payments/{payment_id}",
+        headers={"Authorization": "Bearer " + token},
+        timeout=30,
+    )
+    if resp.status_code == 404:
+        return None
+    if resp.status_code != 200:
+        raise RuntimeError(
+            f"Mercado Pago devolveu HTTP {resp.status_code} ao buscar o pagamento."
+        )
+    return resp.json()
+
+
+def buscar_preapproval(preapproval_id):
+    """Busca uma assinatura recorrente no Mercado Pago (para o webhook).
 
     Levanta RuntimeError sem credencial configurada. Retorna o JSON da
-    cobrança (com status e ``pix`` quando paga) ou None se não achada.
+    preapproval (com status) ou None se não achada.
     """
-    _exigir_configurado()
-    resp = _chamar("GET", f"/cob/{txid}", ["cob.read"])
+    token = (os.getenv("PAGAMENTO_ACCESS_TOKEN") or "").strip()
+    if not token:
+        raise RuntimeError(
+            "Consulta ao Mercado Pago indisponível: PAGAMENTO_ACCESS_TOKEN ausente."
+        )
+    resp = requests.get(
+        PAGAMENTO_API_BASE + f"/preapproval/{preapproval_id}",
+        headers={"Authorization": "Bearer " + token},
+        timeout=30,
+    )
     if resp.status_code == 404:
         return None
     if resp.status_code != 200:
         raise RuntimeError(
-            f"Inter devolveu HTTP {resp.status_code} ao buscar a cobrança Pix."
+            f"Mercado Pago devolveu HTTP {resp.status_code} ao buscar a preapproval."
         )
     return resp.json()
-
-
-def criar_cobranca_recorrente(id_rec, data_vencimento, valor=VALOR_MENSAL,
-                              txid=None, info_adicional=None):
-    """Cria a cobrança mensal de uma recorrência APROVADA (trabalho futuro).
-
-    É o passo mensal após o trial: o EDRAS deve chamar isto de 2 a 10
-    dias antes do vencimento de cada ciclo (regra do BCB). O chamador é
-    um trabalho agendado futuro — ainda não existe endpoint que o chame.
-    Retorna {"txid", "status"}.
-    """
-    _exigir_configurado()
-    txid = txid or _gerar_txid()
-    corpo = {
-        "idRec": id_rec,
-        "calendario": {"dataDeVencimento": data_vencimento},
-        "valor": {"original": f"{float(valor):.2f}"},
-        "ajusteDiaUtil": True,
-        "politicaRetentativa": "PERMITE_3R_7D",
-        "infoAdicional": (info_adicional or "Mensalidade EDRAS 360°")[:140],
-    }
-    conta = (os.getenv("PAGAMENTO_CONTA_CORRENTE") or "").strip()
-    if conta:
-        recebedor = {"conta": conta[:20], "tipoConta": "CORRENTE"}
-        agencia = (os.getenv("PAGAMENTO_AGENCIA") or "").strip()
-        if agencia:
-            recebedor["agencia"] = agencia[:4]
-        corpo["recebedor"] = recebedor
-    resp = _chamar("PUT", f"/cobr/{txid}", ["cobr.write"], corpo)
-    if resp.status_code not in (200, 201):
-        raise RuntimeError(
-            "Inter recusou a criação da cobrança recorrente "
-            f"(HTTP {resp.status_code})."
-        )
-    dados = resp.json() or {}
-    return {"txid": txid, "status": str(dados.get("status") or "CRIADA")}
-
-
-def buscar_cobranca_recorrente(txid):
-    """Consulta uma cobrança recorrente no Inter (webhook /cobr)."""
-    _exigir_configurado()
-    resp = _chamar("GET", f"/cobr/{txid}", ["cobr.read"])
-    if resp.status_code == 404:
-        return None
-    if resp.status_code != 200:
-        raise RuntimeError(
-            "Inter devolveu HTTP "
-            f"{resp.status_code} ao buscar a cobrança recorrente."
-        )
-    return resp.json()
-
-
-def registrar_webhooks(base_url):
-    """Registra os webhooks do Pix Automático no Inter (passo de setup).
-
-    ``base_url`` é a URL pública do app, ex.:
-    ``https://sistemaedras.onrender.com/api/saas/pagamento/webhook``.
-    O Inter chama ``{base_url}/rec``, ``{base_url}/cobr`` e
-    ``{base_url}/pix``. Rodar uma vez após configurar as credenciais
-    (ou registrar as mesmas URLs no portal do Inter). Retorna o resumo
-    por webhook. Levanta RuntimeError sem credencial.
-    """
-    _exigir_configurado()
-    base = (base_url or "").rstrip("/")
-    chave = (os.getenv("PAGAMENTO_PIX_CHAVE") or "").strip()
-    resultado = {}
-    for nome, caminho, escopos, corpo in (
-        ("rec", "/webhookrec", ["webhookrec.write"], {"webhookUrl": base}),
-        ("cobr", "/webhookcobr", ["webhookcobr.write"], {"webhookUrl": base}),
-    ):
-        resp = _chamar("PUT", caminho, escopos, corpo)
-        resultado[nome] = {
-            "http": resp.status_code,
-            "ok": resp.status_code in (200, 201),
-        }
-    if chave:
-        resp = _chamar(
-            "PUT", f"/webhook/{chave}", ["webhook.write"],
-            {"webhookUrl": base},
-        )
-        resultado["pix"] = {
-            "http": resp.status_code,
-            "ok": resp.status_code in (200, 201),
-        }
-    return resultado
 
 
 def status_pix_para_assinatura():

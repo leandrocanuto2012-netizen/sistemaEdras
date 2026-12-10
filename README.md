@@ -51,16 +51,16 @@ Dois planos, lado a lado no site público (`#plano`) e no portal de cadastro:
 
 - Catálogo em `services/saas.py:CATALOGO_PLANOS` (EDRAS360 e ANTECIPADO).
 - Migração do banco: `sql/04-plano-assinatura-pix.sql` (tabelas `planos`, `assinaturas`, `pix_automatico_autorizacoes`) e `sql/05-renomeia-colunas-psp.sql` (renomeia `mp_preapproval_id` → `psp_recorrencia_id` e `mp_payment_id` → `psp_pagamento_id`) — rodar no Supabase **depois** de sql/01, sql/02 e sql/03.
-- Endpoints SaaS (`routes/routes_saas.py`, blueprint `saas_bp` registrado em `app.py`): `GET /api/saas/planos`, `POST /api/saas/registro` (aceita `"plano": "EDRAS360" | "ANTECIPADO"`), `POST /api/saas/login`, `POST /api/saas/logout`, `GET /api/saas/sessao`, `POST /api/saas/alterar-senha`, `POST /api/saas/pix-automatico/ativar`, `POST /api/saas/antecipado/pagar` (gera o QR Code Pix de R$ 30,00) e os webhooks de pagamento `POST /api/saas/pagamento/webhook/rec`, `/cobr` e `/pix` (validação por consulta à API do Inter; pagamento aprovado de `ANTECIPADO:<id>` ativa 12 meses).
+- Endpoints SaaS (`routes/routes_saas.py`, blueprint `saas_bp` registrado em `app.py`): `GET /api/saas/planos`, `POST /api/saas/registro` (aceita `"plano": "EDRAS360" | "ANTECIPADO"`), `POST /api/saas/login`, `POST /api/saas/logout`, `GET /api/saas/sessao`, `POST /api/saas/alterar-senha`, `POST /api/saas/pix-automatico/ativar` (cria a preapproval e devolve o `init_point`), `POST /api/saas/antecipado/pagar` (gera o QR Code Pix de R$ 30,00) e o webhook `POST /api/saas/mercadopago/webhook` (assinatura HMAC verificada com `PAGAMENTO_WEBHOOK_SECRET`; pagamento aprovado de `ANTECIPADO:<id>` ativa 12 meses).
 - A conversão lead → cliente (ADM) e a assinatura do contrato criam a conta em `usuarios` (e-mail + senha ou senha temporária, que o cliente troca em `/api/saas/alterar-senha`), para o cliente conseguir entrar em `/entrar`.
 
 ### Pix Automático — configuração (obrigatório para cobrar ao vivo)
 
 Sem credencial de PSP, o fluxo **registra o consentimento e deixa o status `AGUARDANDO_PSP`** — nunca finge uma cobrança ao vivo. Para ativar:
 
-1. No Render → Environment, definir `PAGAMENTO_PROVIDER=inter` (já está em `render.yaml`), `PAGAMENTO_CLIENT_ID`, `PAGAMENTO_CLIENT_SECRET`, `PAGAMENTO_CERT_PEM`, `PAGAMENTO_KEY_PEM` (certificado mTLS do Inter) e `PAGAMENTO_PIX_CHAVE` (chave Pix da conta PJ do Inter).
-2. No portal do Inter, registrar os webhooks apontando para `https://sistemaedras.onrender.com/api/saas/pagamento/webhook`: `PUT /webhookrec` (→ `/rec`), `PUT /webhookcobr` (→ `/cobr`) e `PUT /pix/v2/webhook/{chave}` (→ `/pix`). Os webhooks do Inter não têm assinatura HMAC — a validação é por consulta à API.
-3. O Pix Automático recorrente é uma **recorrência** do Banco Inter (criada em `services/pix_automatico.py:criar_recorrencia_pix_automatico` — `POST /locrec` → `POST /rec` → `GET /rec/{idRec}` com o QR Code da Jornada 2, com início após o trial). O pagamento único da Compra Antecipada é um **pagamento Pix** (`criar_pagamento_pix_unico` — `PUT /cob/{txid}` + `GET /loc/{id}/qrcode`), com QR Code e copia-e-cola. A cobrança mensal (`criar_cobranca_recorrente`, `PUT /cobr/{txid}`) é chamada por um trabalho agendado futuro, de 2 a 10 dias antes de cada vencimento.
+1. No Render → Environment, definir `PAGAMENTO_PROVIDER=mercadopago` (já está em `render.yaml`), `PAGAMENTO_ACCESS_TOKEN` (Access Token da aplicação no painel de desenvolvedores do Mercado Pago, conta PJ) e `PAGAMENTO_WEBHOOK_SECRET` (segredo de assinatura dos webhooks, configurado no painel do Mercado Pago).
+2. No painel do Mercado Pago (Webhooks), registrar a URL `https://sistemaedras.onrender.com/api/saas/mercadopago/webhook`. O webhook é verificado por assinatura HMAC-SHA256 (`x-signature`) — sem o segredo configurado, nada é processado.
+3. O Pix Automático recorrente é uma **preapproval** do Mercado Pago (criada em `services/pix_automatico.py:criar_preapproval` — `POST /preapproval`, devolve o `init_point` para o pagador autorizar escolhendo o Pix, com início após o trial). A cobrança mensal de R$ 9,90 é feita pelo próprio Mercado Pago — não há trabalho agendado mensal no EDRAS. O pagamento único da Compra Antecipada é um **pagamento Pix** (`criar_pagamento_pix_unico` — `POST /v1/payments` com `payment_method_id=pix`), com QR Code e copia-e-cola.
 
 ## Nível de Confiança — Bronze / Prata / Ouro
 
@@ -142,7 +142,7 @@ python app.py               # abre em http://localhost:10000
 
 ## Deploy no Render
 
-O serviço `sistema-edras-360` faz deploy automático a partir da branch `main`. Variáveis de ambiente no painel do Render: `DATABASE_URL`, `SECRET_KEY`, `PAGAMENTO_PROVIDER`, `PAGAMENTO_CLIENT_ID`, `PAGAMENTO_CLIENT_SECRET`, `PAGAMENTO_CERT_PEM`, `PAGAMENTO_KEY_PEM` e `PAGAMENTO_PIX_CHAVE`. Detalhes em `docs/DEPLOY_RENDER_SUPABASE.md`.
+O serviço `sistema-edras-360` faz deploy automático a partir da branch `main`. Variáveis de ambiente no painel do Render: `DATABASE_URL`, `SECRET_KEY`, `PAGAMENTO_PROVIDER`, `PAGAMENTO_ACCESS_TOKEN` e `PAGAMENTO_WEBHOOK_SECRET`. Detalhes em `docs/DEPLOY_RENDER_SUPABASE.md`.
 
 ## LGPD e contrato de adesão
 

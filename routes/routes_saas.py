@@ -36,13 +36,13 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from services.nivel_confianca import calcular_nivel_confianca
 from services.pix_automatico import (
-    buscar_cobranca_pix,
-    buscar_cobranca_recorrente,
-    buscar_recorrencia,
+    buscar_pagamento,
+    buscar_preapproval,
     criar_pagamento_pix_unico,
-    criar_recorrencia_pix_automatico,
+    criar_preapproval,
     registrar_autorizacao,
     status_pix_para_assinatura,
+    verificar_assinatura_webhook,
 )
 from services.saas import (
     CATALOGO_PLANOS,
@@ -405,7 +405,7 @@ def registrar_empresa():
                 pagamento = {
                     "valor": PLANO_ANTECIPADO_VALOR,
                     "status": "PENDENTE",
-                    "motivo": "PSP não configurado — pague em /api/saas/antecipado/pagar após configurar o pagamento (Inter).",
+                    "motivo": "PSP não configurado — pague em /api/saas/antecipado/pagar após configurar o Mercado Pago.",
                 }
                 try:
                     cobranca = criar_pagamento_pix_unico(
@@ -603,13 +603,14 @@ def alterar_senha():
 @saas_bp.route("/api/saas/pix-automatico/ativar", methods=["POST", "OPTIONS"])
 @_login_necessario
 def ativar_pix_automatico():
-    """Cria a recorrência do Pix Automático no Inter e devolve o QR Code.
+    """Cria a autorização recorrente no PSP e devolve o link de conclusão.
 
-    Jornada 2: o cliente escaneia o QR no app do banco dele e autoriza o
-    débito mensal de R$ 9,90 (que só começa após os 6 meses grátis).
-    Usado quando a conta foi criada antes do PSP ser configurado (a
-    autorização ficou como AGUARDANDO_PSP). Sem PSP configurado, retorna
-    503 explicando o que falta — nunca finge cobrança ativa.
+    O pagador conclui a autorização no init_point do Mercado Pago
+    (escolhendo o Pix); a cobrança de R$ 9,90/mês só começa após os 6
+    meses grátis. Usado quando a conta foi criada antes do PSP ser
+    configurado (a autorização ficou como AGUARDANDO_PSP). Sem PSP
+    configurado, retorna 503 explicando o que falta — nunca finge
+    cobrança ativa.
     """
     if request.method == "OPTIONS":
         return jsonify({"ok": True}), 200
@@ -628,36 +629,8 @@ def ativar_pix_automatico():
                     trial_fim = datetime.fromisoformat(assinatura["trial_ate"])
                 except ValueError:
                     trial_fim = None
-            # Nome e CPF do responsável (da autorização registrada no cadastro).
-            nome = ctx["email"]
-            try:
-                cur.execute(
-                    "SELECT nome FROM public.usuarios WHERE id::text = %s LIMIT 1",
-                    (str(ctx["usuario_id"]),),
-                )
-                linha_usuario = cur.fetchone()
-                if linha_usuario and linha_usuario.get("nome"):
-                    nome = linha_usuario["nome"]
-            except Exception:
-                pass
-            cpf = ""
-            try:
-                if _tabela_existe(cur, "pix_automatico_autorizacoes"):
-                    cur.execute(
-                        """
-                        SELECT cpf FROM public.pix_automatico_autorizacoes
-                        WHERE empresa_id::text = %s
-                        ORDER BY criado_em DESC NULLS LAST LIMIT 1
-                        """,
-                        (str(ctx["empresa_id"]),),
-                    )
-                    linha_cpf = cur.fetchone()
-                    if linha_cpf:
-                        cpf = linha_cpf.get("cpf") or ""
-            except Exception:
-                pass
-            recorrencia = criar_recorrencia_pix_automatico(
-                ctx["empresa_id"], nome, cpf, trial_fim=trial_fim
+            preapproval = criar_preapproval(
+                ctx["empresa_id"], ctx["email"], trial_fim=trial_fim
             )
             col_rec, _col_pag = _colunas_psp(cur)
             if col_rec:
@@ -668,7 +641,7 @@ def ativar_pix_automatico():
                         atualizada_em = now()
                     WHERE id::text = %s
                     """,
-                    (recorrencia["recorrencia_id"], str(assinatura["id"])),
+                    (preapproval["preapproval_id"], str(assinatura["id"])),
                 )
             conn.commit()
     except RuntimeError as e:
@@ -677,13 +650,11 @@ def ativar_pix_automatico():
         return jsonify({"ok": False, "erro": str(e)}), 500
     return jsonify({
         "ok": True,
-        "recorrencia_id": recorrencia["recorrencia_id"],
-        "qr_code": recorrencia["qr_code"],
-        "qr_code_copia_e_cola": recorrencia["qr_code_copia_e_cola"],
+        "init_point": preapproval["init_point"],
+        "preapproval_id": preapproval["preapproval_id"],
         "mensagem": (
-            "Escaneie o QR Code do Pix Automático no app do seu banco para "
-            "autorizar o débito de R$ 9,90/mês. A cobrança só começa após "
-            "os 6 meses grátis."
+            "Conclua a autorização do Pix Automático no link do Mercado Pago. "
+            "A cobrança de R$ 9,90/mês só começa após os 6 meses grátis."
         ),
     }), 200
 
@@ -792,19 +763,14 @@ def criar_assinatura_adm():
 
 
 # ============================================================================
-# WEBHOOKS DE PAGAMENTO (Banco Inter — Pix Automático / Pix)
+# WEBHOOK DE PAGAMENTO (Mercado Pago — assinaturas recorrentes / Pix)
 #
-# O Inter NÃO assina os webhooks com HMAC: a notificação só diz "mudou".
-# A validação é por CONSULTA à API (GET /rec/{idRec}, GET /cobr/{txid},
-# GET /cob/{txid}) — aceitar o corpo da notificação sem conferir seria
-# ativar assinatura com um POST forjado. Sem credencial configurada,
-# NADA é processado.
+# A assinatura HMAC é verificada com PAGAMENTO_WEBHOOK_SECRET; sem o
+# segredo configurado, NADA é processado (503) — aceitar notificação sem
+# verificar seria ativar assinatura com um POST forjado.
 #
-# Registrar no portal do Inter (ou via services.pix_automatico:
-# registrar_webhooks): PUT /webhookrec e PUT /webhookcobr apontando para
-# https://sistemaedras.onrender.com/api/saas/pagamento/webhook, e
-# PUT /pix/v2/webhook/{chave} com a mesma URL base. O Inter chama
-# {base}/rec, {base}/cobr e {base}/pix.
+# Registrar no painel do Mercado Pago (Webhooks):
+# https://sistemaedras.onrender.com/api/saas/mercadopago/webhook
 # ============================================================================
 
 def _ativar_antecipado(cur, assinatura_id, txid):
@@ -832,150 +798,90 @@ def _ativar_antecipado(cur, assinatura_id, txid):
     )
 
 
-@saas_bp.route("/api/saas/pagamento/webhook/rec", methods=["POST"])
-def pagamento_webhook_rec():
-    """Webhook de recorrência do Pix Automático (Inter).
+@saas_bp.route("/api/saas/mercadopago/webhook", methods=["POST"])
+def mercadopago_webhook():
+    """Webhook do Mercado Pago (assinaturas recorrentes / Pix Automático).
 
-    Corpo: {"idRec", "status", "atualizacao": [...]}. O status verdadeiro
-    vem de GET /rec/{idRec}. APROVADA ativa a assinatura; REJEITADA /
-    CANCELADA / EXPIRADA cancela.
+    A assinatura HMAC é verificada com PAGAMENTO_WEBHOOK_SECRET; sem o
+    segredo configurado, NADA é processado (503) — aceitar notificação
+    sem verificar seria ativar assinatura com um POST forjado.
     """
+    try:
+        assinatura_ok = verificar_assinatura_webhook(request)
+    except RuntimeError as e:
+        return jsonify({"erro": str(e)}), 503
+    if not assinatura_ok:
+        return jsonify({"erro": "Assinatura do webhook inválida."}), 401
+
     payload = request.get_json(silent=True) or {}
-    id_rec = str(payload.get("idRec") or "")
-    if not id_rec:
-        return jsonify({"received": True}), 200
+    tipo = (payload.get("type") or "").lower()
+    dados = payload.get("data") or {}
+    data_id = str(dados.get("id") or "")
+
     try:
         with get_db() as conn, conn.cursor() as cur:
             if not _tabela_existe(cur, "assinaturas"):
                 return jsonify({
                     "erro": "Migração pendente: rode sql/04-plano-assinatura-pix.sql no Supabase.",
                 }), 503
-            row = _buscar_assinatura_por_psp(cur, "recorrencia", id_rec)
-            if not row:
-                return jsonify({"received": True}), 200
-            status = ""
-            try:
-                rec = buscar_recorrencia(id_rec)
-                if rec:
-                    status = str(rec.get("status") or "").upper()
-            except RuntimeError:
-                status = ""
-            if not status:
-                status = str(payload.get("status") or "").upper()
-            novo_status = novo_pix = None
-            if status == "APROVADA":
-                novo_status, novo_pix = "ATIVA", "ATIVA"
-            elif status in ("REJEITADA", "CANCELADA", "EXPIRADA"):
-                novo_status, novo_pix = "CANCELADA", "CANCELADA"
-            if novo_status:
-                cur.execute(
-                    """
-                    UPDATE public.assinaturas
-                    SET status = %s, pix_automatico_status = %s,
-                        atualizada_em = now()
-                    WHERE id::text = %s
-                    """,
-                    (novo_status, novo_pix, row["id"]),
-                )
-                conn.commit()
-    except Exception as e:
-        return jsonify({"erro": str(e)}), 500
-    return jsonify({"received": True}), 200
-
-
-@saas_bp.route("/api/saas/pagamento/webhook/cobr", methods=["POST"])
-def pagamento_webhook_cobr():
-    """Webhook de cobrança recorrente mensal (Inter).
-
-    Corpo: {"cobsr": [{txid, status, ...}]} (ou um único objeto). O
-    status verdadeiro vem de GET /cobr/{txid}. CONCLUIDA confirma o
-    pagamento do ciclo (a assinatura segue ATIVA); EXPIRADA / REJEITADA
-    fica para o trabalho de retentativa mensal (regra do BCB: até 3
-    retentativas em 7 dias) — este webhook não cancela a assinatura.
-    """
-    payload = request.get_json(silent=True) or {}
-    lista = payload.get("cobsr")
-    if isinstance(lista, dict):
-        lista = [lista]
-    if not isinstance(lista, list):
-        lista = [payload] if payload.get("txid") else []
-    try:
-        with get_db() as conn, conn.cursor() as cur:
-            if not _tabela_existe(cur, "assinaturas"):
-                return jsonify({
-                    "erro": "Migração pendente: rode sql/04-plano-assinatura-pix.sql no Supabase.",
-                }), 503
-            for item in lista:
-                txid = str((item or {}).get("txid") or "")
-                if not txid:
-                    continue
-                try:
-                    cobr = buscar_cobranca_recorrente(txid)
-                except RuntimeError:
-                    continue
-                if not cobr:
-                    continue
-                status = str(cobr.get("status") or "").upper()
-                id_rec = str(cobr.get("idRec") or "")
-                if status == "CONCLUIDA" and id_rec:
-                    row = _buscar_assinatura_por_psp(cur, "recorrencia", id_rec)
-                    if row:
+            if tipo == "preapproval" and data_id:
+                row = _buscar_assinatura_por_psp(cur, "recorrencia", data_id)
+                if row:
+                    # O corpo do webhook traz só o id; o status vem da
+                    # consulta à preapproval (quando há credencial).
+                    status_mp = str(dados.get("status") or payload.get("status") or "").lower()
+                    if not status_mp:
+                        try:
+                            preapproval = buscar_preapproval(data_id)
+                            if preapproval:
+                                status_mp = str(preapproval.get("status") or "").lower()
+                        except RuntimeError:
+                            status_mp = ""
+                    novo_status = None
+                    novo_pix = None
+                    if status_mp in ("approved", "authorized"):
+                        novo_status, novo_pix = "ATIVA", "ATIVA"
+                    elif status_mp in ("cancelled", "paused"):
+                        novo_status, novo_pix = "CANCELADA", "CANCELADA"
+                    if novo_status:
                         cur.execute(
                             """
                             UPDATE public.assinaturas
-                            SET status = 'ATIVA', pix_automatico_status = 'ATIVA',
+                            SET status = %s, pix_automatico_status = %s,
                                 atualizada_em = now()
-                            WHERE id::text = %s AND status <> 'CANCELADA'
+                            WHERE id::text = %s
                             """,
-                            (row["id"],),
+                            (novo_status, novo_pix, row["id"]),
                         )
                         conn.commit()
-    except Exception as e:
-        return jsonify({"erro": str(e)}), 500
-    return jsonify({"received": True}), 200
-
-
-@saas_bp.route("/api/saas/pagamento/webhook/pix", methods=["POST"])
-def pagamento_webhook_pix():
-    """Webhook de Pix recebido — confirma a Compra Antecipada (R$ 30).
-
-    Corpo: {"pix": [{txid, ...}]} (ou um único objeto). O status
-    verdadeiro vem de GET /cob/{txid}: CONCLUIDA (com Pix liquidado)
-    ativa os 12 meses isentos da assinatura cujo psp_pagamento_id é o
-    txid. Sem credencial configurada, nada é processado.
-    """
-    payload = request.get_json(silent=True) or {}
-    lista = payload.get("pix")
-    if isinstance(lista, dict):
-        lista = [lista]
-    if not isinstance(lista, list):
-        lista = [payload] if payload.get("txid") else []
-    try:
-        with get_db() as conn, conn.cursor() as cur:
-            if not _tabela_existe(cur, "assinaturas"):
-                return jsonify({
-                    "erro": "Migração pendente: rode sql/04-plano-assinatura-pix.sql no Supabase.",
-                }), 503
-            for item in lista:
-                txid = str((item or {}).get("txid") or "")
-                if not txid:
-                    continue
+            elif tipo == "payment" and data_id:
+                # Pagamento único da Compra Antecipada (R$ 30,00 via Pix).
+                # O corpo do webhook não traz a referência: resolve o
+                # pagamento no Mercado Pago (precisa do token).
                 try:
-                    cob = buscar_cobranca_pix(txid)
+                    pagamento = buscar_pagamento(data_id)
                 except RuntimeError:
-                    continue
-                if not cob:
-                    continue
-                pago = str(cob.get("status") or "").upper() == "CONCLUIDA" or bool(
-                    cob.get("pix")
-                )
-                if not pago:
-                    continue
-                row = _buscar_assinatura_por_psp(cur, "pagamento", txid)
-                if not row:
-                    continue
-                _ativar_antecipado(cur, row["id"], txid)
-                conn.commit()
+                    pagamento = None
+                if pagamento and str(pagamento.get("status") or "").lower() == "approved":
+                    ref = str(pagamento.get("external_reference") or "")
+                    assinatura_id = None
+                    if ref.startswith("ANTECIPADO:"):
+                        assinatura_id = ref.split(":", 1)[1]
+                    elif ref:
+                        # Referência legada: id da empresa.
+                        cur.execute(
+                            "SELECT id::text AS id FROM public.assinaturas "
+                            "WHERE empresa_id::text = %s AND plano_codigo = %s "
+                            "AND status = 'AGUARDANDO_PAGAMENTO' LIMIT 1",
+                            (ref, PLANO_ANTECIPADO_CODIGO),
+                        )
+                        row_emp = cur.fetchone()
+                        if row_emp:
+                            assinatura_id = row_emp["id"]
+                    if assinatura_id:
+                        _ativar_antecipado(cur, assinatura_id, data_id)
+                        conn.commit()
+            # Outros tipos de notificação: só confirmamos o recebimento.
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
     return jsonify({"received": True}), 200

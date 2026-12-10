@@ -270,8 +270,8 @@ except Exception as e:
 
 try:
     # API SaaS em produção (psycopg): registro, login, sessão, planos,
-    # alteração de senha, ativação do Pix Automático e webhooks de
-    # pagamento (Inter). O blueprint SQLAlchemy antigo de services/saas.py
+    # alteração de senha, ativação do Pix Automático e webhook do
+    # Mercado Pago. O blueprint SQLAlchemy antigo de services/saas.py
     # NÃO é registrado (camada morta).
     from routes.routes_saas import saas_bp
     app.register_blueprint(saas_bp)

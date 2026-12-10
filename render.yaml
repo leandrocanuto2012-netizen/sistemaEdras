@@ -12,20 +12,8 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: PAGAMENTO_PROVIDER
-        value: inter
-      - key: PAGAMENTO_AMBIENTE
-        value: producao
-      - key: PAGAMENTO_CLIENT_ID
+        value: mercadopago
+      - key: PAGAMENTO_ACCESS_TOKEN
         sync: false
-      - key: PAGAMENTO_CLIENT_SECRET
-        sync: false
-      - key: PAGAMENTO_CERT_PEM
-        sync: false
-      - key: PAGAMENTO_KEY_PEM
-        sync: false
-      - key: PAGAMENTO_PIX_CHAVE
-        sync: false
-      - key: PAGAMENTO_CONTA_CORRENTE
-        sync: false
-      - key: PAGAMENTO_AGENCIA
+      - key: PAGAMENTO_WEBHOOK_SECRET
         sync: false
