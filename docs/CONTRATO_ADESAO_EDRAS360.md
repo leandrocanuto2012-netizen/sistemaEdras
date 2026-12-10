@@ -44,7 +44,7 @@ CONTRATADA e CONTRATANTE, em conjunto "Partes", celebram o presente **Contrato d
 
 **3.1.** Os planos disponíveis são **Start, Business, Professional e Enterprise**, com os módulos, limites e valores vigentes na data da contratação, conforme a tabela publicada pela CONTRATADA.
 
-**3.2.** O pagamento é feito por meio do **Mercado Pago**, nas condições do plano contratado (mensal, trimestral ou anual). A falta de pagamento por mais de **15 (quinze) dias** após o vencimento autoriza a suspensão do acesso até a regularização.
+**3.2.** O pagamento é feito pelos meios disponibilizados pela CONTRATADA no ato da contratação, nas condições do plano contratado (mensal, trimestral ou anual). A falta de pagamento por mais de **15 (quinze) dias** após o vencimento autoriza a suspensão do acesso até a regularização.
 
 **3.3.** Os valores podem ser reajustados anualmente pela variação do **IPCA/IBGE** do período, mediante aviso prévio de 30 (trinta) dias. Alterações de plano solicitadas pelo CONTRATANTE aplicam-se no ciclo de faturamento seguinte.
 
@@ -81,7 +81,7 @@ CONTRATADA e CONTRATANTE, em conjunto "Partes", celebram o presente **Contrato d
 
 **6.5. Encarregado.** O encarregado pelo tratamento de dados (DPO) da CONTRATADA é **Leandro Canuto**, contato **consultoria@edras.com.br**.
 
-**6.6. Compartilhamento.** Os dados não são vendidos nem compartilhados com terceiros para fins de marketing. O compartilhamento ocorre apenas com: **(a)** prestadores necessários à execução do Contrato (ex.: Supabase, para hospedagem do banco de dados, e Mercado Pago, para cobrança), sob obrigações contratuais de proteção de dados; **(b)** autoridades, quando exigido por lei ou ordem judicial.
+**6.6. Compartilhamento.** Os dados não são vendidos nem compartilhados com terceiros para fins de marketing. O compartilhamento ocorre apenas com: **(a)** prestadores necessários à execução do Contrato (ex.: Supabase, para hospedagem do banco de dados, e o meio de pagamento contratado, para cobrança), sob obrigações contratuais de proteção de dados; **(b)** autoridades, quando exigido por lei ou ordem judicial.
 
 **6.7. Segurança e incidentes.** A CONTRATADA adota medidas técnicas e administrativas aptas a proteger os dados (art. 46 da LGPD), incluindo controle de acesso por perfil e criptografia em trânsito. Na hipótese de incidente de segurança que possa gerar risco relevante, a CONTRATADA comunicará o CONTRATANTE e a Autoridade Nacional de Proteção de Dados — ANPD, na forma do art. 48 da LGPD.
 

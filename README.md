@@ -22,7 +22,6 @@ Plataforma SaaS multiempresa da **LcAdvisory** para consultoria empresarial 360�
 | Backend | Flask (Python 3.11) + psycopg direto no Supabase |
 | Banco | Supabase / PostgreSQL |
 | Frontend | HTML + CSS + JavaScript puros, Chart.js |
-| Pagamento | Mercado Pago |
 | Deploy | Render (`gunicorn app:app`) |
 
 ## Rotas
@@ -56,7 +55,7 @@ Os arquivos Python ficam na **raiz** — o `app.py` importa os módulos pelo nom
 ├── models_planejamento.py    # Clientes, patrimônio, investimentos, bancos, cartões, metas, documentos, seguros, sucessão, fiscal, leads
 ├── consultoria_engine.py     # Motor do diagnóstico: consolida dados por competência, scores e achados
 ├── sap_contabil_service.py   # Partidas dobradas, estorno, fechamento de competência, balancete e DRE
-├── saas.py                   # Autenticação, CSRF, planos (Start, Business, Professional, Enterprise) e webhook do Mercado Pago
+├── saas.py                   # Autenticação, CSRF e catálogo de planos (Start, Business, Professional, Enterprise)
 ├── services.py               # Serviços auxiliares
 ├── seed_cerebro_edras.py     # Seed do "cérebro" EDRAS
 ├── init_db.py                # Criação inicial do banco
@@ -93,7 +92,7 @@ Sem a migração 2, o cadastro completo e a assinatura do contrato devolvem erro
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env        # preencha DATABASE_URL, SECRET_KEY e as chaves do Mercado Pago
+cp .env.example .env        # preencha DATABASE_URL e SECRET_KEY
 python init_db.py
 python create_superadmin.py # cria o superadmin (não há senha padrão)
 python app.py               # abre em http://localhost:10000
