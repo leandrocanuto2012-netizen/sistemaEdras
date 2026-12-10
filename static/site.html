@@ -21,13 +21,15 @@
     /* Topo */
     .topbar { position: sticky; top: 0; z-index: 20; background: rgba(7, 10, 18, 0.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
     .topbar-inner { max-width: 1220px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: nowrap; }
+    .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); flex-shrink: 0; }
+    .brand img { height: 38px; width: 38px; object-fit: cover; border-radius: 10px; flex-shrink: 0; }
     .hero-banner { display: block; width: 100%; max-width: 420px; height: auto; border-radius: 18px; margin-bottom: 22px; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
     .sobre-foto { display: block; margin: 30px auto 12px; width: min(360px, 100%); height: auto; border-radius: 22px; border: 1px solid var(--border); box-shadow: 0 24px 60px rgba(0, 0, 0, .5); }
     .sobre-legenda { text-align: center; color: var(--muted); font-size: 14px; }
     .brand .lc { font-size: 11px; letter-spacing: .32em; text-transform: uppercase; color: var(--gold); display: block; }
     .brand .edras { font-size: 21px; font-weight: 800; line-height: 1.1; display: block; font-family: var(--serif); letter-spacing: .02em; }
     .brand .edras span { color: var(--gold); }
-    .top-links { display: flex; gap: 24px; align-items: center; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .top-links { display: flex; gap: 16px; align-items: center; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
     .top-links::-webkit-scrollbar { display: none; }
     .top-links a { white-space: nowrap; }
     .top-links .btn { white-space: nowrap; flex-shrink: 0; }
