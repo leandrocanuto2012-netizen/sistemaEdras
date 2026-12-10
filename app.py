@@ -84,6 +84,23 @@ app.config["GET_DB"] = get_db
 
 @app.route("/")
 def home():
+    # A chamada do EDRAS mostra o site primeiro (static/site.html); o
+    # login/área do cliente e do administrador ficam em /entrar, com os
+    # botões "Entrar no EDRAS 360" e "Minha conta" no topo do site.
+    caminho = os.path.join("static", "site.html")
+    if os.path.exists(caminho):
+        with open(caminho, "r", encoding="utf-8") as f:
+            return f.read(), 200, {"Content-Type": "text/html; charset=utf-8"}
+
+    return jsonify({
+        "status": "EDRAS 360° Online",
+        "versao": "2.2",
+        "aviso": "site.html não encontrado em static/site.html"
+    }), 200
+
+
+@app.route("/entrar")
+def entrar():
     caminhos_possiveis = [
         os.path.join("static", "index.html"),
         os.path.join("templates", "index.html"),

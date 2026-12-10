@@ -35,14 +35,18 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* TELA DE LOGIN DEDICADA COM TERMO LGPD */
+    /* TELA DE LOGIN DEDICADA COM TERMO LGPD — fundo na cor do site
+       (#070a12, com o mesmo brilho dourado/roxo do hero do site). */
     #tela-login {
       min-height: 100vh;
       display: flex;
       align-items: center;
       justify-content: center;
       padding: 20px;
-      background: linear-gradient(135deg, #f8fafc 0%, #e0f2fe 100%);
+      background:
+        radial-gradient(900px 480px at 78% -10%, rgba(139, 92, 246, .30), transparent 60%),
+        radial-gradient(760px 420px at 6% 8%, rgba(199, 166, 106, .20), transparent 55%),
+        #070a12;
     }
     .login-card {
       background: #ffffff;
@@ -1313,6 +1317,16 @@
       document.getElementById('role-btn-cliente').classList.toggle('active', perfil === 'CLIENTE');
       document.getElementById('role-btn-admin').classList.toggle('active', perfil === 'ADMIN');
     }
+
+    /* O site chama /entrar?perfil=admin (EDRAS 360) ou ?perfil=cliente
+       (Minha conta) e o perfil já vem selecionado no login. */
+    (function () {
+      try {
+        var p = new URLSearchParams(window.location.search).get('perfil');
+        if (p === 'admin') selecionarPerfilLogin('ADMIN');
+        else if (p === 'cliente') selecionarPerfilLogin('CLIENTE');
+      } catch (e) {}
+    })();
 
     async function realizarLogin() {
       const email = document.getElementById('login-email').value.trim();
