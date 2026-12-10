@@ -28,14 +28,70 @@ def login_required_api(fn):
     return wrapper
 
 
+def admin_required_api(fn):
+    """Só ADM (papel real do banco). Sem ele, cai para login comum."""
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        auth_fn = current_app.config.get("ADMIN_REQUIRED_API")
+        if auth_fn:
+            return auth_fn(fn)(*args, **kwargs)
+        return login_required_api(fn)(*args, **kwargs)
+    return wrapper
+
+
+def _num(v, padrao=0.0):
+    """float() seguro: aceita "8,5", "R$ 1.234,56", None e "" sem 500."""
+    try:
+        if v is None or v == "":
+            return padrao
+        if isinstance(v, str):
+            v = v.replace("R$", "").replace("%", "").strip()
+            # Milhar com ponto + decimal com vírgula ("1.234,56").
+            if "," in v and "." in v:
+                v = v.replace(".", "").replace(",", ".")
+            elif "," in v:
+                v = v.replace(",", ".")
+        return float(v)
+    except (TypeError, ValueError):
+        return padrao
+
+
+def _coluna_existe(cur, tabela, coluna):
+    cur.execute(
+        "SELECT 1 FROM information_schema.columns "
+        "WHERE table_schema = 'public' AND table_name = %s AND column_name = %s",
+        (tabela, coluna),
+    )
+    return cur.fetchone() is not None
+
+
+def _data_valida(texto):
+    try:
+        datetime.strptime(texto, "%Y-%m-%d")
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
 def _resolver_empresa_id(cur):
+    """Empresa SEMPRE da sessão do usuário logado.
+
+    ADM (SUPERADMIN/CONSULTOR) pode pedir outra empresa explicitamente
+    (query/body) para atender um cliente; cliente nunca vê outra empresa.
+    Sessões antigas sem empresa_id caem no legado (primeira empresa).
+    """
+    ctx = getattr(request, "usuario_ctx", None) or {}
+    role = (ctx.get("role") or "").upper()
     emp_id = request.args.get("empresa_id")
     if not emp_id and request.is_json:
         body = request.get_json(silent=True) or {}
         emp_id = body.get("empresa_id")
 
-    if emp_id:
-        return emp_id
+    if emp_id and role in ("ADMIN", "SUPERADMIN", "CONSULTOR"):
+        return str(emp_id)
+
+    if ctx.get("empresa_id"):
+        return str(ctx["empresa_id"])
 
     cur.execute("SELECT to_regclass('public.empresas') AS exists")
     if cur.fetchone()["exists"]:
@@ -62,6 +118,20 @@ class DiagnosticoEngine:
         return bool(cur.fetchone()["reg"])
 
     def coletar_metricas_reais(self, cur) -> dict:
+        # Valores iniciais são DEMONSTRAÇÃO (empresa sem dados lançados).
+        # self.fontes_dados diz quais fontes tinham dados reais; o front
+        # mostra o aviso "dados de demonstração" quando nenhuma tem.
+        self.fontes_dados = {
+            "lancamentos_contabeis": False,
+            "ecac": False,
+            "open_finance": False,
+        }
+        self.empresa_info = {
+            "id": self.empresa_id,
+            "nome": None,
+            "cnpj": None,
+            "setor": None,
+        }
         metricas = {
             "receita_bruta": 85000.00,
             "custos_variaveis": 44200.00,
@@ -86,6 +156,12 @@ class DiagnosticoEngine:
             if emp:
                 metricas["setor_codigo"] = emp.get("setor_codigo") or metricas["setor_codigo"]
                 metricas["porte"] = emp.get("porte") or metricas["porte"]
+                self.empresa_info = {
+                    "id": self.empresa_id,
+                    "nome": emp.get("nome") or emp.get("razao_social"),
+                    "cnpj": emp.get("cnpj"),
+                    "setor": emp.get("setor_codigo"),
+                }
 
         if self._tabela_existe(cur, "lancamentos_contabeis"):
             cur.execute("""
@@ -98,9 +174,10 @@ class DiagnosticoEngine:
                   AND data_lancamento <= %s::date
             """, (self.empresa_id, self.data_inicio, self.data_fim))
             row = cur.fetchone()
-            if row and float(row["receitas"]) > 0:
-                metricas["receita_bruta"] = float(row["receitas"])
-                desp = float(row["despesas"])
+            if row and _num(row["receitas"]) > 0:
+                self.fontes_dados["lancamentos_contabeis"] = True
+                metricas["receita_bruta"] = _num(row["receitas"])
+                desp = _num(row["despesas"])
                 metricas["custos_variaveis"] = round(desp * 0.65, 2)
                 metricas["despesas_fixas"] = round(desp * 0.35, 2)
 
@@ -112,10 +189,11 @@ class DiagnosticoEngine:
             """, (self.empresa_id,))
             ecac = cur.fetchone()
             if ecac:
-                metricas["aliquota_ecac"] = float(ecac.get("aliquota_efetiva_pct") or 8.5)
-                metricas["parcelamento_ecac"] = float(ecac.get("parcela_mensal_tributos") or 0)
+                self.fontes_dados["ecac"] = True
+                metricas["aliquota_ecac"] = _num(ecac.get("aliquota_efetiva_pct"), 8.5)
+                metricas["parcelamento_ecac"] = _num(ecac.get("parcela_mensal_tributos"))
                 metricas["status_cnd"] = ecac.get("status_cnd") or "REGULAR"
-                metricas["debitos_ecac"] = float(ecac.get("total_debitos_abertos") or 0)
+                metricas["debitos_ecac"] = _num(ecac.get("total_debitos_abertos"))
 
         if self._tabela_existe(cur, "open_finance_contas"):
             cur.execute("""
@@ -127,10 +205,11 @@ class DiagnosticoEngine:
                 WHERE empresa_id::text = %s
             """, (self.empresa_id,))
             of = cur.fetchone()
-            if of and float(of["saldo"]) > 0:
-                metricas["saldo_open_finance"] = float(of["saldo"])
-                metricas["limite_open_finance"] = float(of["limite"])
-                metricas["cet_medio_of"] = round(float(of["cet"]), 2)
+            if of and _num(of["saldo"]) > 0:
+                self.fontes_dados["open_finance"] = True
+                metricas["saldo_open_finance"] = _num(of["saldo"])
+                metricas["limite_open_finance"] = _num(of["limite"])
+                metricas["cet_medio_of"] = round(_num(of["cet"], 1.89), 2)
 
         rec = metricas["receita_bruta"]
         cmv = metricas["custos_variaveis"]
@@ -153,14 +232,27 @@ class DiagnosticoEngine:
             penalidade_total = 0.0
 
             if self._tabela_existe(cur, "regras_diagnostico"):
-                cur.execute("""
-                    SELECT r.*, f.nome AS framework_nome
-                    FROM public.regras_diagnostico r
-                    LEFT JOIN public.frameworks_estrategicos f ON f.codigo = r.framework_codigo
-                    WHERE r.ativa = TRUE
-                    ORDER BY r.peso_penalidade DESC
-                    LIMIT 30
-                """)
+                # A tabela frameworks_estrategicos pode não existir (nunca
+                # houve migração dela): sem a proteção to_regclass, o
+                # LEFT JOIN derrubava o resumo-360 com 500. Sem ela, o
+                # nome do framework fica vazio e usa-se o código da regra.
+                tem_frameworks = self._tabela_existe(cur, "frameworks_estrategicos")
+                tem_ativa = _coluna_existe(cur, "regras_diagnostico", "ativa")
+                if tem_frameworks:
+                    sql_regras = """
+                        SELECT r.*, f.nome AS framework_nome
+                        FROM public.regras_diagnostico r
+                        LEFT JOIN public.frameworks_estrategicos f ON f.codigo = r.framework_codigo
+                    """
+                else:
+                    sql_regras = """
+                        SELECT r.*, NULL AS framework_nome
+                        FROM public.regras_diagnostico r
+                    """
+                if tem_ativa:
+                    sql_regras += " WHERE r.ativa = TRUE"
+                sql_regras += " ORDER BY r.peso_penalidade DESC LIMIT 30"
+                cur.execute(sql_regras)
                 regras = cur.fetchall()
 
                 for r in regras:
@@ -176,7 +268,7 @@ class DiagnosticoEngine:
                         disparou = True
 
                     if disparou:
-                        penalidade_total += float(r["peso_penalidade"] or 8.0) * 0.45
+                        penalidade_total += _num(r["peso_penalidade"], 8.0) * 0.45
                         problemas.append({
                             "codigo": cod,
                             "pilar": r["pilar"],
@@ -234,6 +326,13 @@ class DiagnosticoEngine:
             return {
                 "ok": True,
                 "empresa_id": self.empresa_id,
+                "empresa": getattr(self, "empresa_info", None),
+                # Sem dados reais em nenhuma fonte, os valores são de
+                # demonstração — o front exibe o aviso correspondente.
+                "dados_demonstracao": not any(
+                    getattr(self, "fontes_dados", {}).values()
+                ),
+                "fontes_dados": getattr(self, "fontes_dados", {}),
                 "data_inicio": self.data_inicio,
                 "data_fim": self.data_fim,
                 "score_geral": score_geral,
@@ -270,6 +369,8 @@ class DiagnosticoEngine:
 def resumo_360():
     data_inicio = request.args.get("data_inicio") or "2026-09-01"
     data_fim = request.args.get("data_fim") or datetime.now().strftime("%Y-%m-%d")
+    if not _data_valida(data_inicio) or not _data_valida(data_fim):
+        return jsonify({"erro": "Datas inválidas. Use o formato AAAA-MM-DD."}), 400
     try:
         with get_db() as conn:
             with conn.cursor() as cur:
@@ -287,6 +388,8 @@ def recalcular_360():
     data = request.get_json(silent=True) or {}
     data_inicio = data.get("data_inicio") or "2026-09-01"
     data_fim = data.get("data_fim") or datetime.now().strftime("%Y-%m-%d")
+    if not _data_valida(data_inicio) or not _data_valida(data_fim):
+        return jsonify({"erro": "Datas inválidas. Use o formato AAAA-MM-DD."}), 400
     try:
         with get_db() as conn:
             with conn.cursor() as cur:
@@ -308,10 +411,10 @@ def salvar_ecac():
     data_fim = data.get("data_fim") or datetime.now().strftime("%Y-%m-%d")
     competencia = data.get("competencia") or data_fim[:7]
     regime = data.get("regime_tributario", "SIMPLES_NACIONAL")
-    aliquota = float(data.get("aliquota_efetiva_pct", 8.5))
+    aliquota = _num(data.get("aliquota_efetiva_pct"), 8.5)
     status_cnd = data.get("status_cnd", "REGULAR")
-    debitos = float(data.get("total_debitos_abertos", 0))
-    parcelamento = float(data.get("parcela_mensal_tributos", 0))
+    debitos = _num(data.get("total_debitos_abertos"))
+    parcelamento = _num(data.get("parcela_mensal_tributos"))
 
     try:
         with get_db() as conn, conn.cursor() as cur:
@@ -358,7 +461,9 @@ def upload_ofx_open_finance():
 
     texto = extrato.read().decode("utf-8", errors="ignore")
     match_saldo = re.search(r"<BALAMT>([-+]?\d+[.,]?\d*)", texto)
-    saldo_detectado = float(match_saldo.group(1).replace(",", ".")) if match_saldo else 42800.00
+    # Sem saldo detectado no arquivo, o valor é 0 — nunca um número fixo
+    # de demonstração apresentado como se tivesse sido encontrado.
+    saldo_detectado = _num(match_saldo.group(1)) if match_saldo else 0.0
 
     try:
         with get_db() as conn, conn.cursor() as cur:
@@ -383,17 +488,25 @@ def upload_ofx_open_finance():
 # ENDPOINT ADMINISTRADOR: CARTEIRA 360° & RADAR DE OPORTUNIDADES GRANDES
 # ============================================================================
 @consultoria_bp.route("/api/admin/carteira-360", methods=["GET", "OPTIONS"])
-@login_required_api
+@admin_required_api
 def admin_carteira_360():
     data_inicio = request.args.get("data_inicio") or "2026-09-01"
     data_fim = request.args.get("data_fim") or datetime.now().strftime("%Y-%m-%d")
+    if not _data_valida(data_inicio) or not _data_valida(data_fim):
+        return jsonify({"erro": "Datas inválidas. Use o formato AAAA-MM-DD."}), 400
     empresas_resultado = []
 
     try:
         with get_db() as conn, conn.cursor() as cur:
             cur.execute("SELECT to_regclass('public.empresas') AS exists")
             if cur.fetchone()["exists"]:
-                cur.execute("SELECT * FROM public.empresas ORDER BY created_at DESC LIMIT 100")
+                # created_at existe desde sql/03; sem ela, ordena por id.
+                ordem = (
+                    "created_at DESC"
+                    if _coluna_existe(cur, "empresas", "created_at")
+                    else "id DESC"
+                )
+                cur.execute(f"SELECT * FROM public.empresas ORDER BY {ordem} LIMIT 100")
                 lista_emp = cur.fetchall()
             else:
                 lista_emp = []
@@ -436,8 +549,6 @@ def admin_carteira_360():
                     "saldo_caixa": saldo_of,
                     "cet_medio": cet,
                     "status_cnd": cnd,
-                    "conexoes": ["ERP", "SAP", "Mercado Pago", "Open Finance", "e-CAC"],
-                    "online_agora": True,
                     "oportunidade_grande": len(oportunidades) >= 2 or fat >= 70000,
                     "oportunidades_lista": oportunidades,
                     "potencial_receita_edras": round(potencial_ticket_brl, 2),

@@ -419,6 +419,8 @@
       <!-- =================================================================== -->
       <div id="visao-cliente" style="display:none;">
 
+        <div id="aviso-dados-demonstracao" style="display:none; background:#fef3c7; border:1px solid #f59e0b; color:#92400e; border-radius:10px; padding:12px 16px; margin-bottom:16px; font-size:14px;">⚠ Dados de demonstração — nenhum lançamento contábil, posição fiscal (e-CAC) ou conta (Open Finance) foi encontrado para esta empresa. Os valores exibidos são exemplos. Cadastre os dados reais para ver o relatório da sua empresa.</div>
+
         <div class="fichario-bar">
           <button class="ficha-tab active" id="tab-ficha-1" onclick="abrirFichario(1)">1. Visão Geral, Score Atual × Futuro</button>
           <button class="ficha-tab" id="tab-ficha-2" onclick="abrirFichario(2)">2. e-CAC, BACEN & Open Finance</button>
@@ -1312,9 +1314,9 @@
     // =========================================================================
     let perfilSelecionadoLogin = 'CLIENTE';
     let clienteAtualInfo = {
-      nome: 'Empresa Cliente EDRAS 360°',
-      cnpj: '48.120.394/0001-10',
-      setor: 'Comércio & Serviços'
+      nome: '—',
+      cnpj: '—',
+      setor: '—'
     };
 
     function selecionarPerfilLogin(perfil) {
@@ -1354,7 +1356,7 @@
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, senha, password: senha, role: perfilSelecionadoLogin, lgpd_aceite: true })
+          body: JSON.stringify({ email, senha, password: senha, lgpd_aceite: true })
         });
         const data = await res.json();
         if (!res.ok || !(data.token || data.access_token)) {
@@ -1362,13 +1364,17 @@
           return;
         }
         localStorage.setItem('edras_token', data.token || data.access_token);
+        /* A visão (ADMIN ou CLIENTE) vem do papel retornado pelo servidor
+           (data.usuario.role) — nunca do botão escolhido na tela. */
+        const roleServidor = (data.usuario && data.usuario.role) ? String(data.usuario.role).toUpperCase() : '';
+        var visaoLogin = ['ADMIN', 'SUPERADMIN', 'CONSULTOR'].includes(roleServidor) ? 'ADMIN' : 'CLIENTE';
+        localStorage.setItem('edras_role', visaoLogin);
       } catch (e) {
         erroEl.innerText = 'Não foi possível validar o acesso. Tente novamente.';
         return;
       }
 
       const dataReg = new Date().toLocaleString('pt-BR');
-      localStorage.setItem('edras_role', perfilSelecionadoLogin);
       localStorage.setItem('edras_email', email);
       localStorage.setItem('edras_lgpd_aceite', 'ATIVO');
       localStorage.setItem('edras_lgpd_data', dataReg);
@@ -1410,7 +1416,10 @@
       }
     }
 
-    function sairDoSistema() {
+    async function sairDoSistema() {
+      try {
+        await fetch('/api/logout', { method: 'POST', credentials: 'include' });
+      } catch (e) {}
       localStorage.removeItem('edras_role');
       localStorage.removeItem('edras_email');
       localStorage.removeItem('edras_token');
@@ -1578,7 +1587,14 @@
       const token = localStorage.getItem('edras_token');
       const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      return fetch(url, { ...options, credentials: 'include', headers });
+      const res = await fetch(url, { ...options, credentials: 'include', headers });
+      if (res.status === 401) {
+        localStorage.removeItem('edras_token');
+        localStorage.removeItem('edras_role');
+        localStorage.removeItem('edras_email');
+        aplicarSessaoNaTela();
+      }
+      return res;
     }
 
     let chartRadarInstance, chartEvolucaoInstance, chartComposicaoInstance;
@@ -1655,11 +1671,27 @@
     async function carregarResumo360() {
       const per = obterPeriodoSelecionado();
       document.getElementById('kpi-dias-periodo').innerText = per.label;
+      const avisoDemo = document.getElementById('aviso-dados-demonstracao');
+      const msgDemoPadrao = '⚠ Dados de demonstração — nenhum lançamento contábil, posição fiscal (e-CAC) ou conta (Open Finance) foi encontrado para esta empresa. Os valores exibidos são exemplos. Cadastre os dados reais para ver o relatório da sua empresa.';
 
       try {
         const res = await apiFetch(`/api/consultoria/resumo-360?data_inicio=${per.data_inicio}&data_fim=${per.data_fim}`);
         if (!res.ok) throw new Error('fallback');
         const data = await res.json();
+
+        if (data.empresa) {
+          clienteAtualInfo = {
+            nome: data.empresa.nome || '—',
+            cnpj: data.empresa.cnpj || '—',
+            setor: data.empresa.setor || '—'
+          };
+        }
+        if (data.dados_demonstracao === true) {
+          avisoDemo.textContent = msgDemoPadrao;
+          avisoDemo.style.display = 'block';
+        } else {
+          avisoDemo.style.display = 'none';
+        }
 
         const receita = Number(data.receita_bruta || 85000);
         const margem = Number(data.margem_operacional || 23.0);
@@ -1672,10 +1704,14 @@
         renderizarTabelaDiagnosticos(data.problemas || []);
         recalcularEstrategiaEdras(data);
       } catch (err) {
-        scoreBaseApi = 76;
-        document.getElementById('kpi-receita-mes').innerText = formatBRL(85000);
+        document.getElementById('kpi-score-geral').innerText = '—';
+        document.getElementById('kpi-score-futuro').innerText = '—';
+        document.getElementById('kpi-receita-mes').innerText = '—';
+        document.getElementById('kpi-margem-mes').innerText = '—';
+        document.getElementById('kpi-risco-negocio').innerText = '—';
+        avisoDemo.textContent = 'Não foi possível carregar o relatório. Tente novamente.';
+        avisoDemo.style.display = 'block';
         renderizarTabelaDiagnosticos([]);
-        recalcularEstrategiaEdras({});
       }
     }
 
@@ -1692,11 +1728,11 @@
 
     function renderizarTabelaDiagnosticos(lista) {
       const tbody = document.getElementById('tabela-diagnosticos-body');
-      const itens = lista.length ? lista : [
-        { pilar: 'FINANCEIRO', severidade: 'ALTA', titulo: 'Custo de Antecipação acima de 1,65% a.m.', acao: 'Migrar 25% do checkout para Pix com desconto de 4% e manter saldo em CDI.', prazo: '15 dias' },
-        { pilar: 'BACEN SCR / OF', severidade: 'MEDIA', titulo: 'Spread bancário médio de 1,89% a.m. em linhas de giro pulverizadas', acao: 'Consolidar passivos de curto prazo via crédito estruturado de menor CET.', prazo: '30 dias' },
-        { pilar: 'FISCAL / e-CAC', severidade: 'OPORTUNIDADE', titulo: 'Alíquota efetiva e parcelamentos sincronizados no fluxo de caixa', acao: 'Provisionar guia DAS/DARF automaticamente sobre o faturamento líquido diário.', prazo: 'Imediato' }
-      ];
+      if (!lista || !lista.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:16px;">Nenhum achado registrado — cadastre os dados da empresa para gerar o diagnóstico.</td></tr>';
+        return;
+      }
+      const itens = lista;
       tbody.innerHTML = itens.map(i => `
         <tr>
           <td><strong>${i.pilar}</strong></td>
@@ -2084,80 +2120,13 @@
     async function carregarCarteiraAdmin() {
       try {
         const res = await apiFetch('/api/admin/carteira-360');
+        if (!res.ok) throw new Error('carteira indisponível');
         const data = await res.json();
-        if (data.ok && data.empresas && data.empresas.length > 0) {
-          carteiraAdminCache = data.empresas;
-          renderizarCarteiraAdmin();
-          return;
-        }
-      } catch (e) {}
-
-      carteiraAdminCache = [
-        {
-          id: 'emp-01',
-          nome: 'Casa de Assados Bem Ltda',
-          cnpj: '48.120.394/0001-10',
-          setor: 'ALIM_ASSADOS',
-          score_360: 78,
-          faturamento_mensal: 92000,
-          saldo_caixa: 34500,
-          online_agora: true,
-          oportunidade_grande: true,
-          oportunidades_lista: [
-            'Reestruturação Crédito / Home Equity (~R$ 230.000)',
-            'Otimização de Checkout + Hedge Dólar/Ouro'
-          ],
-          potencial_receita_edras: 10400
-        },
-        {
-          id: 'emp-02',
-          nome: 'Rede Farmácias São José & Araucária',
-          cnpj: '31.884.912/0001-55',
-          setor: 'VAR_FARM',
-          score_360: 71,
-          faturamento_mensal: 240000,
-          saldo_caixa: 68000,
-          online_agora: true,
-          oportunidade_grande: true,
-          oportunidades_lista: [
-            'Reestruturação Dívida Corporativa (~R$ 450.000)',
-            'Revisão Tributária Monofásica PIS/COFINS (e-CAC)',
-            'Migração Mercado Livre de Energia'
-          ],
-          potencial_receita_edras: 22500
-        },
-        {
-          id: 'emp-03',
-          nome: 'Transitlog & Polifrios Logística',
-          cnpj: '19.442.108/0001-88',
-          setor: 'SERV_LOG',
-          score_360: 82,
-          faturamento_mensal: 380000,
-          saldo_caixa: 112000,
-          online_agora: true,
-          oportunidade_grande: true,
-          oportunidades_lista: [
-            'Capital de Giro Estruturado Frota (~R$ 600.000)',
-            'Governança Corporativa & Blindagem Patrimonial'
-          ],
-          potencial_receita_edras: 26000
-        },
-        {
-          id: 'emp-04',
-          nome: 'Panificadora & Confeitaria Afonso Pena',
-          cnpj: '27.519.004/0001-21',
-          setor: 'ALIM_PANIF',
-          score_360: 84,
-          faturamento_mensal: 64000,
-          saldo_caixa: 21000,
-          online_agora: false,
-          oportunidade_grande: false,
-          oportunidades_lista: [
-            'Conectar Open Finance + e-CAC para Diagnóstico Completo'
-          ],
-          potencial_receita_edras: 2500
-        }
-      ];
+        const empresas = Array.isArray(data) ? data : (data.empresas || []);
+        carteiraAdminCache = empresas;
+      } catch (e) {
+        carteiraAdminCache = [];
+      }
       renderizarCarteiraAdmin();
     }
 
@@ -2172,21 +2141,26 @@
       document.getElementById('adm-volume-carteira').innerText = formatBRL(carteiraAdminCache.reduce((a, e) => a + (e.faturamento_mensal || 0), 0));
       document.getElementById('adm-potencial-fee').innerText = formatBRL(carteiraAdminCache.reduce((a, e) => a + (e.potencial_receita_edras || 0), 0));
 
-      document.getElementById('tabela-admin-empresas-body').innerHTML = lista.map(emp => `
+      const corpoTabela = document.getElementById('tabela-admin-empresas-body');
+      if (!lista.length) {
+        corpoTabela.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:16px;">Nenhuma empresa cadastrada ainda — cadastre um cliente no ADM para vê-lo aqui.</td></tr>';
+        return;
+      }
+      corpoTabela.innerHTML = lista.map(emp => `
         <tr>
           <td>
             <strong>${emp.nome}</strong><br>
-            <span style="font-size:11px; color:var(--text-muted);">${emp.cnpj} • ${emp.setor}</span>
+            <span style="font-size:11px; color:var(--text-muted);">${emp.cnpj || '—'} • ${emp.setor || '—'}</span>
           </td>
           <td>
-            <span class="badge ${emp.online_agora ? 'badge-green' : 'badge-amber'}">
-              ${emp.online_agora ? '● Conectado Agora' : '○ Sincronizado Hoje'}
-            </span>
+            ${emp.online_agora === undefined
+              ? '<span class="badge">—</span>'
+              : `<span class="badge ${emp.online_agora ? 'badge-green' : 'badge-amber'}">${emp.online_agora ? '● Conectado Agora' : '○ Sincronizado Hoje'}</span>`}
           </td>
-          <td><strong style="color:var(--accent);">${emp.score_360} / 100</strong></td>
+          <td><strong style="color:var(--accent);">${emp.score_360 ?? '—'} / 100</strong></td>
           <td>
-            <div>Fat: <strong>${formatBRL(emp.faturamento_mensal)}</strong></div>
-            <div style="font-size:11px; color:var(--green); font-weight:600;">Caixa: ${formatBRL(emp.saldo_caixa)}</div>
+            <div>Fat: <strong>${formatBRL(emp.faturamento_mensal || 0)}</strong></div>
+            <div style="font-size:11px; color:var(--green); font-weight:600;">Caixa: ${formatBRL(emp.saldo_caixa || 0)}</div>
           </td>
           <td>
             ${emp.oportunidade_grande ? '<span class="badge badge-amber" style="margin-bottom:4px;">★ OPORTUNIDADE GRANDE</span><br>' : ''}
@@ -2194,7 +2168,7 @@
               ${(emp.oportunidades_lista || []).map(op => `<li>${op}</li>`).join('')}
             </ul>
           </td>
-          <td><strong style="color:var(--green); font-size:14px;">${formatBRL(emp.potencial_receita_edras)}</strong></td>
+          <td><strong style="color:var(--green); font-size:14px;">${formatBRL(emp.potencial_receita_edras || 0)}</strong></td>
           <td>
             <button class="btn-outline" onclick="inspecionarClienteComoAdmin('${emp.nome}', '${emp.cnpj}', '${emp.setor}', ${emp.faturamento_mensal}, ${emp.saldo_caixa})">
               Abrir 360°

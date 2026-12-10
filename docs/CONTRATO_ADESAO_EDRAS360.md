@@ -36,19 +36,21 @@ CONTRATADA e CONTRATANTE, em conjunto "Partes", celebram o presente **Contrato d
 
 **2.1.** A adesão ocorre por meio eletrônico: após o cadastro no site da EDRAS 360°, o CONTRATANTE lê o presente Contrato, assina-o digitalmente (desenhando a assinatura, digitando o nome completo ou enviando imagem da assinatura física) e confirma o aceite, nos termos da Cláusula 7ª.
 
-**2.2.** A vigência inicial é de **12 (doze) meses**, contados da data da assinatura, renovando-se automaticamente por iguais períodos, salvo manifestação contrária de qualquer das Partes com antecedência mínima de **30 (trinta) dias** do término do período vigente.
+**2.2.** O período de teste gratuito é de **6 (seis) meses**, contados da data da ativação; após o teste, a vigência passa a ser **mensal**, no valor de **R$ 9,90 (nove reais e noventa centavos) por empresa**, renovando-se automaticamente por iguais períodos, salvo manifestação contrária de qualquer das Partes com antecedência mínima de **30 (trinta) dias** do término do período vigente.
 
 **2.3.** O cadastro do CONTRATANTE passa por revisão da equipe da CONTRATADA antes da ativação plena dos serviços. A CONTRATADA poderá recusar a ativação, sem ônus, caso os dados sejam incompletos, inconsistentes ou incompatíveis com os serviços, comunicando o fato ao CONTRATANTE.
 
 ## CLÁUSULA 3ª — DOS PLANOS E DO PAGAMENTO
 
-**3.1.** Os planos disponíveis são **Start, Business, Professional e Enterprise**, com os módulos, limites e valores vigentes na data da contratação, conforme a tabela publicada pela CONTRATADA.
+**3.1.** O plano é único: **EDRAS 360°** — **6 (seis) meses grátis** e, após o período de teste, **R$ 9,90 (nove reais e noventa centavos) por mês, por empresa**, com todos os módulos incluídos (ERP, CRM, WMS, SAP contábil e fiscal, diagnóstico 360°, planejamento fiscal e sucessão patrimonial).
 
-**3.2.** O pagamento é feito pelos meios disponibilizados pela CONTRATADA no ato da contratação, nas condições do plano contratado (mensal, trimestral ou anual). A falta de pagamento por mais de **15 (quinze) dias** após o vencimento autoriza a suspensão do acesso até a regularização.
+**3.2.** O pagamento é feito via **Pix Automático** (débito recorrente), autorizado no cadastro com o CPF do responsável. A falta de pagamento por mais de **15 (quinze) dias** após o fim do período de teste autoriza a suspensão do acesso até a regularização.
 
 **3.3.** Os valores podem ser reajustados anualmente pela variação do **IPCA/IBGE** do período, mediante aviso prévio de 30 (trinta) dias. Alterações de plano solicitadas pelo CONTRATANTE aplicam-se no ciclo de faturamento seguinte.
 
-**3.4.** Os tributos incidentes sobre os serviços são de responsabilidade de cada Parte, na forma da lei.
+**3.4. Compra Antecipada (alternativa ao plano mensal).** Como alternativa ao plano mensal, o CONTRATANTE pode optar pela **Compra Antecipada**: pagamento único de **R$ 30,00 (trinta reais)** via Pix, que garante **12 (doze) meses isentos de mensalidade**, válida somente para os **100 (cem) primeiros assinantes**. A Compra Antecipada **não é feita pela assinatura deste Contrato**: ela é contratada e paga no portal da CONTRATADA (/portal), e os 12 meses isentos são ativados após a confirmação do pagamento. A assinatura deste Contrato continua criando a conta do **plano mensal** (EDRAS 360° — 6 meses grátis, depois R$ 9,90/mês por empresa, via Pix Automático). Após os 12 meses isentos, caso o CONTRATANTE permaneça na plataforma, aplica-se o valor mensal vigente do plano EDRAS 360°, salvo cancelamento.
+
+**3.5.** Os tributos incidentes sobre os serviços são de responsabilidade de cada Parte, na forma da lei.
 
 ## CLÁUSULA 4ª — DAS OBRIGAÇÕES DA CONTRATADA
 
@@ -97,7 +99,7 @@ CONTRATADA e CONTRATANTE, em conjunto "Partes", celebram o presente **Contrato d
 - **(b) assinatura digitada** — nome completo digitado, que passa a valer como assinatura eletrônica, vinculado ao e-mail e ao documento (CPF/CNPJ) informados;
 - **(c) assinatura física digitalizada** — envio de foto ou arquivo digitalizado da assinatura manuscrita em papel.
 
-**7.3. Registro e integridade.** Cada assinatura gera um **número de protocolo** e um **hash SHA-256** (código de integridade) calculados a partir dos dados do signatário, da data e da hora da assinatura e do conteúdo do Contrato, registrados nos sistemas da CONTRATADA. O CONTRATANTE recebe cópia do Contrato assinado por e-mail e pode imprimi-lo a qualquer momento.
+**7.3. Registro e integridade.** Cada assinatura gera um **número de protocolo** e um **hash SHA-256** (código de integridade) calculados a partir dos dados do signatário, da data e da hora da assinatura e do conteúdo do Contrato, registrados nos sistemas da CONTRATADA. O CONTRATANTE pode imprimir a sua via a qualquer momento.
 
 **7.4.** O CONTRATANTE declara que os dados informados são verdadeiros e que é o titular do e-mail e do documento utilizados na assinatura, assumindo a responsabilidade por sua autenticidade.
 

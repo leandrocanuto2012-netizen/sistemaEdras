@@ -28,7 +28,7 @@
       </div>
     </div>
     <div>
-      <input type="month" id="comp-admin" style="width:auto; display:inline-block;" onchange="carregarCarteira()" />
+      <a href="/entrar" style="color:#fff;">Entrar no EDRAS 360°</a>
     </div>
   </header>
 
@@ -45,124 +45,88 @@
 
     <div class="card">
       <h2 style="margin-top:0;">Carteira de Empresas Clientes</h2>
+      <p id="erro-carteira" style="display:none; color:#b91c1c;"></p>
+      <div id="totais-carteira" style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:14px; font-size:0.95rem;">
+        <span>Empresas: <strong id="total-empresas">0</strong></span>
+        <span>Faturamento mensal total: <strong id="total-faturamento">R$ 0,00</strong></span>
+        <span>Potencial de receita EDRAS: <strong id="total-potencial">R$ 0,00</strong></span>
+      </div>
       <table>
         <thead>
           <tr>
             <th>Empresa</th>
-            <th>Plano</th>
-            <th>Assinatura</th>
+            <th>Setor</th>
             <th>Score 360°</th>
-            <th>Status Diagnóstico</th>
-            <th>Ações Abertas / Atrasadas</th>
+            <th>Faturamento mensal</th>
+            <th>Margem líquida</th>
+            <th>Saldo caixa</th>
+            <th>CET médio</th>
+            <th>Status CND</th>
+            <th>Oportunidades</th>
+            <th>Potencial receita EDRAS</th>
             <th>Ação</th>
           </tr>
         </thead>
         <tbody id="tabela-carteira"></tbody>
       </table>
     </div>
-
-    <div class="grid-2">
-      <div class="card">
-        <h3 style="margin-top:0;">Publicar Parecer do Consultor</h3>
-        <label>Empresa ID <input type="number" id="parecer-emp-id" /></label>
-        <label>Resumo Executivo <textarea id="parecer-resumo" rows="2"></textarea></label>
-        <label>Parecer Técnico EDRAS <textarea id="parecer-texto" rows="3"></textarea></label>
-        <div style="margin-top:12px;">
-          <button onclick="publicarParecer()">Consolidar & Publicar no Portal do Cliente</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3 style="margin-top:0;">Nova Tarefa no Plano de Ação</h3>
-        <label>Empresa ID <input type="number" id="acao-emp-id" /></label>
-        <label>Pilar
-          <select id="acao-pilar">
-            <option value="FINANCEIRO">FINANCEIRO</option>
-            <option value="COMERCIAL">COMERCIAL</option>
-            <option value="OPERACIONAL">OPERACIONAL</option>
-            <option value="ADMINISTRATIVO">ADMINISTRATIVO</option>
-          </select>
-        </label>
-        <label>Título da Ação <input type="text" id="acao-titulo" /></label>
-        <label>Responsável <input type="text" id="acao-resp" value="Gestor Financeiro" /></label>
-        <label>Prioridade
-          <select id="acao-prio">
-            <option value="URGENTE">URGENTE</option>
-            <option value="ALTA" selected>ALTA</option>
-            <option value="MEDIA">MEDIA</option>
-          </select>
-        </label>
-        <label>Prazo <input type="date" id="acao-prazo" /></label>
-        <div style="margin-top:12px;">
-          <button onclick="criarAcao()">Adicionar ao Plano de Ação</button>
-        </div>
-      </div>
-    </div>
   </main>
 
   <script>
-    const compEl = document.getElementById('comp-admin');
-    compEl.value = new Date().toISOString().slice(0, 7);
-
-    function getCsrf() {
-      const m = document.cookie.match(/csrf_token=([^;]+)/);
-      return m ? decodeURIComponent(m[1]) : '';
+    function formatarBRL(v) {
+      return (v === null || v === undefined || v === '') ? '—'
+        : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     }
 
     async function carregarCarteira() {
-      const r = await fetch(`/api/admin/consultoria/carteira?competencia=${compEl.value}`);
-      if (!r.ok) return;
-      const d = await r.json();
-      document.getElementById('tabela-carteira').innerHTML = d.clientes.map(c => `
+      const erroEl = document.getElementById('erro-carteira');
+      const tbody = document.getElementById('tabela-carteira');
+      erroEl.style.display = 'none';
+      erroEl.textContent = '';
+      let empresas = [];
+      try {
+        const r = await fetch('/api/admin/carteira-360');
+        if (r.status === 401 || r.status === 403) {
+          erroEl.textContent = 'Acesso restrito ao administrador. Entre como ADM em /entrar.';
+          erroEl.style.display = 'block';
+          tbody.innerHTML = '';
+          document.getElementById('total-empresas').textContent = '0';
+          document.getElementById('total-faturamento').textContent = 'R$ 0,00';
+          document.getElementById('total-potencial').textContent = 'R$ 0,00';
+          return;
+        }
+        if (!r.ok) throw new Error('carteira indisponível');
+        const d = await r.json();
+        empresas = Array.isArray(d) ? d : (d.empresas || []);
+      } catch (e) {
+        empresas = [];
+      }
+
+      document.getElementById('total-empresas').textContent = empresas.length;
+      document.getElementById('total-faturamento').textContent = formatarBRL(empresas.reduce((a, e) => a + (Number(e.faturamento_mensal) || 0), 0));
+      document.getElementById('total-potencial').textContent = formatarBRL(empresas.reduce((a, e) => a + (Number(e.potencial_receita_edras) || 0), 0));
+
+      if (!empresas.length) {
+        tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:var(--muted); padding:16px;">Nenhuma empresa cadastrada ainda.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = empresas.map(c => `
         <tr>
-          <td><strong>${c.nome}</strong> (ID ${c.empresa_id})</td>
-          <td>${c.plano}</td>
-          <td>${c.status_assinatura}</td>
-          <td>${c.score_geral !== null ? c.score_geral.toFixed(1) : '--'}</td>
-          <td>${c.status_diagnostico}</td>
-          <td>${c.acoes_abertas} abertas / ${c.acoes_atrasadas} atrasadas</td>
-          <td><button onclick="selecionarEmpresa(${c.empresa_id})">Selecionar</button></td>
+          <td><strong>${c.nome || '—'}</strong><br><span style="font-size:12px; color:var(--muted);">${c.cnpj || '—'}</span></td>
+          <td>${c.setor || '—'}</td>
+          <td>${c.score_360 ?? '—'}</td>
+          <td>${formatarBRL(c.faturamento_mensal)}</td>
+          <td>${c.margem_liquida === null || c.margem_liquida === undefined ? '—' : Number(c.margem_liquida).toFixed(1) + '%'}</td>
+          <td>${formatarBRL(c.saldo_caixa)}</td>
+          <td>${c.cet_medio === null || c.cet_medio === undefined ? '—' : Number(c.cet_medio).toFixed(2) + '% a.m.'}</td>
+          <td>${c.status_cnd || '—'}</td>
+          <td>
+            ${c.oportunidade_grande ? '<strong>★ Oportunidade grande</strong><br>' : ''}
+            <span style="font-size:12px;">${(c.oportunidades_lista || []).join('; ') || '—'}</span>
+          </td>
+          <td>${formatarBRL(c.potencial_receita_edras)}</td>
+          <td><a href="/entrar" style="text-decoration:none;"><button type="button">Abrir 360°</button></a></td>
         </tr>`).join('');
-    }
-
-    function selecionarEmpresa(id) {
-      document.getElementById('parecer-emp-id').value = id;
-      document.getElementById('acao-emp-id').value = id;
-    }
-
-    async function publicarParecer() {
-      const id = document.getElementById('parecer-emp-id').value;
-      if (!id) return alert('Informe o Empresa ID.');
-      await fetch(`/api/admin/consultoria/${id}/parecer`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrf() },
-        body: JSON.stringify({
-          competencia: compEl.value,
-          resumo_executivo: document.getElementById('parecer-resumo').value,
-          parecer_consultor: document.getElementById('parecer-texto').value,
-          publicar: true
-        })
-      });
-      alert('Parecer publicado com sucesso!');
-      carregarCarteira();
-    }
-
-    async function criarAcao() {
-      const id = document.getElementById('acao-emp-id').value;
-      if (!id) return alert('Informe o Empresa ID.');
-      await fetch(`/api/admin/consultoria/${id}/acoes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrf() },
-        body: JSON.stringify({
-          pilar: document.getElementById('acao-pilar').value,
-          titulo: document.getElementById('acao-titulo').value,
-          responsavel_nome: document.getElementById('acao-resp').value,
-          prioridade: document.getElementById('acao-prio').value,
-          prazo: document.getElementById('acao-prazo').value
-        })
-      });
-      alert('Ação adicionada ao plano do cliente!');
-      carregarCarteira();
     }
 
     carregarCarteira();

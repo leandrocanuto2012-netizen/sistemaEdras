@@ -40,6 +40,28 @@ Plataforma SaaS multiempresa da **LcAdvisory** para consultoria empresarial 360�
 
 Os endpoints públicos (`/api/public/*`) não exigem login. O envio público **nunca cria cliente direto**: vira lead com status `NOVO` e só o administrador revisa e converte.
 
+## Assinatura e preços (decisão LEANDRO1, 2026-12-10)
+
+Dois planos, lado a lado no site público (`#plano`) e no portal de cadastro:
+
+| Plano | Preço | Como funciona |
+| --- | --- | --- |
+| **EDRAS 360° (mensal)** | 6 meses grátis, depois **R$ 9,90/mês** por empresa | No cadastro, o cliente autoriza o **Pix Automático** (CPF + consentimento). A cobrança só começa após o trial e só quando o PSP estiver configurado. |
+| **Compra Antecipada** | **R$ 30,00 uma única vez** via Pix | 12 meses isento de mensalidade. Válido **somente para os 100 primeiros assinantes** (contador em `GET /api/saas/planos` → `planos.ANTECIPADO.vagas_restantes`). Após os 12 meses, passa para o plano mensal R$ 9,90/mês, salvo cancelamento. |
+
+- Catálogo em `services/saas.py:CATALOGO_PLANOS` (EDRAS360 e ANTECIPADO).
+- Migração do banco: `sql/04-plano-assinatura-pix.sql` (tabelas `planos`, `assinaturas`, `pix_automatico_autorizacoes`) — rodar no Supabase **depois** de sql/01, sql/02 e sql/03.
+- Endpoints SaaS (`routes/routes_saas.py`, blueprint `saas_bp` registrado em `app.py`): `GET /api/saas/planos`, `POST /api/saas/registro` (aceita `"plano": "EDRAS360" | "ANTECIPADO"`), `POST /api/saas/login`, `POST /api/saas/logout`, `GET /api/saas/sessao`, `POST /api/saas/alterar-senha`, `POST /api/saas/pix-automatico/ativar`, `POST /api/saas/antecipado/pagar` (gera o QR Code Pix de R$ 30,00) e `POST /api/saas/mercadopago/webhook` (HMAC verificado; pagamento aprovado de `ANTECIPADO:<id>` ativa 12 meses).
+- A conversão lead → cliente (ADM) e a assinatura do contrato criam a conta em `usuarios` (e-mail + senha ou senha temporária, que o cliente troca em `/api/saas/alterar-senha`), para o cliente conseguir entrar em `/entrar`.
+
+### Pix Automático — configuração (obrigatório para cobrar ao vivo)
+
+Sem credencial de PSP, o fluxo **registra o consentimento e deixa o status `AGUARDANDO_PSP`** — nunca finge uma cobrança ao vivo. Para ativar:
+
+1. No Render → Environment, definir `PIX_AUTOMATICO_PROVIDER=mercadopago` (já está em `render.yaml`), `MP_ACCESS_TOKEN` (token de acesso do Mercado Pago) e `MP_WEBHOOK_SECRET` (segredo do webhook).
+2. No Mercado Pago, cadastrar o webhook apontando para `https://sistemaedras.onrender.com/api/saas/mercadopago/webhook`.
+3. O Pix Automático recorrente é uma **preapproval** do Mercado Pago (criada em `services/pix_automatico.py:criar_preapproval_mp`, com início após o trial). O pagamento único da Compra Antecipada é um **pagamento Pix** (`criar_pagamento_pix_unico`), com QR Code e copia-e-cola.
+
 ## Estrutura do repositório
 
 O `app.py` fica na raiz e o Render sobe com `gunicorn app:app`. Os módulos Python ficam em pacotes (`routes/`, `models/`, `services/`, `scripts/`) e o `app.py` importa os blueprints pelos pacotes.

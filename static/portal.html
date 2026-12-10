@@ -8,6 +8,7 @@
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#25213a 0%,var(--bg) 55%);font-family:Inter,Segoe UI,Arial,sans-serif;color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
 .wrap{width:min(100%,1040px);display:grid;grid-template-columns:1fr 430px;gap:34px;align-items:center}.brand{text-align:center}.brand img{width:min(100%,420px);border-radius:18px;display:block;margin:0 auto 16px;mix-blend-mode:screen}.brand h1{font-size:clamp(26px,4vw,42px);letter-spacing:.12em;margin:0;color:#e6d2a8}.brand p{color:var(--muted);font-size:16px;line-height:1.6;max-width:460px;margin:14px auto}.panel{background:rgba(17,24,39,.94);border:1px solid var(--line);border-radius:22px;padding:30px;box-shadow:0 24px 80px rgba(0,0,0,.45)}.tabs{display:flex;gap:8px;background:#0b1020;padding:5px;border-radius:12px;margin-bottom:22px}.tabs button{flex:1;background:transparent;color:var(--muted);border:0;padding:11px;border-radius:9px;cursor:pointer;font-weight:700}.tabs button.active{background:#272039;color:#ead8b2}.field{margin:14px 0}.field label{display:block;color:#c9cbd2;font-size:13px;margin-bottom:7px}.field input{width:100%;padding:13px 14px;border:1px solid #394052;border-radius:10px;background:#0b1020;color:white;outline:none}.field input:focus{border-color:var(--purple)}.primary{width:100%;border:0;border-radius:10px;padding:14px;background:linear-gradient(100deg,#9a743c,#d8bd85);color:#16120a;font-weight:800;font-size:15px;cursor:pointer;margin-top:10px}.hint{color:var(--muted);font-size:12px;line-height:1.5}.error{color:#ff9d9d;font-size:13px;min-height:20px;margin-top:10px}.hidden{display:none!important}.plan{border:1px solid var(--line);padding:12px;border-radius:10px;margin:8px 0;color:#ddd}.plan strong{color:#e9d5ad}.footer{color:#707888;font-size:11px;text-align:center;margin-top:18px}
 @media(max-width:800px){.wrap{grid-template-columns:1fr;max-width:480px;gap:14px}.brand img{width:min(75%,300px)}.brand p{font-size:14px}.panel{padding:22px}}
+.plan-opt{display:flex;gap:10px;align-items:flex-start;border:1px solid #394052;border-radius:10px;padding:12px 14px;margin:8px 0;cursor:pointer}.plan-opt input{margin-top:3px;accent-color:var(--gold);flex-shrink:0}.plan-opt.sel{border-color:var(--gold);background:rgba(199,166,106,.08)}.plan-opt b{color:#e9d5ad}.plan-opt span{color:var(--muted);font-size:13px;line-height:1.5;display:block}.lgpd{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--muted);margin:6px 0 4px}.lgpd input{width:auto;margin-top:3px;accent-color:var(--gold);flex-shrink:0}.qr-panel{border:1px solid var(--gold);border-radius:14px;padding:20px;text-align:center;margin-top:16px}.qr-panel img{max-width:240px;width:100%;background:#fff;border-radius:10px;padding:8px}.qr-panel textarea{width:100%;min-height:64px;margin-top:12px;background:#0b1020;color:#ddd;border:1px solid #394052;border-radius:8px;padding:10px;font-size:12px;resize:vertical}.qr-panel .copy-btn{margin-top:10px;border:1px solid var(--gold);background:transparent;color:#e9d5ad;border-radius:8px;padding:10px 16px;cursor:pointer;font-weight:700}
 </style></head>
 <body><div class="wrap">
 <section class="brand"><img src="/static/logo.png" alt="Logotipo LcAdvisory" onerror="this.style.display='none'"><h1>LCBANKER ADVISORY</h1><p>Inteligência, tecnologia e gestão empresarial em uma única plataforma.</p></section>
@@ -20,15 +21,31 @@
     <button class="primary" type="submit">Entrar na plataforma</button>
   </form>
   <form id="registerForm" class="hidden" onsubmit="register(event)">
-    <h2 style="margin:0 0 6px">Comece sua jornada</h2><p class="hint">Crie o ambiente da sua empresa. O cadastro inicia uma avaliação de 14 dias no EDRAS Start.</p>
+    <h2 style="margin:0 0 6px">Comece sua jornada</h2><p class="hint">Crie o ambiente da sua empresa. Escolha o plano: 6 meses grátis e depois R$ 9,90/mês por empresa (Pix Automático), ou a Compra Antecipada — R$ 30,00 uma única vez, 12 meses isento de mensalidade, só para os 100 primeiros.</p>
+    <div role="radiogroup" aria-label="Escolha o plano">
+      <label class="plan-opt" id="optEDRAS360"><input type="radio" name="plano" id="planoEDRAS360" value="EDRAS360" checked onchange="atualizarPlano()"><span><b>EDRAS 360° — mensal</b>6 meses grátis, depois R$ 9,90/mês por empresa. O débito via Pix Automático só começa após os 6 meses grátis. Cancele quando quiser.</span></label>
+      <label class="plan-opt" id="optANTECIPADO"><input type="radio" name="plano" id="planoANTECIPADO" value="ANTECIPADO" onchange="atualizarPlano()"><span><b>Compra Antecipada — R$ 30,00 uma única vez</b>12 meses isento de mensalidade. Pagamento único via Pix, sem Pix Automático. Válido só para os 100 primeiros assinantes.</span></label>
+    </div>
     <div class="field"><label>Seu nome</label><input id="ownerName" required maxlength="150" autocomplete="name"></div>
     <div class="field"><label>Nome da empresa</label><input id="companyName" required maxlength="180" autocomplete="organization"></div>
     <div class="field"><label>CNPJ (opcional)</label><input id="companyCnpj" inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00"></div>
     <div class="field"><label>E-mail</label><input id="registerEmail" type="email" required autocomplete="email"></div>
-    <div class="field"><label>Senha (mínimo 10 caracteres)</label><input id="registerPassword" type="password" minlength="10" required autocomplete="new-password"></div>
+    <div class="field"><label>Senha (mínimo 8 caracteres)</label><input id="registerPassword" type="password" minlength="8" required autocomplete="new-password"></div>
+    <div id="pixFields">
+      <div class="field"><label>CPF (para o Pix Automático)</label><input id="ownerCpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" required autocomplete="off"></div>
+      <label class="lgpd"><input type="checkbox" id="pixConsent" required><span>Autorizo o débito automático via Pix Automático de R$ 9,90/mês após os 6 meses grátis.</span></label>
+    </div>
     <button class="primary" type="submit">Criar minha empresa</button>
     <p class="hint" style="margin-top:12px">Ao continuar, você cria uma conta de administrador e aceita que os dados informados sejam utilizados para provisionar o ambiente da empresa.</p>
   </form>
+  <div id="pixPanel" class="qr-panel hidden" role="alert">
+    <h2 style="margin:0 0 6px">Pague R$ 30,00 via Pix</h2>
+    <p class="hint" style="font-size:14px;">Escaneie o QR Code ou copie o código abaixo. Após a confirmação do pagamento, os <b style="color:#e9d5ad;">12 meses isentos de mensalidade</b> da Compra Antecipada são ativados automaticamente.</p>
+    <img id="pixQrImg" alt="QR Code Pix de R$ 30,00" style="display:none;">
+    <textarea id="pixCopiaCola" readonly aria-label="Código Pix copia e cola"></textarea>
+    <br><button type="button" class="copy-btn" onclick="copiarPix()">Copiar código Pix</button>
+    <p class="hint" id="pixStatus" style="margin-top:12px;"></p>
+  </div>
   <div id="error" class="error" role="alert"></div>
   <div class="footer">EDRAS SaaS • Acesso protegido • Versão inicial 0.1.0</div>
 </section></div>
@@ -36,8 +53,13 @@
 const $=id=>document.getElementById(id);let busy=false;
 function showTab(tab){$('loginForm').classList.toggle('hidden',tab!=='login');$('registerForm').classList.toggle('hidden',tab!=='register');$('tabLogin').classList.toggle('active',tab==='login');$('tabRegister').classList.toggle('active',tab==='register');$('error').textContent='';}
 async function call(url,method='GET',body){const response=await fetch(url,{method,headers:{'Content-Type':'application/json'},credentials:'same-origin',body:body?JSON.stringify(body):undefined});const data=await response.json().catch(()=>({erro:'Resposta inválida do servidor.'}));if(!response.ok)throw new Error(data.erro||'Não foi possível concluir a operação.');return data;}
-function targetFor(user){if(user.perfil==='SUPERADMIN')location.href='/admin';else location.href='/app';}
+function targetFor(user){location.href='/entrar';}
 async function login(event){event.preventDefault();if(busy)return;busy=true;$('error').textContent='';try{const data=await call('/api/saas/login','POST',{email:$('loginEmail').value,senha:$('loginPassword').value});targetFor(data.usuario);}catch(e){$('error').textContent=e.message;}finally{busy=false;}}
-async function register(event){event.preventDefault();if(busy)return;busy=true;$('error').textContent='';try{const data=await call('/api/saas/register','POST',{nome:$('ownerName').value,empresa:$('companyName').value,cnpj:$('companyCnpj').value,email:$('registerEmail').value,senha:$('registerPassword').value});targetFor(data.usuario);}catch(e){$('error').textContent=e.message;}finally{busy=false;}}
-(async()=>{try{const data=await call('/api/saas/me');if(data.autenticado)targetFor(data.usuario);}catch(e){/* o formulário permanece disponível */}})();
+function planoSelecionado(){var el=document.querySelector('input[name="plano"]:checked');return el?el.value:'EDRAS360';}
+function atualizarPlano(){var plano=planoSelecionado();var mensal=plano==='EDRAS360';$('pixFields').style.display=mensal?'':'none';$('ownerCpf').required=mensal;$('ownerCpf').disabled=!mensal;$('pixConsent').required=mensal;$('pixConsent').disabled=!mensal;$('optEDRAS360').classList.toggle('sel',mensal);$('optANTECIPADO').classList.toggle('sel',!mensal);}
+function mostrarPix(pagamento){$('registerForm').classList.add('hidden');var panel=$('pixPanel');panel.classList.remove('hidden');var img=$('pixQrImg');if(pagamento.qr_code_base64){img.src='data:image/png;base64,'+pagamento.qr_code_base64;img.style.display='block';}else{img.style.display='none';}$('pixCopiaCola').value=pagamento.qr_code||'';$('pixStatus').textContent=(pagamento.status==='PENDENTE'&&pagamento.motivo)?('Pagamento pendente: '+pagamento.motivo):'Aguardando a confirmação do pagamento de R$ 30,00.';$('error').textContent='';}
+function copiarPix(){var ta=$('pixCopiaCola');ta.select();try{navigator.clipboard.writeText(ta.value);}catch(e){document.execCommand('copy');}}
+async function register(event){event.preventDefault();if(busy)return;busy=true;$('error').textContent='';try{var plano=planoSelecionado();var payload={nome_usuario:$('ownerName').value,nome_empresa:$('companyName').value,cnpj:$('companyCnpj').value.trim()||undefined,email:$('registerEmail').value,senha:$('registerPassword').value,plano:plano};if(plano==='EDRAS360'){payload.pix_automatico={cpf:$('ownerCpf').value,consentimento:$('pixConsent').checked};}var data=await call('/api/saas/registro','POST',payload);if(data.pagamento&&(data.pagamento.qr_code||data.pagamento.qr_code_base64)){mostrarPix(data.pagamento);return;}if(data.pagamento&&data.pagamento.status==='PENDENTE'){mostrarPix(data.pagamento);return;}if(data.redirect){location.href=data.redirect;return;}if(data.usuario){targetFor(data.usuario);return;}location.href='/entrar';}catch(e){$('error').textContent=e.message;}finally{busy=false;}}
+(function(){var params=new URLSearchParams(location.search);var plano=params.get('plano');if(plano==='ANTECIPADO'||plano==='EDRAS360'){var radio=$(plano==='ANTECIPADO'?'planoANTECIPADO':'planoEDRAS360');if(radio)radio.checked=true;showTab('register');}atualizarPlano();})();
+(async()=>{try{const data=await call('/api/saas/sessao');if(data.autenticado)targetFor(data.usuario);}catch(e){/* o formulário permanece disponível */}})();
 </script></body></html>

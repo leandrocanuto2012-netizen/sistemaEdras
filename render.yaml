@@ -15,3 +15,5 @@ services:
         sync: false
       - key: MP_WEBHOOK_SECRET
         sync: false
+      - key: PIX_AUTOMATICO_PROVIDER
+        value: mercadopago

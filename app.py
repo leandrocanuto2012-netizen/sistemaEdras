@@ -34,11 +34,22 @@ def get_db():
 
 @app.after_request
 def adicionar_headers_cors(response):
-    origin = request.headers.get("Origin", "*")
-    response.headers["Access-Control-Allow-Origin"] = origin
-    response.headers["Access-Control-Allow-Credentials"] = "true"
-    response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+    # CORS restrito: o front é servido pela mesma origem, então nenhum
+    # cabeçalho é necessário para ele. Origens externas só entram quando
+    # listadas em ALLOWED_ORIGINS (ex.: o site público em outro domínio).
+    # Nunca refletir qualquer Origin com credenciais (isso permitia que
+    # qualquer site lesse respostas autenticadas).
+    origin = request.headers.get("Origin", "")
+    permitidas = {
+        o.strip()
+        for o in os.getenv("ALLOWED_ORIGINS", "").split(",")
+        if o.strip()
+    }
+    if origin and origin in permitidas:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
     return response
 
 
@@ -48,7 +59,8 @@ def extrair_contexto_usuario():
             "usuario_id": session.get("usuario_id"),
             "empresa_id": session.get("empresa_id"),
             "email": session.get("email"),
-            "role": session.get("role", "ADMIN"),
+            # Sessão sem papel NUNCA é ADMIN (o padrão antigo era ADMIN).
+            "role": session.get("role") or "CLIENTE",
         }
 
     auth_header = request.headers.get("Authorization", "")
@@ -56,13 +68,8 @@ def extrair_contexto_usuario():
         token = auth_header.split(" ", 1)[1].strip()
         if token in TOKENS_ATIVOS:
             return TOKENS_ATIVOS[token]
-        if len(token) >= 20:
-            return {
-                "usuario_id": "token-user",
-                "empresa_id": os.getenv("DEFAULT_EMPRESA_ID"),
-                "email": "admin@edras.com.br",
-                "role": "ADMIN",
-            }
+        # NÃO existe mais "qualquer token com 20+ caracteres = ADMIN".
+        # Token desconhecido não autentica ninguém.
     return None
 
 
@@ -79,7 +86,28 @@ def login_required_api(fn):
     return wrapper
 
 
+ROLES_ADM = {"ADMIN", "SUPERADMIN", "CONSULTOR"}
+
+
+def admin_required_api(fn):
+    """Só entra quem tem papel de administrador no banco (nunca o perfil
+    escolhido na tela). Usado pelos endpoints de ADM, ex.: carteira-360."""
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if request.method == "OPTIONS":
+            return jsonify({"ok": True}), 200
+        ctx = extrair_contexto_usuario()
+        if not ctx:
+            return jsonify({"erro": "Não autenticado", "status": 401}), 401
+        if (ctx.get("role") or "").upper() not in ROLES_ADM:
+            return jsonify({"erro": "Acesso restrito ao administrador.", "status": 403}), 403
+        request.usuario_ctx = ctx
+        return fn(*args, **kwargs)
+    return wrapper
+
+
 app.config["LOGIN_REQUIRED_API"] = login_required_api
+app.config["ADMIN_REQUIRED_API"] = admin_required_api
 app.config["GET_DB"] = get_db
 
 
@@ -126,6 +154,15 @@ def site_publico():
         with open(caminho, "r", encoding="utf-8") as f:
             return f.read(), 200, {"Content-Type": "text/html; charset=utf-8"}
     return jsonify({"erro": "site.html não encontrado em static/site.html"}), 404
+
+
+@app.route("/portal")
+def portal():
+    caminho = os.path.join("static", "portal.html")
+    if os.path.exists(caminho):
+        with open(caminho, "r", encoding="utf-8") as f:
+            return f.read(), 200, {"Content-Type": "text/html; charset=utf-8"}
+    return jsonify({"erro": "portal.html não encontrado em static/portal.html"}), 404
 
 
 @app.route("/contrato-adesao")
@@ -230,6 +267,16 @@ try:
     app.register_blueprint(planejamento_bp)
 except Exception as e:
     app.logger.error(f"Falha ao registrar routes_planejamento: {e}")
+
+try:
+    # API SaaS em produção (psycopg): registro, login, sessão, planos,
+    # alteração de senha, ativação do Pix Automático e webhook do
+    # Mercado Pago. O blueprint SQLAlchemy antigo de services/saas.py
+    # NÃO é registrado (camada morta).
+    from routes.routes_saas import saas_bp
+    app.register_blueprint(saas_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_saas: {e}")
 
 
 if __name__ == "__main__":

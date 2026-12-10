@@ -17,33 +17,44 @@ Tabelas (sql/01-cadastro-sucessao-fiscal.sql — RODAR NO SUPABASE):
   migração. Sem ela, o endpoint de cadastro completo devolve 503.
 
 Acesso: cadastro, sucessão, fiscal e leads exigem login; escrita e leitura
-do cadastro exigem perfil ADM (SUPERADMIN, CONSULTOR, ADMIN ou
-ADMIN_CLIENTE). Os endpoints públicos de lead (POST /api/public/lead e
-POST /api/public/lead-completo) não exigem login — são o formulário do
-site público (static/site.html). O envio público NUNCA cria cliente
-direto: vira lead (status NOVO) e só o ADM revisa e converte.
+do cadastro exigem perfil ADM (SUPERADMIN, CONSULTOR ou ADMIN).
+ADMIN_CLIENTE é cliente, não administrador. Os endpoints públicos de lead
+(POST /api/public/lead e POST /api/public/lead-completo) não exigem login
+— são o formulário do site público (static/site.html). O envio público
+NUNCA cria cliente direto: vira lead (status NOVO) e só o ADM revisa e
+converte. A assinatura do contrato (POST /api/public/contrato-assinar)
+cria a conta do cliente quando o lead informa a senha de acesso — é
+assim que o cliente consegue entrar depois de assinar.
 
-Observação de segurança herdada do app: o login atual define role ADMIN
-por padrão quando o usuário não tem perfil no banco; o controle de perfil
-aqui é uma camada a mais, não a única. Manter usuarios.perfil atualizado.
+Autenticação: o papel usado aqui é o papel real do banco (sessão criada
+pelo /api/login). Sessão sem papel não é ADM, e o perfil escolhido na
+tela de login nunca decide o acesso.
 """
 import base64
 import hashlib
 import json
 import os
 import re
-from datetime import datetime, date
+import secrets
+from datetime import datetime, date, timedelta, timezone
 from decimal import Decimal
 from functools import wraps
 
 from flask import Blueprint, request, jsonify, current_app, Response
 import psycopg
 from psycopg.rows import dict_row
+from werkzeug.security import generate_password_hash
+
+from services.pix_automatico import (
+    registrar_autorizacao,
+    status_pix_para_assinatura,
+)
+from services.saas import PLANO_CODIGO, PLANO_TRIAL_DIAS, PLANO_VALOR_MENSAL
 
 planejamento_bp = Blueprint("planejamento", __name__)
 
 MAX_DOC_BYTES = 5 * 1024 * 1024  # 5 MB por documento anexado
-ROLES_ADM = {"ADMIN", "SUPERADMIN", "CONSULTOR", "ADMIN_CLIENTE"}
+ROLES_ADM = {"ADMIN", "SUPERADMIN", "CONSULTOR"}
 TABELAS_NOVAS = [
     "clientes_consultoria", "cliente_patrimonio", "cliente_investimentos",
     "cliente_bancos", "cliente_cartoes", "cliente_metas",
@@ -77,21 +88,35 @@ def _ctx():
 
 
 def _exigir_adm():
-    """Retorna (ctx, None) se o perfil for ADM, ou (None, resposta 403)."""
+    """Retorna (ctx, None) se o perfil for ADM, ou (None, resposta 403).
+
+    Sem papel na sessão, NÃO é ADM (o padrão antigo era "ADMIN").
+    ADMIN_CLIENTE é cliente, não administrador.
+    """
     ctx = _ctx()
-    role = (ctx.get("role") or "ADMIN").upper()
+    role = (ctx.get("role") or "").upper()
     if role not in ROLES_ADM:
         return None, (jsonify({"erro": "Acesso restrito ao administrador."}), 403)
     return ctx, None
 
 
 def _resolver_empresa_id(cur):
+    """Empresa SEMPRE da sessão do usuário logado.
+
+    ADM (SUPERADMIN/CONSULTOR) pode pedir outra empresa explicitamente
+    (query/body) para atender um cliente; cliente nunca vê outra empresa.
+    Sessões antigas sem empresa_id caem no legado (primeira empresa).
+    """
+    ctx = _ctx()
+    role = (ctx.get("role") or "").upper()
     emp_id = request.args.get("empresa_id")
     if not emp_id and request.is_json:
         body = request.get_json(silent=True) or {}
         emp_id = body.get("empresa_id")
-    if emp_id:
+    if emp_id and role in ROLES_ADM:
         return str(emp_id)
+    if ctx.get("empresa_id"):
+        return str(ctx["empresa_id"])
     cur.execute("SELECT to_regclass('public.empresas') AS exists")
     if cur.fetchone()["exists"]:
         cur.execute("SELECT id FROM public.empresas ORDER BY created_at ASC LIMIT 1")
@@ -165,6 +190,127 @@ def _totais_cliente(cur, empresa_id, cliente_id):
         cur.execute(sql, (cliente_id, empresa_id))
         totais[chave] = _num(cur.fetchone()["t"])
     return totais
+
+
+def _colunas(cur, tabela):
+    """Colunas reais da tabela no Supabase (a tabela viva decide)."""
+    cur.execute(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_schema = 'public' AND table_name = %s",
+        (tabela,),
+    )
+    return {r["column_name"] for r in cur.fetchall()}
+
+
+def _inserir_colunas_conhecidas(cur, tabela, valores):
+    """INSERT com apenas as colunas que existem na tabela viva.
+
+    Retorna a linha inserida (id como texto)."""
+    existentes = _colunas(cur, tabela)
+    cols = [c for c, v in valores.items() if c in existentes and v is not None]
+    if not cols:
+        raise RuntimeError(f"Tabela public.{tabela} sem colunas conhecidas.")
+    cur.execute(
+        f"INSERT INTO public.{tabela} ({', '.join(cols)}) "
+        f"VALUES ({', '.join(['%s'] * len(cols))}) RETURNING id::text AS id",
+        [valores[c] for c in cols],
+    )
+    return cur.fetchone()
+
+
+def _criar_conta_cliente(cur, nome, email, senha, empresa_nome, cnpj=None,
+                         segmento=None, pix_cpf=None, pix_consentimento=False,
+                         origem="CONTRATO"):
+    """Cria empresas + usuarios + assinatura TRIAL para um cliente novo.
+
+    Usado pela conversão do lead (ADM, senha temporária) e pela assinatura
+    do contrato (senha criada pelo próprio cliente). Nunca sobrescreve
+    um usuário existente: se o e-mail já tem conta, devolve
+    {"criada": False, "motivo": "usuario_existente"}.
+
+    Retorna {"criada": bool, "empresa_id", "usuario_id",
+    "senha_temporaria" (só quando gerada aqui), "assinatura",
+    "motivo_assinatura", "pix", "motivo"}. A falta da migração sql/04
+    não derruba o fluxo: a conta é criada mesmo sem a assinatura, e o
+    motivo volta no retorno.
+    """
+    email = (email or "").strip().lower()
+    if not email or not EMAIL_RE.match(email):
+        return {"criada": False, "motivo": "E-mail inválido."}
+    cur.execute(
+        "SELECT id FROM public.usuarios WHERE LOWER(email) = %s LIMIT 1",
+        (email,),
+    )
+    if cur.fetchone():
+        return {"criada": False, "motivo": "usuario_existente"}
+
+    empresa = _inserir_colunas_conhecidas(cur, "empresas", {
+        "nome": empresa_nome or nome,
+        "razao_social": empresa_nome or nome,
+        "cnpj": cnpj,
+        "setor_codigo": segmento,
+        "porte": "ME",
+    })
+    empresa_id = empresa["id"]
+
+    senha_temporaria = None
+    if not senha:
+        senha_temporaria = secrets.token_urlsafe(9)
+        senha = senha_temporaria
+    usuario = _inserir_colunas_conhecidas(cur, "usuarios", {
+        "empresa_id": empresa_id,
+        "nome": nome,
+        "email": email,
+        "senha_hash": generate_password_hash(senha),
+        "perfil": "ADMIN_CLIENTE",
+        "role": "ADMIN_CLIENTE",
+        "ativo": True,
+    })
+    usuario_id = usuario["id"]
+
+    assinatura = None
+    motivo_assinatura = None
+    if _tabela_existe(cur, "assinaturas"):
+        trial_ate = datetime.now(timezone.utc) + timedelta(days=PLANO_TRIAL_DIAS)
+        cur.execute(
+            """
+            INSERT INTO public.assinaturas
+                (empresa_id, plano_codigo, status, trial_ate, valor_mensal,
+                 pix_automatico_status)
+            VALUES (%s, %s, 'TRIAL', %s, %s, %s)
+            RETURNING id::text AS id, trial_ate
+            """,
+            (str(empresa_id), PLANO_CODIGO, trial_ate,
+             PLANO_VALOR_MENSAL, status_pix_para_assinatura()),
+        )
+        row = cur.fetchone()
+        assinatura = {
+            "plano": PLANO_CODIGO,
+            "status": "TRIAL",
+            "trial_ate": row["trial_ate"].isoformat() if row and row["trial_ate"] else None,
+            "valor_mensal": PLANO_VALOR_MENSAL,
+        }
+    else:
+        motivo_assinatura = (
+            "Migração pendente: rode sql/04-plano-assinatura-pix.sql no Supabase."
+        )
+
+    pix_info = None
+    if pix_consentimento and pix_cpf:
+        pix_info = registrar_autorizacao(
+            cur, empresa_id, usuario_id,
+            re.sub(r"\D", "", pix_cpf or ""), origem=origem,
+        )
+
+    return {
+        "criada": True,
+        "empresa_id": str(empresa_id),
+        "usuario_id": str(usuario_id),
+        "senha_temporaria": senha_temporaria,
+        "assinatura": assinatura,
+        "motivo_assinatura": motivo_assinatura,
+        "pix": pix_info,
+    }
 
 
 # ============================================================================
@@ -403,6 +549,12 @@ def contrato_assinar_publico():
     tipo = (data.get("tipo_assinatura") or "").strip()
     assinatura = data.get("assinatura") or ""
     aceite_lgpd = bool(data.get("aceite_lgpd"))
+    # Criação da conta: a senha informada aqui vira o acesso do cliente
+    # ao EDRAS 360° (a conta é criada junto com a assinatura, quando há
+    # lead vinculado). Sem senha, só o protocolo é registrado.
+    senha_acesso = data.get("senha_acesso") or ""
+    pix_req = data.get("pix_automatico") or {}
+    pix_consentimento = bool(pix_req.get("consentimento")) if isinstance(pix_req, dict) else False
 
     if lead_id is not None:
         try:
@@ -421,6 +573,8 @@ def contrato_assinar_publico():
         return jsonify({"erro": "Assinatura muito grande (máximo ~700 KB)."}), 400
     if not aceite_lgpd:
         return jsonify({"erro": "É necessário aceitar o termo LGPD para assinar o contrato."}), 400
+    if senha_acesso and len(senha_acesso) < 8:
+        return jsonify({"erro": "A senha de acesso deve ter no mínimo 8 caracteres."}), 400
 
     agora = datetime.now()
     data_iso = agora.isoformat(timespec="seconds")
@@ -454,7 +608,16 @@ def contrato_assinar_publico():
         contrato["assinatura_digitada"] = assinatura
 
     if lead_id is None:
-        return jsonify({"ok": True, "protocolo": protocolo, "hash": hash_assinatura}), 201
+        return jsonify({
+            "ok": True,
+            "protocolo": protocolo,
+            "hash": hash_assinatura,
+            "conta_criada": False,
+            "conta_motivo": (
+                "Sem vínculo ao cadastro: a conta é criada após a revisão "
+                "do cadastro pela equipe."
+            ),
+        }), 201
 
     try:
         with get_db() as conn, conn.cursor() as cur:
@@ -467,7 +630,7 @@ def contrato_assinar_publico():
                     "no Supabase (depois de sql/01-cadastro-sucessao-fiscal.sql)."
                 )}), 503
             cur.execute(
-                "SELECT id, dados_completos FROM public.leads_site WHERE id = %s",
+                "SELECT * FROM public.leads_site WHERE id = %s",
                 (lead_id,),
             )
             lead = cur.fetchone()
@@ -477,12 +640,69 @@ def contrato_assinar_publico():
             if not isinstance(dados, dict):
                 dados = {}
             dados["contrato_adesao"] = contrato
+
+            # --- Criação da conta do cliente (disparada pela assinatura)
+            conta = {"criada": False, "motivo": None}
+            if senha_acesso:
+                dc_cliente = dados.get("cliente") or {}
+                doc_cadastro = re.sub(
+                    r"\D", "", str(dc_cliente.get("documento") or "")
+                )
+                doc_informado = re.sub(r"\D", "", documento)
+                # O documento tem de conferir com o cadastro: sem isso,
+                # qualquer pessoa com o número do lead criaria a conta.
+                if doc_cadastro and doc_cadastro != doc_informado:
+                    return jsonify({
+                        "erro": "O documento não confere com o cadastro.",
+                    }), 403
+                doc_digits = doc_informado
+                conta = _criar_conta_cliente(
+                    cur, nome, email, senha_acesso,
+                    empresa_nome=lead.get("empresa") or dc_cliente.get("empresa_trabalho"),
+                    cnpj=doc_digits if len(doc_digits) == 14 else None,
+                    segmento=lead.get("segmento"),
+                    pix_cpf=doc_digits,
+                    pix_consentimento=pix_consentimento,
+                    origem="CONTRATO",
+                )
+                dados["contrato_adesao"]["conta_criada"] = conta.get("criada", False)
+                if conta.get("assinatura"):
+                    dados["contrato_adesao"]["assinatura_trial_ate"] = (
+                        conta["assinatura"].get("trial_ate")
+                    )
+            elif lead.get("status") != "CONVERTIDO":
+                conta = {
+                    "criada": False,
+                    "motivo": (
+                        "Informe a senha de acesso no contrato para criar "
+                        "a sua conta."
+                    ),
+                }
+
             cur.execute(
                 "UPDATE public.leads_site SET dados_completos = %s::jsonb WHERE id = %s",
                 (json.dumps(dados), lead_id),
             )
             conn.commit()
-        return jsonify({"ok": True, "protocolo": protocolo, "hash": hash_assinatura}), 201
+        resposta = {
+            "ok": True,
+            "protocolo": protocolo,
+            "hash": hash_assinatura,
+            "conta_criada": bool(conta.get("criada")),
+        }
+        if conta.get("criada"):
+            resposta["login_url"] = "/entrar"
+            if conta.get("assinatura"):
+                resposta["assinatura"] = conta["assinatura"]
+        elif conta.get("motivo") == "usuario_existente":
+            resposta["login_url"] = "/entrar"
+            resposta["conta_motivo"] = (
+                "Já existe uma conta com este e-mail. "
+                "Entre com a sua senha em /entrar."
+            )
+        elif conta.get("motivo"):
+            resposta["conta_motivo"] = conta["motivo"]
+        return jsonify(resposta), 201
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
 
@@ -1662,11 +1882,39 @@ def converter_lead(lead_id):
                     n_docs += 1
             importados["documentos"] = n_docs
 
+            # --- Cria a conta de acesso do cliente (login no EDRAS 360°)
+            # A senha é temporária: o ADM entrega ao cliente, que troca no
+            # primeiro acesso (POST /api/saas/alterar-senha). Se o e-mail
+            # já tem conta, nada é sobrescrito.
+            doc_convertido = re.sub(r"\D", "", documento)
+            conta = _criar_conta_cliente(
+                cur, lead["nome"], lead["email"], senha=None,
+                empresa_nome=lead["empresa"],
+                cnpj=doc_convertido if len(doc_convertido) == 14 else None,
+                segmento=lead["segmento"],
+                origem="CONVERSAO_LEAD",
+            )
+
             cur.execute(
                 "UPDATE public.leads_site SET status = 'CONVERTIDO', convertido_cliente_id = %s, empresa_id = %s WHERE id = %s",
                 (cliente_id, empresa_id, lead_id),
             )
             conn.commit()
-        return jsonify({"ok": True, "cliente_id": cliente_id, "importados": importados}), 201
+        return jsonify({
+            "ok": True,
+            "cliente_id": cliente_id,
+            "importados": importados,
+            "conta_criada": bool(conta.get("criada")),
+            "conta_motivo": conta.get("motivo"),
+            "usuario_email": lead["email"] if conta.get("criada") else None,
+            "senha_temporaria": conta.get("senha_temporaria"),
+            "empresa_id": conta.get("empresa_id"),
+            "assinatura": conta.get("assinatura"),
+            "motivo_assinatura": conta.get("motivo_assinatura"),
+            "pix_automatico": (
+                "Pendente — o cliente autoriza o Pix Automático no contrato "
+                "ou no primeiro acesso."
+            ),
+        }), 201
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
