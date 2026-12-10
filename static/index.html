@@ -364,12 +364,12 @@
 
       <div style="margin-bottom:12px;">
         <label class="label">E-mail Corporativo</label>
-        <input type="email" id="login-email" class="input" placeholder="seuemail@empresa.com.br" value="leandro@edras.com.br" />
+        <input type="email" id="login-email" class="input" placeholder="seuemail@empresa.com.br" />
       </div>
 
       <div style="margin-bottom:14px;">
         <label class="label">Senha de Acesso</label>
-        <input type="password" id="login-senha" class="input" placeholder="••••••••" value="123456" />
+        <input type="password" id="login-senha" class="input" placeholder="••••••••" />
       </div>
 
       <div class="lgpd-box">
@@ -1357,10 +1357,15 @@
           body: JSON.stringify({ email, senha, password: senha, role: perfilSelecionadoLogin, lgpd_aceite: true })
         });
         const data = await res.json();
-        if (res.ok && (data.token || data.access_token)) {
-          localStorage.setItem('edras_token', data.token || data.access_token);
+        if (!res.ok || !(data.token || data.access_token)) {
+          erroEl.innerText = data.erro || 'E-mail ou senha inválidos.';
+          return;
         }
-      } catch (e) {}
+        localStorage.setItem('edras_token', data.token || data.access_token);
+      } catch (e) {
+        erroEl.innerText = 'Não foi possível validar o acesso. Tente novamente.';
+        return;
+      }
 
       const dataReg = new Date().toLocaleString('pt-BR');
       localStorage.setItem('edras_role', perfilSelecionadoLogin);

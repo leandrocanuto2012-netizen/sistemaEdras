@@ -3,6 +3,7 @@ import secrets
 from datetime import timedelta
 from functools import wraps
 from flask import Flask, request, jsonify, session, send_from_directory
+from werkzeug.security import check_password_hash
 from dotenv import load_dotenv
 import psycopg
 from psycopg.rows import dict_row
@@ -153,32 +154,34 @@ def api_login():
     if not email or not senha:
         return jsonify({"erro": "Informe e-mail e senha."}), 400
 
-    empresa_id = os.getenv("DEFAULT_EMPRESA_ID", "00000000-0000-0000-0000-000000000001")
-    usuario_id = "00000000-0000-0000-0000-000000000099"
-    role = "ADMIN"
+    # Login genérico: vale para qualquer empresa e perfil — a senha é sempre
+    # conferida contra o hash gravado no banco. Sem usuário, sem hash ou com
+    # senha errada, não há sessão nem token (erro genérico, sem dizer o quê).
+    if not DATABASE_URL:
+        return jsonify({"erro": "Não foi possível validar o acesso. Tente novamente mais tarde."}), 503
 
     try:
-        if DATABASE_URL:
-            with get_db() as conn, conn.cursor() as cur:
-                cur.execute("""
-                    SELECT to_regclass('public.usuarios') AS tbl_user,
-                           to_regclass('public.empresas') AS tbl_emp
-                """)
-                check = cur.fetchone()
-                if check and check["tbl_user"]:
-                    cur.execute("SELECT * FROM public.usuarios WHERE LOWER(email) = %s LIMIT 1", (email,))
-                    user_row = cur.fetchone()
-                    if user_row:
-                        usuario_id = str(user_row.get("id", usuario_id))
-                        empresa_id = str(user_row.get("empresa_id") or empresa_id)
-                        role = user_row.get("role") or user_row.get("perfil") or "ADMIN"
-                elif check and check["tbl_emp"]:
-                    cur.execute("SELECT id FROM public.empresas LIMIT 1")
-                    emp_row = cur.fetchone()
-                    if emp_row:
-                        empresa_id = str(emp_row["id"])
+        with get_db() as conn, conn.cursor() as cur:
+            cur.execute("SELECT * FROM public.usuarios WHERE LOWER(email) = %s LIMIT 1", (email,))
+            user_row = cur.fetchone()
     except Exception as e:
         app.logger.warning(f"Aviso ao consultar banco no login: {e}")
+        return jsonify({"erro": "Não foi possível validar o acesso. Tente novamente mais tarde."}), 503
+
+    senha_hash = (user_row or {}).get("senha_hash") or ""
+    ativo = (user_row or {}).get("ativo")
+    if not user_row or ativo is False or not senha_hash:
+        return jsonify({"erro": "E-mail ou senha inválidos."}), 401
+    try:
+        senha_ok = check_password_hash(senha_hash, senha)
+    except Exception:
+        senha_ok = False
+    if not senha_ok:
+        return jsonify({"erro": "E-mail ou senha inválidos."}), 401
+
+    usuario_id = str(user_row.get("id"))
+    empresa_id = str(user_row.get("empresa_id") or "")
+    role = user_row.get("role") or user_row.get("perfil") or "ADMIN"
 
     session.permanent = True
     session["usuario_id"] = usuario_id
