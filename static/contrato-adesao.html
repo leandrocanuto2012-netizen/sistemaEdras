@@ -132,11 +132,11 @@
       <!-- Texto do contrato -->
       <div class="card contrato" id="contrato-texto">
         <h2 style="margin-bottom:14px;">Contrato de Adesão à Plataforma EDRAS 360°</h2>
-        <p class="preambulo">Pelo presente instrumento particular, de um lado, <b>CONTRATADA — LcAdvisory</b>, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº <b>[PREENCHER]</b>, com sede em <b>[PREENCHER — endereço completo]</b>, neste ato representada por <b>Leandro Canuto</b>, consultor responsável pela plataforma EDRAS 360°, e-mail <b>consultoria@edras.com.br</b>; e, de outro lado, <b>CONTRATANTE</b> — a pessoa física ou jurídica identificada no cadastro realizado no site da EDRAS 360°, que adere a este Contrato por meio eletrônico, nos termos da Cláusula 7ª.</p>
+        <p class="preambulo">Pelo presente instrumento particular, de um lado, <b>CONTRATADA — LcAdvisory</b>, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº <b class="cnpj-lcadvisory">[PREENCHER]</b>, com sede em <b>[PREENCHER — endereço completo]</b>, neste ato representada por <b>Leandro Canuto</b>, consultor responsável pela plataforma EDRAS 360°, e-mail <b>consultoria@edras.com.br</b>; e, de outro lado, <b>CONTRATANTE</b> — a pessoa física ou jurídica identificada no cadastro realizado no site da EDRAS 360°, que adere a este Contrato por meio eletrônico, nos termos da Cláusula 7ª.</p>
         <p class="preambulo">CONTRATADA e CONTRATANTE celebram o presente Contrato de Adesão, regido pelo Código Civil (Lei nº 10.406/2002, arts. 423 e 424), pela Lei Geral de Proteção de Dados Pessoais — LGPD (Lei nº 13.709/2018), pelo Marco Civil da Internet (Lei nº 12.965/2014) e pela legislação de assinatura eletrônica (MP nº 2.200-2/2001 e Lei nº 14.063/2020).</p>
 
         <div class="partes" id="partes-resumo">
-          <b>CONTRATADA:</b> LcAdvisory — CNPJ [PREENCHER] — representada por Leandro Canuto (consultoria@edras.com.br)<br />
+          <b>CONTRATADA:</b> LcAdvisory — CNPJ <span class="cnpj-lcadvisory">[PREENCHER]</span> — representada por Leandro Canuto (consultoria@edras.com.br)<br />
           <b>CONTRATANTE:</b> <span id="resumo-nome">—</span> — CPF/CNPJ: <span id="resumo-documento">—</span> — E-mail: <span id="resumo-email">—</span>
         </div>
 
@@ -281,7 +281,7 @@
     <!-- Bloco só para impressão -->
     <div id="bloco-impressao">
       <h1 style="text-align:center;">Contrato de Adesão — EDRAS 360°</h1>
-      <p><b>CONTRATADA:</b> LcAdvisory — CNPJ [PREENCHER] — representada por Leandro Canuto (consultoria@edras.com.br)</p>
+      <p><b>CONTRATADA:</b> LcAdvisory — CNPJ <span class="cnpj-lcadvisory">[PREENCHER]</span> — representada por Leandro Canuto (consultoria@edras.com.br)</p>
       <p><b>CONTRATANTE:</b> <span id="imp-nome">—</span> — CPF/CNPJ: <span id="imp-documento">—</span> — E-mail: <span id="imp-email">—</span></p>
       <p><b>Protocolo:</b> <span id="imp-protocolo">—</span> &nbsp;|&nbsp; <b>Hash SHA-256:</b> <span id="imp-hash">—</span></p>
       <p><b>Data e hora da assinatura:</b> <span id="imp-quando">—</span></p>
@@ -294,6 +294,19 @@
     var tipoAssinatura = 'desenho';
     var uploadBase64 = '';
     var desenhado = false;
+
+    /* --- CNPJ da LcAdvisory (salvo no admin) --- */
+    (async function aplicarCnpjContrato() {
+      try {
+        const r = await fetch('/api/public/configuracoes');
+        if (!r.ok) return;
+        const d = await r.json();
+        if (!d.cnpj) return;
+        document.querySelectorAll('.cnpj-lcadvisory').forEach(function (el) {
+          el.textContent = d.cnpj;
+        });
+      } catch (e) { /* sem CNPJ salvo: fica [PREENCHER] */ }
+    })();
 
     /* --- Dados vindos do cadastro (URL) --- */
     (function preencherDoCadastro() {

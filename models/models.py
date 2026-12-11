@@ -60,6 +60,21 @@ class RecuperacaoSenha(db.Model):
     usado_em = db.Column(db.DateTime, nullable=True)
 
 
+class ConfiguracaoSistema(db.Model):
+    """Configuração chave-valor da LcAdvisory (CNPJ e links públicos).
+
+    Chaves: cnpj_lcadvisory (só dígitos, 14 — aparece no contrato de
+    adesão no lugar de [PREENCHER]), link_facebook, link_linkedin e
+    link_franq (vazio = logo sem link na faixa do site). Só o admin
+    grava; a leitura pública devolve só esses campos — nada sensível.
+    """
+    __tablename__ = "configuracoes_sistema"
+
+    chave = db.Column(db.String(60), primary_key=True)
+    valor = db.Column(db.Text, nullable=True)
+    atualizado_em = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 class Plano(db.Model):
     __tablename__ = "planos"
 

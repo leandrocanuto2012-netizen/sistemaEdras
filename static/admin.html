@@ -99,6 +99,39 @@
         <tbody id="tabela-recuperacao"></tbody>
       </table>
     </div>
+
+    <div class="card">
+      <h2 style="margin-top:0;">Dados da LcAdvisory — CNPJ e links</h2>
+      <p style="color:var(--muted); margin-top:0;">Preencha e confirme os dados da empresa. O CNPJ aparece no contrato de adesão no lugar de [PREENCHER]; os links viram os destinos das logos na faixa "Comece pelo diagnóstico" do site (abrem em nova aba). Link vazio deixa a logo sem link, como hoje.</p>
+      <p id="erro-configuracoes" style="display:none; color:#b91c1c;"></p>
+      <p id="ok-configuracoes" style="display:none; color:#15803d;"></p>
+      <div class="grid-2">
+        <div>
+          <label>CNPJ da LcAdvisory
+            <input id="cfg-cnpj" type="text" inputmode="numeric" placeholder="00.000.000/0001-00" maxlength="18" />
+          </label>
+          <p style="font-size:12px; color:var(--muted); margin:6px 0 0;">Confira com atenção — é o CNPJ que aparece no contrato.</p>
+        </div>
+        <div>
+          <label>Link do Facebook
+            <input id="cfg-facebook" type="url" placeholder="https://www.facebook.com/..." />
+          </label>
+        </div>
+        <div>
+          <label>Link do LinkedIn
+            <input id="cfg-linkedin" type="url" placeholder="https://www.linkedin.com/company/..." />
+          </label>
+        </div>
+        <div>
+          <label>Link da FranQ
+            <input id="cfg-franq" type="url" placeholder="https://..." />
+          </label>
+        </div>
+      </div>
+      <div style="margin-top:16px;">
+        <button type="button" onclick="salvarConfiguracoes()">Salvar dados da LcAdvisory</button>
+      </div>
+    </div>
   </main>
 
   <script>
@@ -270,8 +303,79 @@
       document.getElementById('senha-temporaria-valor').textContent = '';
     }
 
+    // =========================================================================
+    // CONFIGURAÇÕES DA LCADVISORY — CNPJ e links (só admin). O CNPJ vai
+    // para o contrato de adesão; os links, para as logos da faixa do site.
+    // =========================================================================
+    function formatarCnpj(digitos) {
+      const d = String(digitos || '').replace(/\D/g, '').slice(0, 14);
+      if (d.length <= 2) return d;
+      if (d.length <= 5) return d.slice(0, 2) + '.' + d.slice(2);
+      if (d.length <= 8) return d.slice(0, 2) + '.' + d.slice(2, 5) + '.' + d.slice(5);
+      if (d.length <= 12) return d.slice(0, 2) + '.' + d.slice(2, 5) + '.' + d.slice(5, 8) + '/' + d.slice(8);
+      return d.slice(0, 2) + '.' + d.slice(2, 5) + '.' + d.slice(5, 8) + '/' + d.slice(8, 12) + '-' + d.slice(12);
+    }
+
+    function mostrarMsgConfiguracoes(tipo, texto) {
+      const erroEl = document.getElementById('erro-configuracoes');
+      const okEl = document.getElementById('ok-configuracoes');
+      erroEl.style.display = 'none';
+      okEl.style.display = 'none';
+      erroEl.textContent = '';
+      okEl.textContent = '';
+      if (tipo === 'erro') { erroEl.textContent = texto; erroEl.style.display = 'block'; }
+      if (tipo === 'ok') { okEl.textContent = texto; okEl.style.display = 'block'; }
+    }
+
+    async function carregarConfiguracoes() {
+      try {
+        const r = await fetch('/api/admin/configuracoes');
+        if (r.status === 401 || r.status === 403) {
+          mostrarMsgConfiguracoes('erro', 'Acesso restrito ao administrador. Entre como ADM em /entrar.');
+          return;
+        }
+        if (!r.ok) throw new Error('configurações indisponíveis');
+        const d = await r.json();
+        const c = d.configuracoes || {};
+        document.getElementById('cfg-cnpj').value = formatarCnpj(c.cnpj_lcadvisory || '');
+        document.getElementById('cfg-facebook').value = c.link_facebook || '';
+        document.getElementById('cfg-linkedin').value = c.link_linkedin || '';
+        document.getElementById('cfg-franq').value = c.link_franq || '';
+      } catch (e) {
+        mostrarMsgConfiguracoes('erro', 'Não foi possível carregar os dados da LcAdvisory.');
+      }
+    }
+
+    async function salvarConfiguracoes() {
+      mostrarMsgConfiguracoes('', '');
+      try {
+        const r = await fetch('/api/admin/configuracoes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            cnpj_lcadvisory: document.getElementById('cfg-cnpj').value,
+            link_facebook: document.getElementById('cfg-facebook').value.trim(),
+            link_linkedin: document.getElementById('cfg-linkedin').value.trim(),
+            link_franq: document.getElementById('cfg-franq').value.trim()
+          })
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.erro || 'Falha ao salvar.');
+        mostrarMsgConfiguracoes('ok', d.mensagem || 'Configurações salvas.');
+        const c = d.configuracoes || {};
+        document.getElementById('cfg-cnpj').value = formatarCnpj(c.cnpj_lcadvisory || '');
+      } catch (e) {
+        mostrarMsgConfiguracoes('erro', e.message);
+      }
+    }
+
+    document.getElementById('cfg-cnpj').addEventListener('input', function (e) {
+      e.target.value = formatarCnpj(e.target.value);
+    });
+
     carregarCarteira();
     carregarRecuperacao();
+    carregarConfiguracoes();
   </script>
 </body>
 </html>

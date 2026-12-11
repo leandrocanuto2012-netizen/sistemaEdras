@@ -307,6 +307,14 @@ try:
 except Exception as e:
     app.logger.error(f"Falha ao registrar routes_recuperacao: {e}")
 
+try:
+    # Configurações da LcAdvisory (CNPJ e links): o admin preenche no
+    # painel e o sistema salva; o site e o contrato leem em público.
+    from routes.routes_configuracoes import configuracoes_bp
+    app.register_blueprint(configuracoes_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_configuracoes: {e}")
+
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", 10000))
