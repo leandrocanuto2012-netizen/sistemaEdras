@@ -37,6 +37,29 @@ class Usuario(db.Model):
     criado_em = db.Column(db.DateTime, default=datetime.utcnow)
 
 
+class RecuperacaoSenha(db.Model):
+    """Pedido de recuperação de senha (admin-mediated, sem e-mail).
+
+    A senha temporária NÃO substitui a senha atual: só o hash dela fica
+    aqui (senha_temporaria_hash) e o login a aceita como credencial
+    alternativa enquanto o pedido estiver APROVADO, sem uso e sem
+    expirar (24h). Status: PENDENTE | APROVADO | RECUSADO | USADO |
+    EXPIRADO | CANCELADO | IGNORADO (e-mail desconhecido — só rate limit).
+    """
+    __tablename__ = "recuperacao_senha"
+
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(160), nullable=False, index=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default="PENDENTE")
+    senha_temporaria_hash = db.Column(db.String(255), nullable=True)
+    criado_em = db.Column(db.DateTime, default=datetime.utcnow)
+    aprovado_em = db.Column(db.DateTime, nullable=True)
+    aprovado_por = db.Column(db.String(160), nullable=True)
+    expira_em = db.Column(db.DateTime, nullable=True)
+    usado_em = db.Column(db.DateTime, nullable=True)
+
+
 class Plano(db.Model):
     __tablename__ = "planos"
 

@@ -588,7 +588,15 @@ def alterar_senha():
                 (str(ctx["usuario_id"]),),
             )
             row = cur.fetchone()
-            if not row or not check_password_hash(row.get("senha_hash") or "", senha_atual):
+            senha_atual_ok = bool(row) and check_password_hash(row.get("senha_hash") or "", senha_atual)
+            if not senha_atual_ok:
+                # A senha temporária aprovada também vale como senha atual.
+                try:
+                    from routes.routes_recuperacao import senha_temporaria_confere
+                    senha_atual_ok = senha_temporaria_confere(ctx["usuario_id"], senha_atual)
+                except Exception:
+                    senha_atual_ok = False
+            if not row or not senha_atual_ok:
                 return jsonify({"ok": False, "erro": "Senha atual incorreta."}), 401
             cur.execute(
                 "UPDATE public.usuarios SET senha_hash = %s WHERE id::text = %s",
@@ -597,6 +605,14 @@ def alterar_senha():
             conn.commit()
     except Exception as e:
         return jsonify({"ok": False, "erro": str(e)}), 500
+    # Troca feita pela rota normal com a senha temporária: o pedido sai de
+    # APROVADO para USADO, para o login não exigir a troca de novo.
+    # Conexão própria e best-effort — nunca afeta a troca já confirmada.
+    try:
+        from routes.routes_recuperacao import marcar_recuperacao_usada
+        marcar_recuperacao_usada(ctx["usuario_id"])
+    except Exception:
+        pass
     return jsonify({"ok": True, "mensagem": "Senha alterada com sucesso."}), 200
 
 

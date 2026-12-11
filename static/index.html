@@ -40,7 +40,7 @@
 
     /* TELA DE LOGIN DEDICADA COM TERMO LGPD — fundo na cor do site
        (#070a12, com o mesmo brilho dourado/roxo do hero do site). */
-    #tela-login {
+    #tela-login, #tela-troca-senha {
       min-height: 100vh;
       display: flex;
       align-items: center;
@@ -385,7 +385,44 @@
         Entrar no Sistema
       </button>
       <div id="login-erro" style="color:var(--red); font-size:12px; text-align:center; margin-top:10px;"></div>
+      <p style="text-align:center; font-size:12px; margin:10px 0 0 0;"><a href="#" onclick="mostrarEsqueciSenha(event)" style="color:var(--accent); font-weight:600;">Esqueci a senha ou o e-mail</a></p>
+      <div id="box-esqueci-senha" style="display:none; margin-top:14px; border:1px solid var(--border); border-radius:10px; padding:14px;">
+        <label class="label">E-mail cadastrado</label>
+        <input type="email" id="recuperacao-email" class="input" placeholder="seuemail@empresa.com.br" />
+        <button type="button" class="btn" style="width:100%; padding:10px; margin-top:10px; font-size:13px;" onclick="enviarPedidoRecuperacao()">
+          Enviar pedido de recuperação
+        </button>
+        <div id="recuperacao-msg" style="font-size:12px; text-align:center; margin-top:10px;"></div>
+        <p style="text-align:center; font-size:12px; color:var(--text-muted); margin:10px 0 0 0;">Não lembra nem o e-mail? <a href="https://wa.me/5541996944260" target="_blank" rel="noopener" style="color:var(--accent); font-weight:600;">Fale no WhatsApp</a></p>
+      </div>
       <p style="text-align:center; font-size:12px; color:var(--text-muted); margin:14px 0 0 0;">Ainda não é cliente? <a href="/site" style="color:var(--accent); font-weight:600;">Conheça o EDRAS e receba o relatório 360°</a></p>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 1b. TROCA OBRIGATÓRIA DE SENHA (login com senha temporária)           -->
+  <!-- ===================================================================== -->
+  <div id="tela-troca-senha" style="display:none;">
+    <div class="login-card">
+      <div style="text-align:center; margin-bottom:18px;">
+        <img src="/static/logo.png" alt="LcAdvisory" class="login-logo" onerror="this.remove()" />
+        <div class="login-lcadvisory">LcAdvisory</div>
+        <div class="brand" style="font-size:26px;">EDRAS <span>360°</span></div>
+        <p style="margin:6px 0 0 0; font-size:13px; color:var(--text-muted);">Você entrou com uma senha temporária. Crie uma nova senha para continuar.</p>
+      </div>
+      <div style="margin-bottom:12px;">
+        <label class="label">Nova senha (mínimo 8 caracteres)</label>
+        <input type="password" id="troca-nova-senha" class="input" placeholder="••••••••" />
+      </div>
+      <div style="margin-bottom:14px;">
+        <label class="label">Confirme a nova senha</label>
+        <input type="password" id="troca-confirma-senha" class="input" placeholder="••••••••" />
+      </div>
+      <button type="button" class="btn" style="width:100%; padding:12px; font-size:14px;" onclick="trocarSenhaObrigatoria()">
+        Salvar nova senha e entrar
+      </button>
+      <div id="troca-erro" style="color:var(--red); font-size:12px; text-align:center; margin-top:10px;"></div>
+      <p style="text-align:center; font-size:12px; margin:10px 0 0 0;"><a href="#" onclick="sairDaTrocaSenha(event)" style="color:var(--text-muted);">Sair sem trocar</a></p>
     </div>
   </div>
 
@@ -1371,6 +1408,18 @@
         const roleServidor = (data.usuario && data.usuario.role) ? String(data.usuario.role).toUpperCase() : '';
         var visaoLogin = ['ADMIN', 'SUPERADMIN', 'CONSULTOR'].includes(roleServidor) ? 'ADMIN' : 'CLIENTE';
         localStorage.setItem('edras_role', visaoLogin);
+        /* Login com senha temporária: a troca é obrigatória antes de
+           entrar. A marca fica no localStorage para o refresh não
+           burlar (aplicarSessaoNaTela respeita a marca). */
+        if (data.troca_obrigatoria) {
+          localStorage.setItem('edras_troca_obrigatoria', '1');
+          localStorage.setItem('edras_email', email);
+          localStorage.setItem('edras_lgpd_aceite', 'ATIVO');
+          localStorage.setItem('edras_lgpd_data', new Date().toLocaleString('pt-BR'));
+          document.getElementById('login-senha').value = '';
+          mostrarTelaTrocaSenha();
+          return;
+        }
       } catch (e) {
         erroEl.innerText = 'Não foi possível validar o acesso. Tente novamente.';
         return;
@@ -1386,13 +1435,21 @@
     function aplicarSessaoNaTela() {
       const role = localStorage.getItem('edras_role');
       const email = localStorage.getItem('edras_email');
+      /* Troca obrigatória pendente (login com temporária): o app não
+         abre até a senha ser trocada — vale também após refresh. */
+      if (role && localStorage.getItem('edras_troca_obrigatoria') === '1') {
+        mostrarTelaTrocaSenha();
+        return;
+      }
       if (!role) {
         document.getElementById('tela-login').style.display = 'flex';
+        document.getElementById('tela-troca-senha').style.display = 'none';
         document.getElementById('app-shell').style.display = 'none';
         return;
       }
 
       document.getElementById('tela-login').style.display = 'none';
+      document.getElementById('tela-troca-senha').style.display = 'none';
       document.getElementById('app-shell').style.display = 'block';
       document.getElementById('lgpd-data-registro').innerText = localStorage.getItem('edras_lgpd_data') || new Date().toLocaleString('pt-BR');
 
@@ -1425,7 +1482,98 @@
       localStorage.removeItem('edras_role');
       localStorage.removeItem('edras_email');
       localStorage.removeItem('edras_token');
+      localStorage.removeItem('edras_troca_obrigatoria');
       aplicarSessaoNaTela();
+    }
+
+    // =========================================================================
+    // 1c. RECUPERAÇÃO DE SENHA (pedido público + troca obrigatória)
+    // =========================================================================
+    function mostrarEsqueciSenha(ev) {
+      if (ev) ev.preventDefault();
+      const box = document.getElementById('box-esqueci-senha');
+      const visivel = box.style.display !== 'none';
+      box.style.display = visivel ? 'none' : 'block';
+      if (!visivel) {
+        const emailLogin = document.getElementById('login-email').value.trim();
+        if (emailLogin) document.getElementById('recuperacao-email').value = emailLogin;
+        document.getElementById('recuperacao-msg').innerText = '';
+        document.getElementById('recuperacao-email').focus();
+      }
+    }
+
+    async function enviarPedidoRecuperacao() {
+      const email = document.getElementById('recuperacao-email').value.trim();
+      const msgEl = document.getElementById('recuperacao-msg');
+      msgEl.style.color = 'var(--text-muted)';
+      msgEl.innerText = '';
+      if (!email) {
+        msgEl.style.color = 'var(--red)';
+        msgEl.innerText = 'Informe o e-mail cadastrado.';
+        return;
+      }
+      try {
+        const res = await fetch('/api/public/esqueci-senha', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          msgEl.style.color = 'var(--red)';
+          msgEl.innerText = data.erro || 'Não foi possível registrar o pedido. Tente novamente.';
+          return;
+        }
+        msgEl.style.color = 'var(--green)';
+        msgEl.innerText = data.mensagem || 'Pedido registrado. O administrador vai te atender.';
+      } catch (e) {
+        msgEl.style.color = 'var(--red)';
+        msgEl.innerText = 'Não foi possível registrar o pedido. Tente novamente.';
+      }
+    }
+
+    function mostrarTelaTrocaSenha() {
+      document.getElementById('tela-login').style.display = 'none';
+      document.getElementById('app-shell').style.display = 'none';
+      document.getElementById('tela-troca-senha').style.display = 'flex';
+      document.getElementById('troca-erro').innerText = '';
+      document.getElementById('troca-nova-senha').value = '';
+      document.getElementById('troca-confirma-senha').value = '';
+    }
+
+    async function trocarSenhaObrigatoria() {
+      const nova = document.getElementById('troca-nova-senha').value.trim();
+      const confirma = document.getElementById('troca-confirma-senha').value.trim();
+      const erroEl = document.getElementById('troca-erro');
+      erroEl.innerText = '';
+      if (nova.length < 8) {
+        erroEl.innerText = 'A nova senha deve ter no mínimo 8 caracteres.';
+        return;
+      }
+      if (nova !== confirma) {
+        erroEl.innerText = 'A confirmação não confere com a nova senha.';
+        return;
+      }
+      try {
+        const res = await apiFetch('/api/recuperacao/trocar-senha', {
+          method: 'POST',
+          body: JSON.stringify({ senha_nova: nova })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          erroEl.innerText = data.erro || 'Não foi possível trocar a senha. Tente novamente.';
+          return;
+        }
+        localStorage.removeItem('edras_troca_obrigatoria');
+        aplicarSessaoNaTela();
+      } catch (e) {
+        erroEl.innerText = 'Não foi possível trocar a senha. Tente novamente.';
+      }
+    }
+
+    function sairDaTrocaSenha(ev) {
+      if (ev) ev.preventDefault();
+      sairDoSistema();
     }
 
     // =========================================================================

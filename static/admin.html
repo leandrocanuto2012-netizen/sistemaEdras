@@ -71,6 +71,34 @@
         <tbody id="tabela-carteira"></tbody>
       </table>
     </div>
+
+    <div class="card">
+      <h2 style="margin-top:0;">Recuperação de senha — pedidos</h2>
+      <p style="color:var(--muted); margin-top:0;">Quem perdeu a senha pede em /entrar ("Esqueci a senha ou o e-mail"). Aprove aqui e envie a senha temporária ao cliente no WhatsApp — ela expira em 24h e só vale até a troca.</p>
+      <p id="erro-recuperacao" style="display:none; color:#b91c1c;"></p>
+      <div id="box-senha-temporaria" style="display:none; background:#fef3c7; border:1px solid #f59e0b; border-radius:10px; padding:12px 16px; margin-bottom:14px;">
+        <strong>Senha temporária gerada (mostrada uma única vez):</strong>
+        <div style="font-size:22px; font-weight:800; letter-spacing:1px; margin:8px 0;" id="senha-temporaria-valor"></div>
+        <div style="font-size:13px;" id="senha-temporaria-msg"></div>
+        <div style="margin-top:10px; display:flex; gap:8px;">
+          <button type="button" onclick="copiarSenhaTemporaria()">Copiar senha</button>
+          <button type="button" onclick="ocultarSenhaTemporaria()" style="background:#fff; color:var(--text); border:1px solid var(--border);">Ocultar</button>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>E-mail</th>
+            <th>Usuário</th>
+            <th>Status</th>
+            <th>Pedido em</th>
+            <th>Expira em</th>
+            <th>Ação</th>
+          </tr>
+        </thead>
+        <tbody id="tabela-recuperacao"></tbody>
+      </table>
+    </div>
   </main>
 
   <script>
@@ -141,7 +169,109 @@
         </tr>`).join('');
     }
 
+    // =========================================================================
+    // RECUPERAÇÃO DE SENHA — pedidos (admin). A senha temporária aparece
+    // uma única vez, na aprovação, para enviar ao cliente no WhatsApp.
+    // =========================================================================
+    function escHtml(v) {
+      return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function statusRecuperacao(s) {
+      const cores = { PENDENTE: '#b45309', APROVADO: '#15803d', RECUSADO: '#b91c1c', USADO: '#15803d', EXPIRADO: '#64748b', CANCELADO: '#64748b' };
+      const cor = cores[s] || '#64748b';
+      return `<span style="display:inline-block; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:700; border:1px solid ${cor}; color:${cor};">${escHtml(s)}</span>`;
+    }
+
+    function formatarDataHora(v) {
+      if (!v) return '—';
+      try { return new Date(v).toLocaleString('pt-BR'); } catch (e) { return String(v); }
+    }
+
+    async function carregarRecuperacao() {
+      const erroEl = document.getElementById('erro-recuperacao');
+      const tbody = document.getElementById('tabela-recuperacao');
+      erroEl.style.display = 'none';
+      erroEl.textContent = '';
+      let pedidos = [];
+      try {
+        const r = await fetch('/api/admin/recuperacao-senha');
+        if (r.status === 401 || r.status === 403) {
+          erroEl.textContent = 'Acesso restrito ao administrador. Entre como ADM em /entrar.';
+          erroEl.style.display = 'block';
+          tbody.innerHTML = '';
+          return;
+        }
+        if (!r.ok) throw new Error('lista indisponível');
+        const d = await r.json();
+        pedidos = d.pedidos || [];
+      } catch (e) {
+        erroEl.textContent = 'Não foi possível carregar os pedidos de recuperação.';
+        erroEl.style.display = 'block';
+        return;
+      }
+      if (!pedidos.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:16px;">Nenhum pedido de recuperação.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = pedidos.map(p => `
+        <tr>
+          <td><strong>${escHtml(p.email)}</strong></td>
+          <td>${escHtml(p.usuario_nome || '—')}</td>
+          <td>${statusRecuperacao(p.status)}</td>
+          <td>${formatarDataHora(p.criado_em)}</td>
+          <td>${formatarDataHora(p.expira_em)}</td>
+          <td>${p.status === 'PENDENTE'
+            ? `<button type="button" onclick="aprovarRecuperacao(${p.id})">Aprovar</button> <button type="button" onclick="recusarRecuperacao(${p.id})" style="background:#fff; color:var(--text); border:1px solid var(--border);">Recusar</button>`
+            : '—'}</td>
+        </tr>`).join('');
+    }
+
+    async function aprovarRecuperacao(id) {
+      const erroEl = document.getElementById('erro-recuperacao');
+      erroEl.style.display = 'none';
+      erroEl.textContent = '';
+      try {
+        const r = await fetch(`/api/admin/recuperacao-senha/${id}/aprovar`, { method: 'POST' });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.erro || 'Falha ao aprovar o pedido.');
+        document.getElementById('senha-temporaria-valor').textContent = d.senha_temporaria || '';
+        document.getElementById('senha-temporaria-msg').textContent = d.mensagem || '';
+        document.getElementById('box-senha-temporaria').style.display = 'block';
+        carregarRecuperacao();
+      } catch (e) {
+        erroEl.textContent = e.message;
+        erroEl.style.display = 'block';
+      }
+    }
+
+    async function recusarRecuperacao(id) {
+      const erroEl = document.getElementById('erro-recuperacao');
+      erroEl.style.display = 'none';
+      erroEl.textContent = '';
+      try {
+        const r = await fetch(`/api/admin/recuperacao-senha/${id}/recusar`, { method: 'POST' });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.erro || 'Falha ao recusar o pedido.');
+        carregarRecuperacao();
+      } catch (e) {
+        erroEl.textContent = e.message;
+        erroEl.style.display = 'block';
+      }
+    }
+
+    function copiarSenhaTemporaria() {
+      const v = document.getElementById('senha-temporaria-valor').textContent;
+      if (v && navigator.clipboard) navigator.clipboard.writeText(v).catch(() => {});
+    }
+
+    function ocultarSenhaTemporaria() {
+      document.getElementById('box-senha-temporaria').style.display = 'none';
+      document.getElementById('senha-temporaria-valor').textContent = '';
+    }
+
     carregarCarteira();
+    carregarRecuperacao();
   </script>
 </body>
 </html>

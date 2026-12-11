@@ -209,14 +209,34 @@ def api_login():
     ativo = (user_row or {}).get("ativo")
     if not user_row or ativo is False or not senha_hash:
         return jsonify({"erro": "E-mail ou senha inválidos."}), 401
+    usuario_id = str(user_row.get("id"))
     try:
         senha_ok = check_password_hash(senha_hash, senha)
     except Exception:
         senha_ok = False
-    if not senha_ok:
-        return jsonify({"erro": "E-mail ou senha inválidos."}), 401
+    # Recuperação de senha: a senha temporária aprovada (hash guardado no
+    # pedido, nunca o texto) vale como credencial alternativa enquanto o
+    # pedido estiver APROVADO, sem uso e sem expirar — e o login devolve
+    # troca_obrigatoria=true para o front abrir a tela de troca na hora.
+    # Quem lembrou a senha entra normal e as temporárias pendentes são
+    # canceladas. Erro genérico igual nos dois casos (não revela nada).
+    # Import preguiçoso: sem o blueprint, o login segue como antes.
+    troca_obrigatoria = False
+    if senha_ok:
+        try:
+            from routes.routes_recuperacao import cancelar_temporarias_aprovadas
+            cancelar_temporarias_aprovadas(usuario_id)
+        except Exception:
+            pass
+    else:
+        try:
+            from routes.routes_recuperacao import senha_temporaria_confere
+            troca_obrigatoria = senha_temporaria_confere(usuario_id, senha)
+        except Exception:
+            troca_obrigatoria = False
+        if not troca_obrigatoria:
+            return jsonify({"erro": "E-mail ou senha inválidos."}), 401
 
-    usuario_id = str(user_row.get("id"))
     empresa_id = str(user_row.get("empresa_id") or "")
     role = user_row.get("role") or user_row.get("perfil") or "ADMIN"
 
@@ -238,6 +258,7 @@ def api_login():
         "ok": True,
         "token": token,
         "access_token": token,
+        "troca_obrigatoria": troca_obrigatoria,
         "usuario": {
             "id": usuario_id,
             "email": email,
@@ -277,6 +298,14 @@ try:
     app.register_blueprint(saas_bp)
 except Exception as e:
     app.logger.error(f"Falha ao registrar routes_saas: {e}")
+
+try:
+    # Recuperação de senha (admin-mediated, sem e-mail): pedido público,
+    # aprovação pelo admin, senha temporária e troca obrigatória.
+    from routes.routes_recuperacao import recuperacao_bp
+    app.register_blueprint(recuperacao_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_recuperacao: {e}")
 
 
 if __name__ == "__main__":
