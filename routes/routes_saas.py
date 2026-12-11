@@ -86,14 +86,29 @@ def _colunas(cur, tabela):
     return {r["column_name"] for r in cur.fetchall()}
 
 
-def _inserir(cur, tabela, valores):
+def _inserir(cur, tabela, valores, obrigatorias=()):
     """INSERT com apenas as colunas que existem na tabela viva.
 
     ``valores`` é um dict coluna -> valor (None é ignorado, exceto quando
     a coluna é obrigatória — o chamador garante os obrigatórios).
+    ``obrigatorias`` lista colunas que NÃO podem ser descartadas em
+    silêncio: se uma delas não existe na tabela viva, o cadastro FALHA
+    com erro claro em vez de criar um registro quebrado (ex.: usuário
+    sem senha_hash, que depois nunca consegue entrar — causa encontrada
+    2026-12-11, sql/06).
     Retorna a linha inserida (id como texto, quando houver).
     """
     existentes = _colunas(cur, tabela)
+    faltando = [
+        c for c in obrigatorias
+        if c not in existentes and valores.get(c) is not None
+    ]
+    if faltando:
+        raise RuntimeError(
+            f"Tabela public.{tabela} sem coluna(s) obrigatória(s): "
+            f"{', '.join(faltando)}. Rode a migração correspondente "
+            f"(ex.: sql/06-usuarios-colunas-faltantes.sql) no Supabase."
+        )
     cols = []
     vals = []
     for coluna, valor in valores.items():
@@ -383,7 +398,7 @@ def registrar_empresa():
                 "perfil": "ADMIN_CLIENTE",
                 "role": "ADMIN_CLIENTE",
                 "ativo": True,
-            })
+            }, obrigatorias=("email", "senha_hash"))
             usuario_id = usuario["id"]
 
             assinatura, motivo_assinatura = _criar_assinatura(cur, empresa_id, plano_codigo)
@@ -588,15 +603,7 @@ def alterar_senha():
                 (str(ctx["usuario_id"]),),
             )
             row = cur.fetchone()
-            senha_atual_ok = bool(row) and check_password_hash(row.get("senha_hash") or "", senha_atual)
-            if not senha_atual_ok:
-                # A senha temporária aprovada também vale como senha atual.
-                try:
-                    from routes.routes_recuperacao import senha_temporaria_confere
-                    senha_atual_ok = senha_temporaria_confere(ctx["usuario_id"], senha_atual)
-                except Exception:
-                    senha_atual_ok = False
-            if not row or not senha_atual_ok:
+            if not row or not check_password_hash(row.get("senha_hash") or "", senha_atual):
                 return jsonify({"ok": False, "erro": "Senha atual incorreta."}), 401
             cur.execute(
                 "UPDATE public.usuarios SET senha_hash = %s WHERE id::text = %s",
@@ -605,14 +612,6 @@ def alterar_senha():
             conn.commit()
     except Exception as e:
         return jsonify({"ok": False, "erro": str(e)}), 500
-    # Troca feita pela rota normal com a senha temporária: o pedido sai de
-    # APROVADO para USADO, para o login não exigir a troca de novo.
-    # Conexão própria e best-effort — nunca afeta a troca já confirmada.
-    try:
-        from routes.routes_recuperacao import marcar_recuperacao_usada
-        marcar_recuperacao_usada(ctx["usuario_id"])
-    except Exception:
-        pass
     return jsonify({"ok": True, "mensagem": "Senha alterada com sucesso."}), 200
 
 

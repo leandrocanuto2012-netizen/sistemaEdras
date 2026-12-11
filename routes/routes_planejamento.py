@@ -202,11 +202,27 @@ def _colunas(cur, tabela):
     return {r["column_name"] for r in cur.fetchall()}
 
 
-def _inserir_colunas_conhecidas(cur, tabela, valores):
+def _inserir_colunas_conhecidas(cur, tabela, valores, obrigatorias=()):
     """INSERT com apenas as colunas que existem na tabela viva.
+
+    ``obrigatorias`` lista colunas que NÃO podem ser descartadas em
+    silêncio: se uma delas não existe na tabela viva, falha com erro
+    claro em vez de criar um registro quebrado (ex.: usuário sem
+    senha_hash, que depois nunca consegue entrar — causa encontrada
+    2026-12-11, sql/06).
 
     Retorna a linha inserida (id como texto)."""
     existentes = _colunas(cur, tabela)
+    faltando = [
+        c for c in obrigatorias
+        if c not in existentes and valores.get(c) is not None
+    ]
+    if faltando:
+        raise RuntimeError(
+            f"Tabela public.{tabela} sem coluna(s) obrigatória(s): "
+            f"{', '.join(faltando)}. Rode a migração correspondente "
+            f"(ex.: sql/06-usuarios-colunas-faltantes.sql) no Supabase."
+        )
     cols = [c for c, v in valores.items() if c in existentes and v is not None]
     if not cols:
         raise RuntimeError(f"Tabela public.{tabela} sem colunas conhecidas.")
@@ -265,7 +281,7 @@ def _criar_conta_cliente(cur, nome, email, senha, empresa_nome, cnpj=None,
         "perfil": "ADMIN_CLIENTE",
         "role": "ADMIN_CLIENTE",
         "ativo": True,
-    })
+    }, obrigatorias=("email", "senha_hash"))
     usuario_id = usuario["id"]
 
     assinatura = None
