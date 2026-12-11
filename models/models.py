@@ -103,6 +103,26 @@ class PagamentoAntecipado(db.Model):
     pago_em = db.Column(db.DateTime, nullable=True)
 
 
+class WhatsAppConversa(db.Model):
+    """Conversa do bot de WhatsApp Business (Cloud API da Meta).
+
+    Uma linha por número de telefone (só dígitos, com DDI/DDD). `estado`
+    é o passo do roteiro (INICIO, AGUARDANDO_NECESSIDADE, AGUARDANDO_HORARIO,
+    AGUARDANDO_NOME, AGUARDANDO_EMPRESA, AGUARDANDO_HUMANO, CONCLUIDO) e
+    `dados` guarda necessidade, horário preferido, nome, empresa, lead_id
+    e o resultado da notificação ao admin. Sem resposta por 30 min o
+    roteiro recomeça com a saudação.
+    """
+    __tablename__ = "whatsapp_conversas"
+
+    telefone = db.Column(db.String(30), primary_key=True)
+    estado = db.Column(db.String(30), nullable=False, default="INICIO")
+    dados = db.Column(db.JSON, nullable=False, default=dict)
+    ultima_mensagem_em = db.Column(db.DateTime, default=datetime.utcnow)
+    criado_em = db.Column(db.DateTime, default=datetime.utcnow)
+    atualizado_em = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 class Plano(db.Model):
     __tablename__ = "planos"
 

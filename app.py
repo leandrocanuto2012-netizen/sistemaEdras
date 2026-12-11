@@ -315,6 +315,16 @@ try:
 except Exception as e:
     app.logger.error(f"Falha ao registrar routes_configuracoes: {e}")
 
+try:
+    # Bot de WhatsApp Business (Cloud API da Meta): webhook de
+    # verificação e recebimento de mensagens, roteiro de qualificação
+    # (necessidade -> horário -> nome/empresa) e aviso ao admin por
+    # template. O bot não envia nada sem as credenciais configuradas.
+    from routes.routes_whatsapp import whatsapp_bp
+    app.register_blueprint(whatsapp_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_whatsapp: {e}")
+
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", 10000))
