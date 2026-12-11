@@ -75,6 +75,34 @@ class ConfiguracaoSistema(db.Model):
     atualizado_em = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class PagamentoAntecipado(db.Model):
+    """Pagamento Pix único da Compra Antecipada (R$ 30,00).
+
+    Uma linha por pagamento criado no Mercado Pago: guarda o QR Code
+    (copia e cola + imagem base64) e o status, para a tela do Pix
+    sobreviver ao reload e a retentativa não criar cobrança duplicada
+    (a mesma X-Idempotency-Key devolve o mesmo pagamento). A isenção de
+    12 meses só é ativada pelo webhook (pagamento aprovado) — o
+    pagamento pendente NÃO isenta nada. Status: o do Mercado Pago
+    (pending | approved | rejected | cancelled).
+    """
+    __tablename__ = "pagamentos_antecipado"
+
+    id = db.Column(db.String(36), primary_key=True)
+    assinatura_id = db.Column(db.String(36), nullable=False, index=True)
+    empresa_id = db.Column(db.String(36), nullable=False, index=True)
+    payment_id = db.Column(db.String(60), nullable=False, unique=True)
+    qr_code = db.Column(db.Text, nullable=True)
+    qr_code_base64 = db.Column(db.Text, nullable=True)
+    valor = db.Column(db.Numeric(10, 2), nullable=False, default=Decimal("30.00"))
+    status = db.Column(db.String(20), nullable=False, default="pending")
+    motivo = db.Column(db.String(255), nullable=True)
+    external_reference = db.Column(db.String(120), nullable=True)
+    criado_em = db.Column(db.DateTime, default=datetime.utcnow)
+    atualizado_em = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    pago_em = db.Column(db.DateTime, nullable=True)
+
+
 class Plano(db.Model):
     __tablename__ = "planos"
 

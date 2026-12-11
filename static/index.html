@@ -427,6 +427,38 @@
   </div>
 
   <!-- ===================================================================== -->
+  <!-- 1c. PAGAMENTO PENDENTE (Compra Antecipada)                             -->
+  <!-- Mostrada quando a empresa está no plano ANTECIPADO e o Pix de         -->
+  <!-- R$ 30,00 ainda não foi confirmado: o painel NÃO abre até a            -->
+  <!-- confirmação. Mostra o QR Code guardado (ou a retentativa).           -->
+  <!-- ===================================================================== -->
+  <div id="tela-pagamento-pendente" style="display:none;">
+    <div class="login-card">
+      <div style="text-align:center; margin-bottom:18px;">
+        <img src="/static/logo.png" alt="LcAdvisory" class="login-logo" onerror="this.remove()" />
+        <div class="login-lcadvisory">LcAdvisory</div>
+        <div class="brand" style="font-size:26px;">EDRAS <span>360°</span></div>
+        <p style="margin:6px 0 0 0; font-size:13px; color:var(--text-muted);">Compra Antecipada — R$ 30,00 via Pix, 12 meses isentos.</p>
+      </div>
+      <p id="pp-status" style="margin:0 0 16px 0; font-size:14px; line-height:1.5;"></p>
+      <div id="pp-qr-wrap" style="text-align:center; margin:0 0 16px;">
+        <img id="pp-qr-img" alt="QR Code Pix" style="max-width:240px; width:100%; background:#fff; border-radius:8px; border:1px solid var(--border);" />
+      </div>
+      <div style="margin-bottom:12px;">
+        <label class="label">Pix copia e cola</label>
+        <textarea id="pp-copia-cola" readonly class="input" style="min-height:64px; resize:vertical; font-size:12px;"></textarea>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button type="button" class="btn-outline" onclick="copiarPixPendente()" style="flex:1; padding:12px; font-size:14px;">Copiar código Pix</button>
+        <button type="button" id="pp-btn-tentar" class="btn" onclick="tentarPagamentoNovamente()" style="flex:1; padding:12px; font-size:14px;">Tentar novamente</button>
+      </div>
+      <p id="pp-prazo" style="font-size:13px; color:var(--text-muted); margin:14px 0 0 0;"></p>
+      <p id="pp-erro" style="color:var(--red); font-size:13px; margin:10px 0 0 0;"></p>
+      <p style="text-align:center; font-size:12px; margin:14px 0 0 0;"><a href="#" onclick="sairDoSistema(); return false;" style="color:var(--text-muted);">Sair</a></p>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
   <!-- 2. APLICATIVO PRINCIPAL (EXIBIDO APÓS LOGIN)                          -->
   <!-- ===================================================================== -->
   <div id="app-shell" style="display:none;">
@@ -1444,16 +1476,18 @@
       if (!role) {
         document.getElementById('tela-login').style.display = 'flex';
         document.getElementById('tela-troca-senha').style.display = 'none';
+        document.getElementById('tela-pagamento-pendente').style.display = 'none';
         document.getElementById('app-shell').style.display = 'none';
         return;
       }
 
       document.getElementById('tela-login').style.display = 'none';
       document.getElementById('tela-troca-senha').style.display = 'none';
-      document.getElementById('app-shell').style.display = 'block';
+      document.getElementById('tela-pagamento-pendente').style.display = 'none';
       document.getElementById('lgpd-data-registro').innerText = localStorage.getItem('edras_lgpd_data') || new Date().toLocaleString('pt-BR');
 
       if (role === 'ADMIN') {
+        document.getElementById('app-shell').style.display = 'block';
         document.getElementById('badge-perfil-logado').innerText = `ADM • ${email}`;
         document.getElementById('badge-perfil-logado').className = 'badge badge-amber';
         document.getElementById('visao-admin').style.display = 'block';
@@ -1462,7 +1496,18 @@
         document.getElementById('btn-recalcular-topo').style.display = 'none';
         document.getElementById('btn-atalho-config').style.display = 'none';
         carregarCarteiraAdmin();
-      } else {
+        return;
+      }
+      // Cliente: antes de abrir o painel, confere se a Compra
+      // Antecipada está com o pagamento pendente — nesse caso o painel
+      // NÃO abre: mostra a tela de pagamento (QR + retentativa) até a
+      // confirmação do Pix pelo webhook. Sem resposta do servidor, o
+      // painel abre como hoje (a trava não depende do front).
+      document.getElementById('app-shell').style.display = 'none';
+      carregarPagamentoPendente().then(function(pendente) {
+        if (pendente) return;
+        if (!localStorage.getItem('edras_role')) return; // sessão caiu no meio
+        document.getElementById('app-shell').style.display = 'block';
         document.getElementById('badge-perfil-logado').innerText = `Cliente • ${email}`;
         document.getElementById('badge-perfil-logado').className = 'badge badge-blue';
         document.getElementById('visao-cliente').style.display = 'block';
@@ -1472,7 +1517,7 @@
         document.getElementById('btn-atalho-config').style.display = 'inline-block';
         abrirFichario(1);
         carregarResumo360();
-      }
+      });
     }
 
     async function sairDoSistema() {
@@ -1535,6 +1580,7 @@
     function mostrarTelaTrocaSenha() {
       document.getElementById('tela-login').style.display = 'none';
       document.getElementById('app-shell').style.display = 'none';
+      document.getElementById('tela-pagamento-pendente').style.display = 'none';
       document.getElementById('tela-troca-senha').style.display = 'flex';
       document.getElementById('troca-erro').innerText = '';
       document.getElementById('troca-nova-senha').value = '';
@@ -1574,6 +1620,84 @@
     function sairDaTrocaSenha(ev) {
       if (ev) ev.preventDefault();
       sairDoSistema();
+    }
+
+    // =========================================================================
+    // 1d. PAGAMENTO PENDENTE — COMPRA ANTECIPADA (R$ 30,00 via Pix)
+    // =========================================================================
+    // Prazo de tolerância guardado entre renderizações (a retentativa
+    // devolve só o Pix, sem o trial_ate).
+    let prazoPagamentoPendente = '';
+
+    function mostrarTelaPagamentoPendente(dados) {
+      document.getElementById('tela-login').style.display = 'none';
+      document.getElementById('tela-troca-senha').style.display = 'none';
+      document.getElementById('app-shell').style.display = 'none';
+      document.getElementById('tela-pagamento-pendente').style.display = 'flex';
+      const pag = (dados && dados.pagamento) || null;
+      const img = document.getElementById('pp-qr-img');
+      const areaQr = document.getElementById('pp-qr-wrap');
+      if (pag && pag.qr_code_base64) {
+        img.src = 'data:image/png;base64,' + pag.qr_code_base64;
+        img.style.display = 'block';
+        areaQr.style.display = 'block';
+      } else {
+        img.style.display = 'none';
+        areaQr.style.display = 'none';
+      }
+      document.getElementById('pp-copia-cola').value = (pag && pag.qr_code) || '';
+      document.getElementById('pp-status').innerText = (pag && pag.qr_code)
+        ? 'Aguardando a confirmação do pagamento de R$ 30,00. Assim que o Pix for confirmado, os 12 meses isentos são ativados automaticamente.'
+        : 'Não foi possível gerar o Pix. Toque em "Tentar novamente" para gerar a cobrança.';
+      if (dados && dados.trial_ate) prazoPagamentoPendente = dados.trial_ate;
+      document.getElementById('pp-prazo').innerText = prazoPagamentoPendente
+        ? ('Conclua o pagamento até ' + new Date(prazoPagamentoPendente).toLocaleDateString('pt-BR') + ' para garantir a vaga entre os 100 primeiros.')
+        : '';
+      document.getElementById('pp-erro').innerText = '';
+    }
+
+    // Confere o pagamento da Compra Antecipada. Retorna true quando o
+    // painel NÃO deve abrir (pagamento pendente — a tela é mostrada);
+    // false quando o painel pode abrir (pago, outro plano, ou o servidor
+    // não respondeu — fail open, a trava não depende do front).
+    async function carregarPagamentoPendente() {
+      try {
+        const res = await apiFetch('/api/saas/antecipado/pagamento');
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data && data.status === 'AGUARDANDO_PAGAMENTO') {
+          mostrarTelaPagamentoPendente(data);
+          return true;
+        }
+      } catch (e) { /* sem resposta: segue para o painel como hoje */ }
+      return false;
+    }
+
+    async function tentarPagamentoNovamente() {
+      const erroEl = document.getElementById('pp-erro');
+      const btn = document.getElementById('pp-btn-tentar');
+      erroEl.innerText = '';
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiFetch('/api/saas/antecipado/pagar', { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data && (data.qr_code || data.qr_code_base64)) {
+          mostrarTelaPagamentoPendente({ pagamento: data });
+          return;
+        }
+        if (res.ok && data && data.status === 'ATIVA') { aplicarSessaoNaTela(); return; }
+        if (!res.ok && (data.erro || '').indexOf('já foi paga') !== -1) { aplicarSessaoNaTela(); return; }
+        erroEl.innerText = (data && data.erro) || 'Não foi possível gerar o Pix. Tente novamente.';
+      } catch (e) {
+        erroEl.innerText = 'Não foi possível gerar o Pix. Tente novamente.';
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function copiarPixPendente() {
+      const ta = document.getElementById('pp-copia-cola');
+      ta.select();
+      try { navigator.clipboard.writeText(ta.value); } catch (e) { document.execCommand('copy'); }
     }
 
     // =========================================================================

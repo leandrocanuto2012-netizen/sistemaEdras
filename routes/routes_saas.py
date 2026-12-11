@@ -197,12 +197,17 @@ def _criar_assinatura(cur, empresa_id, plano_codigo=PLANO_CODIGO):
         trial_ate = datetime.now(timezone.utc) + timedelta(
             days=PLANO_ANTECIPADO_GRACA_DIAS
         )
+        # ANTECIPADO: pix_automatico_status='AGUARDANDO_PAGAMENTO'. A
+        # isenção ('ISENTO') SÓ é concedida quando o webhook confirmar o
+        # pagamento aprovado — conceder na criação liberaria os 12
+        # meses antes do pagamento. Antes dessa correção o valor aqui
+        # era 'ISENTO'.
         cur.execute(
             """
             INSERT INTO public.assinaturas
                 (empresa_id, plano_codigo, status, trial_ate, valor_mensal,
                  pagamento_unico_valor, pix_automatico_status)
-            VALUES (%s, %s, 'AGUARDANDO_PAGAMENTO', %s, 0, %s, 'ISENTO')
+            VALUES (%s, %s, 'AGUARDANDO_PAGAMENTO', %s, 0, %s, 'AGUARDANDO_PAGAMENTO')
             RETURNING id::text AS id, trial_ate
             """,
             (str(empresa_id), PLANO_ANTECIPADO_CODIGO, trial_ate,
@@ -272,6 +277,99 @@ def _colunas_psp(cur):
         else ("mp_payment_id" if "mp_payment_id" in cols else None)
     )
     return col_rec, col_pag
+
+
+DDL_PAGAMENTOS_ANTECIPADO = """
+CREATE TABLE IF NOT EXISTS public.pagamentos_antecipado (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    assinatura_id TEXT NOT NULL,
+    empresa_id TEXT NOT NULL,
+    payment_id TEXT NOT NULL UNIQUE,
+    qr_code TEXT NULL,
+    qr_code_base64 TEXT NULL,
+    valor NUMERIC(10, 2) NOT NULL DEFAULT 30.00,
+    status TEXT NOT NULL DEFAULT 'pending',
+    motivo TEXT NULL,
+    external_reference TEXT NULL,
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+    atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+    pago_em TIMESTAMPTZ NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pagamentos_antecipado_assinatura
+    ON public.pagamentos_antecipado (assinatura_id, criado_em DESC);
+CREATE INDEX IF NOT EXISTS idx_pagamentos_antecipado_empresa
+    ON public.pagamentos_antecipado (empresa_id);
+"""
+
+
+def _garantir_tabela_pagamentos(cur):
+    """Cria a tabela na primeira chamada (idempotente). O arquivo
+    sql/08-pagamentos-antecipado.sql tem o mesmo DDL para rodar manual."""
+    cur.execute(DDL_PAGAMENTOS_ANTECIPADO)
+
+
+def _registrar_pagamento_antecipado(cur, assinatura_id, empresa_id, cobranca, valor):
+    """Persiste o Pix criado no PSP (QR + status) para a tela do Pix
+    sobreviver ao reload. Upsert por payment_id: a retentativa com a
+    mesma X-Idempotency-Key devolve o mesmo pagamento, e o registro é
+    atualizado em vez de duplicado. Retorna a linha registrada."""
+    _garantir_tabela_pagamentos(cur)
+    cur.execute(
+        """
+        INSERT INTO public.pagamentos_antecipado
+            (assinatura_id, empresa_id, payment_id, qr_code,
+             qr_code_base64, valor, status, external_reference)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (payment_id) DO UPDATE SET
+            qr_code = EXCLUDED.qr_code,
+            qr_code_base64 = EXCLUDED.qr_code_base64,
+            status = EXCLUDED.status,
+            atualizado_em = now()
+        RETURNING id::text AS id, payment_id, qr_code, qr_code_base64,
+                  valor, status, criado_em
+        """,
+        (
+            str(assinatura_id), str(empresa_id),
+            str(cobranca.get("payment_id") or ""),
+            cobranca.get("qr_code") or None,
+            cobranca.get("qr_code_base64") or None,
+            float(valor),
+            str(cobranca.get("status") or "pending"),
+            f"ANTECIPADO:{assinatura_id}",
+        ),
+    )
+    return cur.fetchone()
+
+
+def _ultimo_pagamento_antecipado(cur, assinatura_id):
+    """Último Pix gerado para a assinatura (ou None)."""
+    if not _tabela_existe(cur, "pagamentos_antecipado"):
+        return None
+    cur.execute(
+        """
+        SELECT id::text AS id, payment_id, qr_code, qr_code_base64,
+               valor, status, motivo, criado_em, pago_em
+        FROM public.pagamentos_antecipado
+        WHERE assinatura_id = %s
+        ORDER BY criado_em DESC, id DESC
+        LIMIT 1
+        """,
+        (str(assinatura_id),),
+    )
+    row = cur.fetchone()
+    if not row:
+        return None
+    return {
+        "id": row["id"],
+        "payment_id": row.get("payment_id"),
+        "qr_code": row.get("qr_code"),
+        "qr_code_base64": row.get("qr_code_base64"),
+        "valor": float(row["valor"]) if row.get("valor") is not None else PLANO_ANTECIPADO_VALOR,
+        "status": row.get("status"),
+        "motivo": row.get("motivo"),
+        "criado_em": row["criado_em"].isoformat() if row.get("criado_em") else None,
+        "pago_em": row["pago_em"].isoformat() if row.get("pago_em") else None,
+    }
 
 
 def _buscar_assinatura_por_psp(cur, campo, valor):
@@ -437,6 +535,13 @@ def registrar_empresa():
                             """,
                             (cobranca["payment_id"], str(assinatura["id"])),
                         )
+                    # Persiste o Pix gerado (QR + status): a tela do Pix
+                    # sobrevive ao reload e o usuário que voltar vê o
+                    # mesmo QR sem precisar gerar outro.
+                    _registrar_pagamento_antecipado(
+                        cur, assinatura["id"], empresa_id, cobranca,
+                        PLANO_ANTECIPADO_VALOR,
+                    )
                     pagamento = {
                         "valor": PLANO_ANTECIPADO_VALOR,
                         "status": "AGUARDANDO_PAGAMENTO",
@@ -581,6 +686,13 @@ def status_sessao():
         "empresa_id": str(ctx["empresa_id"] or ""),
         "empresa": empresa,
         "assinatura": assinatura,
+        # Compra Antecipada com o Pix ainda não confirmado: o painel
+        # mostra a tela de pagamento em vez do app-shell.
+        "pagamento_pendente": bool(
+            assinatura
+            and assinatura.get("plano") == PLANO_ANTECIPADO_CODIGO
+            and assinatura.get("status") == "AGUARDANDO_PAGAMENTO"
+        ),
         "nivel_confianca": nivel_confianca,
     }), 200
 
@@ -603,7 +715,19 @@ def alterar_senha():
                 (str(ctx["usuario_id"]),),
             )
             row = cur.fetchone()
-            if not row or not check_password_hash(row.get("senha_hash") or "", senha_atual):
+            senha_atual_ok = bool(row) and check_password_hash(row.get("senha_hash") or "", senha_atual)
+            if not senha_atual_ok:
+                # A senha temporária aprovada também vale como senha atual.
+                # (Restaurado 2026-12-11: o e70da40 removeu este fallback e
+                # a troca obrigatória da recuperação de senha parou de
+                # funcionar — quem entra com a temporária não consegue
+                # trocar a senha por esta rota.)
+                try:
+                    from routes.routes_recuperacao import senha_temporaria_confere
+                    senha_atual_ok = senha_temporaria_confere(ctx["usuario_id"], senha_atual)
+                except Exception:
+                    senha_atual_ok = False
+            if not row or not senha_atual_ok:
                 return jsonify({"ok": False, "erro": "Senha atual incorreta."}), 401
             cur.execute(
                 "UPDATE public.usuarios SET senha_hash = %s WHERE id::text = %s",
@@ -612,6 +736,14 @@ def alterar_senha():
             conn.commit()
     except Exception as e:
         return jsonify({"ok": False, "erro": str(e)}), 500
+    # Troca feita pela rota normal com a senha temporária: o pedido sai de
+    # APROVADO para USADO, para o login não exigir a troca de novo.
+    # Conexão própria e best-effort — nunca afeta a troca já confirmada.
+    try:
+        from routes.routes_recuperacao import marcar_recuperacao_usada
+        marcar_recuperacao_usada(ctx["usuario_id"])
+    except Exception:
+        pass
     return jsonify({"ok": True, "mensagem": "Senha alterada com sucesso."}), 200
 
 
@@ -674,6 +806,51 @@ def ativar_pix_automatico():
     }), 200
 
 
+@saas_bp.route("/api/saas/antecipado/pagamento", methods=["GET"])
+@_login_necessario
+def consultar_pagamento_antecipado():
+    """Devolve o Pix da Compra Antecipada para a tela sobreviver ao reload.
+
+    Sem pagamento gerado: status AGUARDANDO_PAGAMENTO e pode_tentar=true
+    (o front mostra a tela de pagamento com o botão de retentativa). Com
+    pagamento já aprovado: status ATIVA e a isenção ativa. Só a própria
+    empresa (login obrigatório) vê o seu pagamento.
+    """
+    ctx = _sessao_ctx()
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            assinatura = _buscar_assinatura(cur, ctx["empresa_id"])
+            if not assinatura:
+                return jsonify({
+                    "ok": False,
+                    "erro": "Assinatura não encontrada. Rode sql/04-plano-assinatura-pix.sql no Supabase.",
+                }), 503
+            if assinatura.get("plano") != PLANO_ANTECIPADO_CODIGO:
+                return jsonify({
+                    "ok": False,
+                    "erro": "Esta empresa não está no plano Compra Antecipada.",
+                }), 400
+            if assinatura.get("status") == "ATIVA":
+                return jsonify({
+                    "ok": True,
+                    "status": "ATIVA",
+                    "pago_ate": assinatura.get("pago_ate"),
+                    "pagamento": None,
+                    "mensagem": "A Compra Antecipada já foi paga. 12 meses isentos ativos.",
+                }), 200
+            pagamento = _ultimo_pagamento_antecipado(cur, assinatura["id"])
+            return jsonify({
+                "ok": True,
+                "status": "AGUARDANDO_PAGAMENTO",
+                "valor": PLANO_ANTECIPADO_VALOR,
+                "trial_ate": assinatura.get("trial_ate"),
+                "pagamento": pagamento,
+                "pode_tentar": True,
+            }), 200
+    except Exception as e:
+        return jsonify({"ok": False, "erro": str(e)}), 500
+
+
 @saas_bp.route("/api/saas/antecipado/pagar", methods=["POST", "OPTIONS"])
 @_login_necessario
 def pagar_antecipado():
@@ -704,11 +881,62 @@ def pagar_antecipado():
                     "ok": False,
                     "erro": "A Compra Antecipada já foi paga. 12 meses isentos ativos.",
                 }), 400
+            # Pagamento já gerado: confere o status ao vivo antes de
+            # criar outro. Aprovado -> ativa aqui mesmo (o webhook pode
+            # ter falhado); pendente -> devolve o Pix guardado, sem
+            # duplicar a cobrança; rejeitado/cancelado -> cria outro com
+            # uma chave de idempotência nova (a antiga devolveria o
+            # mesmo pagamento rejeitado).
+            _garantir_tabela_pagamentos(cur)
+            ultimo = _ultimo_pagamento_antecipado(cur, assinatura["id"])
+            chave_nova = None
+            if ultimo and ultimo.get("payment_id"):
+                try:
+                    ao_vivo = buscar_pagamento(ultimo["payment_id"])
+                except RuntimeError:
+                    ao_vivo = None
+                if ao_vivo:
+                    status_vivo = str(ao_vivo.get("status") or "").lower()
+                    if status_vivo == "approved":
+                        _ativar_antecipado(cur, assinatura["id"], ultimo["payment_id"])
+                        cur.execute(
+                            """
+                            UPDATE public.pagamentos_antecipado
+                            SET status = 'approved', pago_em = now(),
+                                atualizado_em = now()
+                            WHERE payment_id = %s
+                            """,
+                            (ultimo["payment_id"],),
+                        )
+                        conn.commit()
+                        return jsonify({
+                            "ok": True,
+                            "valor": PLANO_ANTECIPADO_VALOR,
+                            "status": "ATIVA",
+                            "mensagem": "Pagamento confirmado. 12 meses isentos ativos.",
+                        }), 200
+                    if status_vivo in ("pending", "in_process") and (
+                        ultimo.get("qr_code") or ultimo.get("qr_code_base64")
+                    ):
+                        return jsonify({
+                            "ok": True,
+                            "valor": PLANO_ANTECIPADO_VALOR,
+                            "payment_id": ultimo["payment_id"],
+                            "qr_code": ultimo.get("qr_code") or "",
+                            "qr_code_base64": ultimo.get("qr_code_base64") or "",
+                            "mensagem": "Use o QR Code gerado (o pagamento anterior ainda está pendente).",
+                        }), 200
+                    if status_vivo in ("rejected", "cancelled", "expired"):
+                        chave_nova = (
+                            f"edras-antecipado-{ctx['empresa_id']}-"
+                            f"{ctx['email']}-tentativa-{ultimo['id']}"
+                        )
             try:
                 cobranca = criar_pagamento_pix_unico(
                     ctx["empresa_id"], ctx["email"],
                     valor=PLANO_ANTECIPADO_VALOR,
                     external_reference=f"ANTECIPADO:{assinatura['id']}",
+                    idempotency_key=chave_nova,
                 )
             except RuntimeError as e:
                 return jsonify({"ok": False, "erro": str(e)}), 503
@@ -722,6 +950,10 @@ def pagar_antecipado():
                     """,
                     (cobranca["payment_id"], str(assinatura["id"])),
                 )
+            _registrar_pagamento_antecipado(
+                cur, assinatura["id"], ctx["empresa_id"], cobranca,
+                PLANO_ANTECIPADO_VALOR,
+            )
             conn.commit()
     except Exception as e:
         return jsonify({"ok": False, "erro": str(e)}), 500
@@ -895,6 +1127,19 @@ def mercadopago_webhook():
                             assinatura_id = row_emp["id"]
                     if assinatura_id:
                         _ativar_antecipado(cur, assinatura_id, data_id)
+                        # Marca o Pix como aprovado na tabela de
+                        # pagamentos (a tela de pagamento passa a mostrar
+                        # a isenção ativa em vez do QR).
+                        _garantir_tabela_pagamentos(cur)
+                        cur.execute(
+                            """
+                            UPDATE public.pagamentos_antecipado
+                            SET status = 'approved', pago_em = now(),
+                                atualizado_em = now()
+                            WHERE payment_id = %s
+                            """,
+                            (str(data_id),),
+                        )
                         conn.commit()
             # Outros tipos de notificação: só confirmamos o recebimento.
     except Exception as e:

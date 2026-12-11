@@ -231,7 +231,7 @@ def verificar_assinatura_webhook(request):
 
 def criar_pagamento_pix_unico(empresa_id, payer_email, valor=30.00,
                               descricao="Compra Antecipada EDRAS 360° — 12 meses",
-                              external_reference=None):
+                              external_reference=None, idempotency_key=None):
     """Cria um pagamento ÚNICO via Pix no Mercado Pago (plano ANTECIPADO).
 
     Levanta RuntimeError quando o PSP não está configurado — o chamador
@@ -240,16 +240,22 @@ def criar_pagamento_pix_unico(empresa_id, payer_email, valor=30.00,
 
     ``external_reference`` identifica a assinatura no webhook (o chamador
     passa "ANTECIPADO:<assinatura_id>"); sem ele, usa a empresa.
+    ``idempotency_key`` substitui a chave padrão (só a retentativa usa:
+    quando o pagamento anterior foi rejeitado/cancelado no PSP, a chave
+    antiga devolveria o mesmo pagamento rejeitado — uma chave nova cria
+    outro). Sem ela, a chave é "edras-antecipado-<empresa>-<email>".
     Retorna {"payment_id", "qr_code", "qr_code_base64", "status"}.
     """
     _exigir_configurado()
     token = (os.getenv("PAGAMENTO_ACCESS_TOKEN") or "").strip()
     return _criar_pagamento_pix_unico(token, empresa_id, payer_email,
-                                      valor, descricao, external_reference)
+                                      valor, descricao, external_reference,
+                                      idempotency_key)
 
 
 def _criar_pagamento_pix_unico(token, empresa_id, payer_email, valor,
-                               descricao, external_reference=None):
+                               descricao, external_reference=None,
+                               idempotency_key=None):
     payload = {
         "transaction_amount": float(valor),
         "description": descricao,
@@ -262,7 +268,7 @@ def _criar_pagamento_pix_unico(token, empresa_id, payer_email, valor,
         headers={
             "Authorization": "Bearer " + token,
             "Content-Type": "application/json",
-            "X-Idempotency-Key": f"edras-antecipado-{empresa_id}-{payer_email}",
+            "X-Idempotency-Key": idempotency_key or f"edras-antecipado-{empresa_id}-{payer_email}",
         },
         json=payload,
         timeout=30,
