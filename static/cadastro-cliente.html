@@ -169,7 +169,7 @@
         </div>
         <div style="overflow-x:auto;">
           <table>
-            <thead><tr><th>Nome</th><th>E-mail</th><th>WhatsApp</th><th>Empresa</th><th>Segmento</th><th>Faturamento</th><th>Cadastro</th><th>Status</th><th>Ação</th></tr></thead>
+            <thead><tr><th>Nome</th><th>E-mail</th><th>WhatsApp</th><th>Empresa</th><th>Segmento</th><th>Faturamento</th><th>Origem</th><th>Cadastro</th><th>Status</th><th>Ação</th></tr></thead>
             <tbody id="tabela-leads"></tbody>
           </table>
         </div>
@@ -489,10 +489,11 @@
           <td>${escapar(l.empresa || '-')}</td>
           <td>${escapar(l.segmento || '-')}</td>
           <td>${escapar(l.faturamento_faixa || '-')}</td>
+          <td>${l.origem === 'WHATSAPP' ? '<span class="badge badge-green">WhatsApp</span>' : '<span class="badge badge-grey">Site</span>'}</td>
           <td>${l.cadastro_completo ? `<span class="badge badge-green">Completo</span>${l.qtd_documentos ? ` <span class="badge badge-grey">${l.qtd_documentos} doc(s)</span>` : ''}` : '<span class="badge badge-grey">Simples</span>'}</td>
           <td><span class="badge ${l.status === 'NOVO' ? 'badge-amber' : l.status === 'CONVERTIDO' ? 'badge-green' : 'badge-grey'}">${escapar(l.status)}</span></td>
           <td>${l.status === 'CONVERTIDO' ? 'Cliente #' + (l.convertido_cliente_id || '') : `<button type="button" class="sec" onclick="verLead(${l.id})">Ver</button> <button type="button" onclick="converterLead(${l.id})">Converter em cliente</button>`}</td>
-        </tr>`).join('') || '<tr><td colspan="9" class="muted">Nenhum lead.</td></tr>';
+        </tr>`).join('') || '<tr><td colspan="10" class="muted">Nenhum lead.</td></tr>';
     }
 
     function fecharModalLead() {
@@ -538,6 +539,11 @@
       document.getElementById('modal-lead-titulo').textContent = 'Cadastro do lead — ' + l.nome;
       document.getElementById('modal-lead-conteudo').innerHTML =
         bloco('Dados pessoais', dadosPessoais)
+        + bloco('WhatsApp (bot)', [
+          campo('Necessidade', (dc.whatsapp_bot || {}).necessidade),
+          campo('Melhor horário para ligar', (dc.whatsapp_bot || {}).horario_preferido),
+          campo('Aguardando atendimento humano', (dc.whatsapp_bot || {}).aguardando_humano ? 'Sim' : ''),
+        ].filter(Boolean).join(''))
         + bloco('Cônjuge', conjuge)
         + lista('Patrimônio', dc.patrimonio, it => [campo('Tipo', it.tipo), campo('Descrição', it.descricao), dinheiro('Valor', it.valor), campo('Ônus', it.onus), campo('Obs.', it.observacao)])
         + lista('Investimentos', dc.investimentos, it => [campo('Tipo', it.tipo), campo('Instituição', it.instituicao), dinheiro('Valor', it.valor), campo('Rendimento mensal', it.rendimento_mensal_pct ? it.rendimento_mensal_pct + '%' : ''), dinheiro('Aporte mensal', it.aporte_mensal), campo('Obs.', it.observacao)])

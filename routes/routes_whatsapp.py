@@ -96,24 +96,30 @@ ESTADO_CONCLUIDO = "CONCLUIDO"
 
 # Textos do bot (PT-BR, curtos, tom do site do EDRAS)
 MSG_SAUDACAO = (
-    "Olá! Aqui é o EDRAS 360° — a consultoria que mostra a sua empresa "
-    "por inteiro: financeiro, comercial, operacional e administrativo. "
+    "Olá! Aqui é o EDRAS 360°. Você sabe onde o dinheiro da sua empresa "
+    "está parado? Eu mostro — financeiro, comercial, operacional e "
+    "administrativo, tudo numa só visão. "
     "Me conta: qual é a sua necessidade agora?"
 )
 MSG_PLANOS = (
-    "Os planos do EDRAS 360°: 6 meses grátis. Depois, R$ 9,90 por mês "
-    "por empresa. E tem a Compra Antecipada: R$ 30,00 uma única vez, "
-    "com 12 meses isentos de mensalidade — só para os 100 primeiros. "
-    "Veja os planos e crie sua conta aqui: " + PORTAL_URL
+    "Os planos do EDRAS 360°: 6 meses grátis — tempo de sobra para você "
+    "ver o dinheiro parado antes de pagar qualquer coisa. Depois, "
+    "R$ 9,90 por mês por empresa. E tem a Compra Antecipada: R$ 30,00 "
+    "uma única vez, com 12 meses isentos de mensalidade — só para os "
+    "100 primeiros. Veja os planos e crie sua conta aqui: " + PORTAL_URL
 )
 MSG_SOBRE = (
     "O EDRAS 360° faz um diagnóstico 360° da sua empresa — financeiro, "
     "comercial, operacional e administrativo — e mostra onde o dinheiro "
-    "está parado e o que fazer primeiro. O atendimento é do Leandro, "
+    "está parado, quanto você está deixando na mesa e o que fazer "
+    "primeiro. O atendimento é do Leandro, "
     "consultor da LcAdvisory."
 )
 PERGUNTA_NECESSIDADE = "Me conta: qual é a sua necessidade agora?"
-PERGUNTA_HORARIO = "Anotado! E qual o melhor horário para o Leandro ligar?"
+PERGUNTA_HORARIO = (
+    "Anotado! E qual o melhor horário para o Leandro te ligar e "
+    "mostrar o que achou?"
+)
 PERGUNTA_NOME = "Perfeito. Para registrar, me diz o seu nome?"
 PERGUNTA_EMPRESA = "E o nome da empresa?"
 MSG_TEXTO_PEDIDO = (
@@ -628,8 +634,9 @@ def _processar_texto(cur, telefone, texto, conversa, numero_bot=None):
         return (
             f"Pronto, {dados['nome']}! Anotei sua necessidade "
             f"({dados['necessidade']}) e o melhor horário para o "
-            f"Leandro ligar ({dados['horario']}). O Leandro vai te "
-            f"ligar. Se precisar de algo antes, é só chamar aqui."
+            f"Leandro ligar ({dados['horario']}). O Leandro te liga "
+            f"nesse horário — e já chega sabendo o que você precisa. "
+            f"Se precisar de algo antes, é só chamar aqui."
         )
 
     # --- início (INICIO): saudação, dúvidas ou a necessidade direta ---
