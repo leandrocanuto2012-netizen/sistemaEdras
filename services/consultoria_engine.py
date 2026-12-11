@@ -164,6 +164,14 @@ class DiagnosticoEngine:
         acoes_total = PlanoAcao.query.filter_by(empresa_id=empresa_id).count()
         acoes_concluidas = PlanoAcao.query.filter_by(empresa_id=empresa_id, status="CONCLUIDO").count()
 
+        # Sem nenhum dado (financeiro, comercial, operacional ou contabil),
+        # a ausencia nao pode valer pontos: o diagnostico fica zerado e
+        # registra o achado ADM_SEM_DADOS (ver abaixo).
+        tem_dados = (
+            faturamento > 0 or qtd_pedidos > 0 or total_prod > 0
+            or clientes_qtd > 0 or total_op > 0 or lancamentos_sap > 0
+        )
+
         meta_margem = _f(getattr(empresa, "meta_margem_liquida", 15.0)) or 15.0
         pts_margem = min(50.0, max(0.0, (margem_pct / meta_margem) * 50.0)) if faturamento > 0 else 15.0
         pts_inad = max(0.0, 30.0 - (inadimplencia_pct * 2.0))
@@ -198,6 +206,9 @@ class DiagnosticoEngine:
             (score_fin * 0.35) + (score_com * 0.25) + (score_ope * 0.20) + (score_adm * 0.20),
             1,
         )
+
+        if not tem_dados:
+            score_fin = score_com = score_ope = score_adm = score_geral = 0.0
 
         ind = ind_existente or IndicadorMensal(empresa_id=empresa_id, competencia=competencia)
         if not ind_existente:
@@ -237,6 +248,15 @@ class DiagnosticoEngine:
         ).delete()
 
         achados = []
+        if not tem_dados:
+            achados.append((
+                "ADMINISTRATIVO", "PROBLEMA", "ADM_SEM_DADOS", "ALTA",
+                "Sem dados suficientes para o diagnóstico",
+                "Nenhum dado financeiro, comercial, operacional ou contábil foi "
+                "encontrado na competência. Importe os dados do ERP ou preencha os "
+                "indicadores antes de gerar o diagnóstico.",
+                0.0,
+            ))
         if saldo_30d < 0:
             achados.append((
                 "FINANCEIRO", "PROBLEMA", "FIN_CAIXA_30D", "CRITICA",
@@ -251,7 +271,7 @@ class DiagnosticoEngine:
                 f"Existem R$ {receitas_atrasadas:,.2f} em contas a receber atrasadas.",
                 receitas_atrasadas,
             ))
-        if conversao_pct < 15.0:
+        if tem_dados and conversao_pct < 15.0:
             achados.append((
                 "COMERCIAL", "OPORTUNIDADE", "COM_CONVERSAO", "ALTA",
                 f"Conversão do funil em {conversao_pct:.1f}%",
@@ -279,13 +299,37 @@ class DiagnosticoEngine:
                 "Reorganizar endereços no WMS e realizar inventário cíclico.",
                 0.0,
             ))
-        if lancamentos_sap == 0:
+        if tem_dados and lancamentos_sap == 0:
             achados.append((
                 "ADMINISTRATIVO", "PROBLEMA", "ADM_SAP_SEM_LANC", "MEDIA",
                 "Sem lançamentos contábeis registrados na competência",
                 "Registrar movimentações contábeis no SAP para manter DRE e balancete atualizados.",
                 0.0,
             ))
+
+        # Resumo executivo automatico (rascunho editavel pelo consultor: so
+        # preenche quando o campo esta vazio, nunca sobrescreve o texto
+        # digitado por ele).
+        if not diag.resumo_executivo:
+            if not tem_dados:
+                diag.resumo_executivo = (
+                    "Sem dados suficientes para gerar o diagnóstico nesta "
+                    f"competência ({competencia}) — importe os dados e rode o "
+                    "diagnóstico novamente."
+                )
+            else:
+                ordem_sev = {"CRITICA": 0, "ALTA": 1, "MEDIA": 2, "BAIXA": 3}
+                principais = sorted(
+                    achados, key=lambda a: ordem_sev.get(a[3], 9)
+                )[:2]
+                pontos = "; ".join(a[4] for a in principais)
+                diag.resumo_executivo = (
+                    f"Diagnóstico 360° da competência {competencia}: score geral "
+                    f"{score_geral:.1f} (financeiro {score_fin:.1f}; comercial "
+                    f"{score_com:.1f}; operacional {score_ope:.1f}; administrativo "
+                    f"{score_adm:.1f})."
+                    + (f" Principais pontos: {pontos}." if pontos else "")
+                )
 
         for pilar, tipo, cod, sev, titulo, desc, imp in achados:
             db.session.add(ProblemaOportunidade(
