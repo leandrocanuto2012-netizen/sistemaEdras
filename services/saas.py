@@ -5,9 +5,9 @@ tabelas e mesma sessão do ``app.py``). Este módulo mantém apenas:
 
 - ``CATALOGO_PLANOS`` — plano único vigente (importado por
   ``routes/routes_saas.py`` e por ``scripts/init_db.py``);
-- os decoradores ``login_required`` / ``empresa_required`` /
-  ``superadmin_required`` / ``csrf_required`` — usados por
-  ``routes/routes.py`` (módulos ERP/SAP/CRM, hoje sem registro no app).
+- (os decoradores legados dos módulos ERP/SAP/CRM e o blueprint
+  ``routes/routes.py``, nunca registrado, foram removidos na limpeza
+  de código morto de 2026-12-12.)
 
 O blueprint antigo (SQLAlchemy) e o ``seed_inicial_edras`` foram
 removidos em 2026-12-10: a camada SQLAlchemy estava morta (modelos com
@@ -17,10 +17,6 @@ empresa e usuários fictícios com senha conhecida ("123456") e o webhook
 não verificava a assinatura do Mercado Pago. Não reative este arquivo
 como blueprint.
 """
-import secrets
-from flask import jsonify, request, g, session
-from models.models import Usuario
-
 # Planos vigentes (decisão LEANDRO1, 2026-12-10):
 # - EDRAS360: 6 meses grátis; depois R$ 9,90/mês por empresa, via Pix Automático.
 # - ANTECIPADO: compra antecipada — R$ 30,00 uma única vez, 12 meses
@@ -82,71 +78,3 @@ PLANO_ANTECIPADO_VAGAS = 100
 # Prazo de tolerância para pagar os R$ 30 após o cadastro antecipado.
 PLANO_ANTECIPADO_GRACA_DIAS = 7
 
-
-def carregar_contexto_sessao():
-    """Legado (módulos ERP/SAP/CRM): carrega g.user/g.empresa_id da sessão."""
-    g.user = None
-    g.empresa_id = session.get("empresa_id")
-    uid = session.get("user_id")
-    if uid:
-        g.user = Usuario.query.get(uid)
-        if g.user and not g.empresa_id and g.user.empresa_id:
-            g.empresa_id = g.user.empresa_id
-
-
-def login_required(fn):
-    from functools import wraps
-
-    @wraps(fn)
-    def wrapper(*args, **kwargs):
-        if not getattr(g, "user", None):
-            return jsonify({"ok": False, "erro": "Autenticação obrigatória."}), 401
-        return fn(*args, **kwargs)
-
-    return wrapper
-
-
-def empresa_required(fn):
-    from functools import wraps
-
-    @wraps(fn)
-    def wrapper(*args, **kwargs):
-        if not getattr(g, "empresa_id", None):
-            return jsonify({"ok": False, "erro": "Nenhuma empresa selecionada na sessão."}), 403
-        return fn(*args, **kwargs)
-
-    return wrapper
-
-
-def superadmin_required(fn):
-    from functools import wraps
-
-    @wraps(fn)
-    def wrapper(*args, **kwargs):
-        user = getattr(g, "user", None)
-        if not user or user.perfil not in ("SUPERADMIN", "CONSULTOR"):
-            return jsonify({"ok": False, "erro": "Acesso restrito à equipe EDRAS."}), 403
-        return fn(*args, **kwargs)
-
-    return wrapper
-
-
-def csrf_required(fn):
-    from functools import wraps
-
-    @wraps(fn)
-    def wrapper(*args, **kwargs):
-        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
-            cookie_tok = request.cookies.get("csrf_token")
-            header_tok = request.headers.get("X-CSRF-Token")
-            if not cookie_tok or not header_tok or cookie_tok != header_tok:
-                return jsonify({"ok": False, "erro": "Token CSRF inválido ou ausente."}), 403
-        return fn(*args, **kwargs)
-
-    return wrapper
-
-
-def _anexar_csrf(resp):
-    tok = request.cookies.get("csrf_token") or secrets.token_urlsafe(24)
-    resp.set_cookie("csrf_token", tok, httponly=False, samesite="Lax")
-    return resp

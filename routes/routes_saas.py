@@ -260,10 +260,6 @@ def _criar_assinatura(cur, empresa_id, plano_codigo=PLANO_CODIGO):
     }, None
 
 
-def _criar_assinatura_trial(cur, empresa_id):
-    """Compat: cria a assinatura TRIAL do plano mensal."""
-    return _criar_assinatura(cur, empresa_id, PLANO_CODIGO)
-
 
 def _colunas_psp(cur):
     """Colunas de PSP que existem em public.assinaturas.

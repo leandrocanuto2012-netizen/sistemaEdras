@@ -103,24 +103,18 @@ O `app.py` fica na raiz e o Render sobe com gunicorn. Os módulos Python ficam e
 .
 ├── app.py                    # Aplicação Flask: rotas /, /site, /entrar, /contrato-adesao, /health, /api/login
 ├── routes/                   # APIs REST (pacote)
-│   ├── routes.py             # APIs REST isoladas por empresa_id e endpoints administrativos
 │   ├── routes_consultoria.py # APIs de Consultoria 360° (diagnóstico, indicadores, plano de ação)
 │   ├── routes_planejamento.py # Cadastro do Cliente, sucessão, planejamento fiscal, leads e contrato
 │   ├── routes_saas.py        # Planos, registro, sessão e pagamento (Pix Automático e Antecipado)
 │   ├── routes_configuracoes.py # Dados da LcAdvisory configuráveis no admin (CNPJ e links)
 │   ├── routes_recuperacao.py # Recuperação de senha mediada pelo admin
 │   └── routes_whatsapp.py    # Bot de WhatsApp operacional (webhook e qualificação de lead)
-├── models/                   # Modelos SQLAlchemy (pacote)
-│   ├── models.py             # Empresa, Usuario, Plano, Assinatura e módulos operacionais (ERP, WMS, CRM, SAP)
-│   ├── models_consultoria.py # Diagnostico360, IndicadorMensal, ProblemaOportunidade, PlanoAcao, contabilidade
-│   └── models_planejamento.py # Clientes, patrimônio, investimentos, bancos, cartões, metas, documentos, seguros, sucessão, fiscal, leads
+├── models/                   # Modelos SQLAlchemy legados (só scripts de manutenção)
+│   └── models.py             # Empresa, Usuario, Plano, Assinatura (scripts/init_db e create_superadmin)
 ├── services/                 # Serviços (pacote)
-│   ├── consultoria_engine.py # Motor do diagnóstico: consolida dados por competência, scores e achados
-│   ├── sap_contabil_service.py # Partidas dobradas, estorno, fechamento de competência, balancete e DRE
-│   ├── saas.py               # Autenticação, CSRF e catálogo de planos (EDRAS360, ANTECIPADO)
+│   ├── saas.py               # Catálogo de planos (EDRAS360, ANTECIPADO)
 │   ├── pix_automatico.py     # Pix Automático e pagamento Pix único via provedor de pagamento
 │   ├── validacao.py          # Validação estrita das superfícies públicas (tipos, documento, LGPD)
-│   └── erp.py                # Ordens de compra e faturamento do ERP
 ├── scripts/                  # Scripts de manutenção (pacote; rodar a partir da raiz: python -m scripts.*)
 │   ├── seed_cerebro_edras.py # Seed do "cérebro" EDRAS
 │   ├── init_db.py            # Criação inicial do banco
