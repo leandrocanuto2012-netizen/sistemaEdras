@@ -10,14 +10,17 @@ O EDRAS 360° é um produto original da **LcAdvisory**. Conheça também o **[Lc
 
 ## O que o EDRAS 360° faz
 
-- **Site público com cadastro completo** — o visitante faz um cadastro em 6 passos, estilo cadastro de banco (dados pessoais, família, patrimônio, investimentos, bancos, cartões, metas, seguros e documentos), com aceite LGPD obrigatório, ou deixa só nome e e-mail. O cadastro chega como *lead* e é revisado pela equipe antes de virar cliente.
-- **Diagnóstico 360°** — consolida os dados reais do banco por competência (`YYYY-MM`), calcula scores de 0 a 100 e gera achados automáticos, com revisão humana: nenhuma decisão é tomada só por um sistema.
+- **Site público com cadastro completo** — o visitante faz um cadastro em 6 passos, estilo cadastro de banco (dados pessoais, família, patrimônio, investimentos, bancos, cartões, metas, seguros e documentos), com aceite LGPD obrigatório, ou deixa só nome e e-mail. O cadastro chega como *lead* e é revisado pela equipe antes de virar cliente. Lead repetido (mesmo e-mail/telefone) não duplica: o sistema reconhece e devolve o registro existente.
+- **Diagnóstico 360°** — consolida os dados reais do banco por competência (`YYYY-MM`), calcula scores de 0 a 100 e gera achados automáticos, com revisão humana: nenhuma decisão é tomada só por um sistema. Empresa sem dados fica com score 0 e o achado "Sem dados suficientes para o diagnóstico" — nunca ganha nota inventada.
 - **Crédito e BACEN/SCR** — levantamento de dados de crédito, BACEN/SCR e fiscal para o relatório.
 - **Sucessão patrimonial** — previdência, seguros, investimentos e metas, com análise de cobertura versus necessidade.
 - **Planejamento fiscal** — simulação de migração de regime (Simples Nacional, Lucro Presumido e Lucro Real), PAT e CNAEs por segmento.
 - **Portal do Cliente** — 3 gráficos alimentados por dados reais e exportação em PDF.
-- **Console do Administrador** — acompanhamento da carteira, publicação de pareceres e gestão do plano de ação.
-- **Contrato de adesão digital** — após o cadastro, o usuário lê e assina o contrato na página `/contrato-adesao` (desenhando, digitando o nome ou enviando foto da assinatura física), com protocolo e hash SHA-256 de integridade, e opção de imprimir a via.
+- **Console do Administrador** — acompanhamento da carteira, publicação de pareceres, gestão do plano de ação, revisão/conversão de leads e os campos configuráveis da LcAdvisory (abaixo).
+- **Contrato de adesão digital** — após o cadastro, o usuário lê e assina o contrato na página `/contrato-adesao` (desenhando, digitando o nome ou enviando foto da assinatura física), com protocolo e hash SHA-256 de integridade, e opção de imprimir a via. O documento (CPF/CNPJ) é validado no servidor, e a reassinatura preserva o histórico — não sobrescreve a anterior em silêncio.
+- **Bot de WhatsApp operacional** — implementado e publicado, aguardando a configuração na Meta para entrar no ar (ver seção própria abaixo).
+- **Idiomas PT/EN/ES** — seletor de idioma no site e nas telas de entrada, com português como padrão (ver seção própria abaixo).
+- **Validação estrita nas superfícies públicas** — campo vazio, tipo errado, documento inválido ou consentimento LGPD que não seja o booleano `true` são recusados com mensagem clara em português, sem gravar nada.
 
 ## Stack
 
@@ -26,7 +29,7 @@ O EDRAS 360° é um produto original da **LcAdvisory**. Conheça também o **[Lc
 | Backend | Flask (Python 3.11) + psycopg direto no Supabase |
 | Banco | Supabase / PostgreSQL |
 | Frontend | HTML + CSS + JavaScript puros, Chart.js |
-| Deploy | Render (`gunicorn app:app`) |
+| Deploy | Render, com gunicorn em produção (ver "Deploy no Render") |
 
 ## Rotas
 
@@ -37,34 +40,46 @@ O EDRAS 360° é um produto original da **LcAdvisory**. Conheça também o **[Lc
 | `/entrar` | Login e aplicativo (Portal do Cliente / EDRAS Administrador). `?perfil=admin` ou `?perfil=cliente` pré-seleciona o perfil |
 | `/contrato-adesao` | Contrato de Adesão para assinatura digital (aceita `?lead_id=&nome=&documento=&email=&empresa=`) |
 | `/health` | `{"status": "ok"}` — verificação de saúde |
-| `POST /api/public/lead` | Cadastro simples do site (nome + e-mail) — vira lead |
+| `POST /api/public/lead` | Cadastro simples do site (nome + e-mail) — vira lead, sem duplicar |
 | `POST /api/public/lead-completo` | Cadastro completo do site — vira lead, com `dados_completos` (JSONB) |
 | `POST /api/public/contrato-assinar` | Assinatura digital do contrato — devolve `{protocolo, hash}` |
+| `GET /api/public/configuracoes` | CNPJ e links públicos configurados no admin (só esses campos) |
 | `POST /api/login` · `POST /api/logout` | Autenticação (sessão + token) |
+| `GET/POST /api/whatsapp/webhook` | Webhook do bot de WhatsApp (responde 503 enquanto a Meta não estiver configurada) |
 
 Os endpoints públicos (`/api/public/*`) não exigem login. O envio público **nunca cria cliente direto**: vira lead com status `NOVO` e só o administrador revisa e converte.
 
-## Assinatura e preços (decisão LEANDRO1, 2026-12-10)
+## Assinatura e preços
 
 Dois planos, lado a lado no site público (`#plano`) e no portal de cadastro:
 
 | Plano | Preço | Como funciona |
 | --- | --- | --- |
-| **EDRAS 360° (mensal)** | 6 meses grátis, depois **R$ 9,90/mês** por empresa | No cadastro, o cliente autoriza o **Pix Automático** (CPF + consentimento). A cobrança só começa após o trial e só quando o PSP estiver configurado. |
+| **EDRAS 360° (mensal)** | 6 meses grátis, depois **R$ 9,90/mês** por empresa | No cadastro, o cliente autoriza o **Pix Automático** (CPF + consentimento). A cobrança só começa após o trial e só quando o provedor de pagamento estiver configurado. |
 | **Compra Antecipada** | **R$ 30,00 uma única vez** via Pix | 12 meses isento de mensalidade. Válido **somente para os 100 primeiros assinantes** (contador em `GET /api/saas/planos` → `planos.ANTECIPADO.vagas_restantes`). Após os 12 meses, passa para o plano mensal R$ 9,90/mês, salvo cancelamento. |
 
 - Catálogo em `services/saas.py:CATALOGO_PLANOS` (EDRAS360 e ANTECIPADO).
-- Migração do banco: `sql/04-plano-assinatura-pix.sql` (tabelas `planos`, `assinaturas`, `pix_automatico_autorizacoes`) e `sql/05-renomeia-colunas-psp.sql` (renomeia `mp_preapproval_id` → `psp_recorrencia_id` e `mp_payment_id` → `psp_pagamento_id`) — rodar no Supabase **depois** de sql/01, sql/02 e sql/03.
-- Endpoints SaaS (`routes/routes_saas.py`, blueprint `saas_bp` registrado em `app.py`): `GET /api/saas/planos`, `POST /api/saas/registro` (aceita `"plano": "EDRAS360" | "ANTECIPADO"`), `POST /api/saas/login`, `POST /api/saas/logout`, `GET /api/saas/sessao`, `POST /api/saas/alterar-senha`, `POST /api/saas/pix-automatico/ativar` (cria a preapproval e devolve o `init_point`), `POST /api/saas/antecipado/pagar` (gera o QR Code Pix de R$ 30,00) e o webhook `POST /api/saas/mercadopago/webhook` (assinatura HMAC verificada com `PAGAMENTO_WEBHOOK_SECRET`; pagamento aprovado de `ANTECIPADO:<id>` ativa 12 meses).
+- Endpoints SaaS (`routes/routes_saas.py`): `GET /api/saas/planos`, `POST /api/saas/registro` (aceita `"plano": "EDRAS360" | "ANTECIPADO"`), `POST /api/saas/login`, `POST /api/saas/logout`, `GET /api/saas/sessao`, `POST /api/saas/alterar-senha`, ativação do Pix Automático, pagamento Pix da Compra Antecipada e o webhook do provedor de pagamento (assinatura HMAC verificada com `PAGAMENTO_WEBHOOK_SECRET`; pagamento aprovado de `ANTECIPADO:<id>` ativa 12 meses).
 - A conversão lead → cliente (ADM) e a assinatura do contrato criam a conta em `usuarios` (e-mail + senha ou senha temporária, que o cliente troca em `/api/saas/alterar-senha`), para o cliente conseguir entrar em `/entrar`.
+- Sem credencial do provedor de pagamento, o fluxo **registra o consentimento e deixa o status aguardando configuração** — nunca finge uma cobrança ao vivo. A configuração é feita só por variáveis de ambiente (nomes na seção "Variáveis de ambiente"); nenhum segredo vai para o repositório.
 
-### Pix Automático — configuração (obrigatório para cobrar ao vivo)
+## Bot de WhatsApp operacional
 
-Sem credencial de PSP, o fluxo **registra o consentimento e deixa o status `AGUARDANDO_PSP`** — nunca finge uma cobrança ao vivo. Para ativar:
+Bot de atendimento no número WhatsApp Business da LcAdvisory, **implementado e publicado** (`routes/routes_whatsapp.py`, documentação completa em `docs/WHATSAPP_BOT.md`). Ele responde dúvidas sobre os planos, manda o link do site e **qualifica o lead**: saúda, pergunta qual é a necessidade do momento, qual o melhor horário para o consultor ligar e o nome/empresa. O lead cai na lista de leads do admin com origem WhatsApp, necessidade e horário anotados, e o bot avisa o celular do consultor por template aprovado na Meta (nome + necessidade + horário).
 
-1. No Render → Environment, definir `PAGAMENTO_PROVIDER=mercadopago` (já está em `render.yaml`), `PAGAMENTO_ACCESS_TOKEN` (Access Token da aplicação no painel de desenvolvedores do Mercado Pago, conta PJ) e `PAGAMENTO_WEBHOOK_SECRET` (segredo de assinatura dos webhooks, configurado no painel do Mercado Pago).
-2. No painel do Mercado Pago (Webhooks), registrar a URL `https://sistemaedras.onrender.com/api/saas/mercadopago/webhook`. O webhook é verificado por assinatura HMAC-SHA256 (`x-signature`) — sem o segredo configurado, nada é processado.
-3. O Pix Automático recorrente é uma **preapproval** do Mercado Pago (criada em `services/pix_automatico.py:criar_preapproval` — `POST /preapproval`, devolve o `init_point` para o pagador autorizar escolhendo o Pix, com início após o trial). A cobrança mensal de R$ 9,90 é feita pelo próprio Mercado Pago — não há trabalho agendado mensal no EDRAS. O pagamento único da Compra Antecipada é um **pagamento Pix** (`criar_pagamento_pix_unico` — `POST /v1/payments` com `payment_method_id=pix`), com QR Code e copia-e-cola.
+O que falta para entrar no ar é a parte da Meta, feita na conta da LcAdvisory: criar o app WhatsApp, registrar o número, gerar o token permanente, apontar o webhook para `/api/whatsapp/webhook` e aprovar o template de aviso. Enquanto isso, o webhook responde 503 aguardando credenciais — comportamento esperado, não defeito. As variáveis necessárias estão listadas em "Variáveis de ambiente" (só os nomes).
+
+## Idiomas (PT / EN / ES)
+
+Seletor de idioma no site público e nas telas de entrada, com **português como padrão** — sem trocar, nada muda. O dicionário fica em `static/i18n.js` (entradas `[pt, en, es]` por texto exato); textos sem tradução (painel interno profundo, mensagens do servidor) permanecem em português. O texto jurídico do contrato de adesão continua valendo na versão em português.
+
+## Campos configuráveis no admin
+
+No console do administrador, o card **"Dados da LcAdvisory"** salva CNPJ e links (Facebook, LinkedIn e FranQ) em `configuracoes_sistema` (`routes/routes_configuracoes.py`). O CNPJ preenchido aparece no contrato de adesão; os links preenchidos ativam os logos da faixa do site. A leitura pública (`GET /api/public/configuracoes`) devolve só esses campos.
+
+## Recuperação de senha
+
+Recuperação mediada pelo administrador (`routes/routes_recuperacao.py`): o cliente solicita, o admin gera uma **senha temporária de uso único, válida por 24h**, mostrada uma única vez ao admin para repassar ao cliente, que é obrigado a trocá-la no primeiro acesso. A tabela de recuperação se cria sozinha na primeira utilização.
 
 ## Nível de Confiança — Bronze / Prata / Ouro
 
@@ -82,7 +97,7 @@ O nível mede o quanto o cliente está conectado ao EDRAS 360° — calculado a 
 
 ## Estrutura do repositório
 
-O `app.py` fica na raiz e o Render sobe com `gunicorn app:app`. Os módulos Python ficam em pacotes (`routes/`, `models/`, `services/`, `scripts/`) e o `app.py` importa os blueprints pelos pacotes.
+O `app.py` fica na raiz e o Render sobe com gunicorn. Os módulos Python ficam em pacotes (`routes/`, `models/`, `services/`, `scripts/`) e o `app.py` importa os blueprints pelos pacotes.
 
 ```
 .
@@ -90,7 +105,11 @@ O `app.py` fica na raiz e o Render sobe com `gunicorn app:app`. Os módulos Pyth
 ├── routes/                   # APIs REST (pacote)
 │   ├── routes.py             # APIs REST isoladas por empresa_id e endpoints administrativos
 │   ├── routes_consultoria.py # APIs de Consultoria 360° (diagnóstico, indicadores, plano de ação)
-│   └── routes_planejamento.py # Cadastro do Cliente, sucessão, planejamento fiscal, leads e contrato (blueprint planejamento)
+│   ├── routes_planejamento.py # Cadastro do Cliente, sucessão, planejamento fiscal, leads e contrato
+│   ├── routes_saas.py        # Planos, registro, sessão e pagamento (Pix Automático e Antecipado)
+│   ├── routes_configuracoes.py # Dados da LcAdvisory configuráveis no admin (CNPJ e links)
+│   ├── routes_recuperacao.py # Recuperação de senha mediada pelo admin
+│   └── routes_whatsapp.py    # Bot de WhatsApp operacional (webhook e qualificação de lead)
 ├── models/                   # Modelos SQLAlchemy (pacote)
 │   ├── models.py             # Empresa, Usuario, Plano, Assinatura e módulos operacionais (ERP, WMS, CRM, SAP)
 │   ├── models_consultoria.py # Diagnostico360, IndicadorMensal, ProblemaOportunidade, PlanoAcao, contabilidade
@@ -99,17 +118,20 @@ O `app.py` fica na raiz e o Render sobe com `gunicorn app:app`. Os módulos Pyth
 │   ├── consultoria_engine.py # Motor do diagnóstico: consolida dados por competência, scores e achados
 │   ├── sap_contabil_service.py # Partidas dobradas, estorno, fechamento de competência, balancete e DRE
 │   ├── saas.py               # Autenticação, CSRF e catálogo de planos (EDRAS360, ANTECIPADO)
+│   ├── pix_automatico.py     # Pix Automático e pagamento Pix único via provedor de pagamento
+│   ├── validacao.py          # Validação estrita das superfícies públicas (tipos, documento, LGPD)
 │   └── erp.py                # Ordens de compra e faturamento do ERP
 ├── scripts/                  # Scripts de manutenção (pacote; rodar a partir da raiz: python -m scripts.*)
 │   ├── seed_cerebro_edras.py # Seed do "cérebro" EDRAS
 │   ├── init_db.py            # Criação inicial do banco
 │   └── create_superadmin.py  # Criação interativa do superadmin (pede nome, e-mail e senha)
-├── render.yaml               # Serviço sistema-edras-360 no Render
+├── render.yaml               # Serviço sistema-edras-360 no Render (start com gunicorn)
 ├── requirements.txt
-├── .env.example
+├── .env.example              # Nomes das variáveis (valores reais só no ambiente)
 ├── sql/                      # Migrações do Supabase (ver ordem abaixo)
-├── static/                   # Páginas: site.html, index.html, admin.html, contrato-adesao.html, cadastro-cliente.html, ...
+├── static/                   # Páginas e i18n.js (dicionário PT/EN/ES)
 └── docs/                     # Documentação
+    ├── WHATSAPP_BOT.md           # Bot de WhatsApp: roteiro, webhook e checklist da Meta
     ├── DEPLOY_RENDER_SUPABASE.md
     ├── MIGRACAO_SUPABASE_PAGAMENTO.md
     ├── SECURITY.md
@@ -123,16 +145,21 @@ O `app.py` fica na raiz e o Render sobe com `gunicorn app:app`. Os módulos Pyth
 2. `sql/02-lead-completo.sql` — coluna `leads_site.dados_completos` (JSONB) do cadastro completo do site.
 3. `sql/03-corrige-colunas-500.sql` — correção das colunas do resumo 360.
 4. `sql/04-plano-assinatura-pix.sql` — planos, assinaturas e autorizações do Pix Automático.
-5. `sql/05-renomeia-colunas-psp.sql` — renomeia as colunas do PSP (`mp_*` → `psp_*`).
+5. `sql/05-renomeia-colunas-psp.sql` — renomeia as colunas do provedor de pagamento (`mp_*` → `psp_*`).
+6. `sql/06-recuperacao-senha.sql` e `sql/06-usuarios-colunas-faltantes.sql` — recuperação de senha e colunas de usuários.
+7. `sql/07-configuracoes-sistema.sql` — tabela dos campos configuráveis da LcAdvisory.
+8. `sql/08-pagamentos-antecipado.sql` — pagamentos da Compra Antecipada.
+9. `sql/09-whatsapp-conversas.sql` — conversas do bot de WhatsApp.
 
-Sem a migração 2, o cadastro completo e a assinatura do contrato devolvem erro 503 com a mensagem da migração pendente.
+Várias tabelas também se criam sozinhas na primeira utilização (configurações, recuperação), tolerando a janela entre deploy e migração.
 
 ### `static/` — páginas principais
 
-- `site.html` — site público (rotas `/` e `/site`). Logo LC e foto do consultor embutidas como data URI. No topo: botões **Entrar no EDRAS 360** e **Minha conta**, que abrem o login já com o perfil selecionado.
+- `site.html` — site público (rotas `/` e `/site`). Logo LC e foto do consultor embutidas como data URI. No topo: botões **Entrar no EDRAS 360** e **Minha conta**, que abrem o login já com o perfil selecionado, botão de WhatsApp e seletor de idioma.
 - `index.html` — login e aplicativo (rota `/entrar`). O fundo da tela de login usa a cor do site (`#070a12`).
 - `contrato-adesao.html` — contrato para assinatura digital (rota `/contrato-adesao`).
-- `admin.html` — console do administrador; `cadastro-cliente.html` — cadastro do cliente (ADM) com revisão e conversão de leads; `sucessao-patrimonial.html` — sucessão; `planejamento-fiscal.html` — planejamento fiscal; `portal.html` — portal; `admin/` — telas do console.
+- `admin.html` — console do administrador; `portal.html` — portal do cliente; `sucessao-patrimonial.html` — sucessão; `planejamento-fiscal.html` — planejamento fiscal; `admin/` — telas do console.
+- `i18n.js` — dicionário e seletor de idiomas PT/EN/ES.
 
 ## Como rodar localmente
 
@@ -141,21 +168,47 @@ pip install -r requirements.txt
 cp .env.example .env        # preencha DATABASE_URL e SECRET_KEY
 python -m scripts.init_db
 python -m scripts.create_superadmin # cria o superadmin (não há senha padrão)
-python app.py               # abre em http://localhost:10000
+python app.py               # abre em http://localhost:10000 (só para teste local)
 ```
+
+## Variáveis de ambiente
+
+Só os **nomes** — os valores vivem no painel do Render (e no `.env` local, fora do repositório):
+
+| Variável | Para quê |
+| --- | --- |
+| `DATABASE_URL` | Conexão com o Supabase/PostgreSQL |
+| `SECRET_KEY` | Chave de sessão do Flask |
+| `PAGAMENTO_PROVIDER` | Provedor de pagamento ativo |
+| `PAGAMENTO_ACCESS_TOKEN` | Credencial do provedor de pagamento |
+| `PAGAMENTO_WEBHOOK_SECRET` | Segredo de assinatura dos webhooks de pagamento |
+| `WHATSAPP_VERIFY_TOKEN` | Verificação do webhook na Meta |
+| `WHATSAPP_APP_SECRET` | Segredo do app WhatsApp (assinatura do webhook) |
+| `WHATSAPP_ACCESS_TOKEN` | Token permanente do bot |
+| `WHATSAPP_PHONE_NUMBER_ID` | ID do número Business na Meta |
+| `WHATSAPP_ADMIN_PHONE` | Celular do consultor que recebe o aviso de lead |
+| `WHATSAPP_ADMIN_TEMPLATE` | Template aprovado do aviso de lead |
+| `WHATSAPP_ADMIN_TEMPLATE_LANG` | Idioma do template (pt_BR) |
+| `WHATSAPP_API_VERSION` | Versão da API da Meta (opcional) |
 
 ## Deploy no Render
 
-O serviço `sistema-edras-360` faz deploy automático a partir da branch `main`. Variáveis de ambiente no painel do Render: `DATABASE_URL`, `SECRET_KEY`, `PAGAMENTO_PROVIDER`, `PAGAMENTO_ACCESS_TOKEN` e `PAGAMENTO_WEBHOOK_SECRET`. Detalhes em `docs/DEPLOY_RENDER_SUPABASE.md`.
+O serviço `sistema-edras-360` faz deploy automático a partir da branch `main`. Em produção o start é com **gunicorn** (definido no `render.yaml`):
+
+```bash
+gunicorn --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT app:app
+```
+
+Se o Start Command do painel do Render estiver diferente (por exemplo `python app.py`, servidor de desenvolvimento), ele sobrescreve o `render.yaml` — deixe o painel com o comando acima. Detalhes em `docs/DEPLOY_RENDER_SUPABASE.md`.
 
 ## LGPD e contrato de adesão
 
-- O cadastro do site exige o aceite do termo LGPD (Lei nº 13.709/2018). Os dados servem apenas para preparar o relatório EDRAS 360° e para o contato da equipe — sem venda ou compartilhamento com terceiros sem autorização.
-- Após o cadastro, o usuário assina o **Contrato de Adesão** em `/contrato-adesao`: assinatura desenhada, digitada ou foto da assinatura física, com aceite LGPD obrigatório. Cada assinatura gera um **protocolo** (`EDRAS-AAAAMMDD-<lead>-<seq>`) e um **hash SHA-256** de integridade, gravados em `leads_site.dados_completos.contrato_adesao`. A página também permite imprimir a via do contrato.
-- O texto integral do contrato está em `docs/CONTRATO_ADESAO_EDRAS360.md` — pautado no Código Civil (arts. 423 e 424), na LGPD, no Marco Civil da Internet e na legislação de assinatura eletrônica (MP nº 2.200-2/2001 e Lei nº 14.063/2020). É uma **minuta: revise com um advogado antes do uso em produção** e preencha os campos `[PREENCHER]` (CNPJ, endereço e cidade do foro da LcAdvisory).
+- O cadastro do site exige o aceite do termo LGPD (Lei nº 13.709/2018) — só o booleano `true` vale; qualquer outra coisa é recusada sem gravar. Os dados servem apenas para preparar o relatório EDRAS 360° e para o contato da equipe — sem venda ou compartilhamento com terceiros sem autorização.
+- Após o cadastro, o usuário assina o **Contrato de Adesão** em `/contrato-adesao`: assinatura desenhada, digitada ou foto da assinatura física, com aceite LGPD obrigatório e documento validado no servidor. Cada assinatura gera um **protocolo** (`EDRAS-AAAAMMDD-<lead>-<seq>`) e um **hash SHA-256** de integridade, gravados em `leads_site.dados_completos.contrato_adesao`; reassinar preserva o histórico. A página também permite imprimir a via do contrato.
+- O texto integral do contrato está em `docs/CONTRATO_ADESAO_EDRAS360.md` — pautado no Código Civil (arts. 423 e 424), na LGPD, no Marco Civil da Internet e na legislação de assinatura eletrônica (MP nº 2.200-2/2001 e Lei nº 14.063/2020). É uma **minuta: revise com um advogado antes do uso em produção** e preencha os campos `[PREENCHER]` (endereço e cidade do foro da LcAdvisory; o CNPJ pode ser preenchido no admin).
 
 ## Segurança
 
 - **Não há senha padrão de superadmin.** Crie uma senha forte e exclusiva com `python -m scripts.create_superadmin` (mínimo de 12 caracteres recomendado).
-- A senha padrão do *seed* existe apenas nos dados de exemplo do código — troque-a antes de usar em produção.
+- Recuperação de senha é mediada pelo admin, com senha temporária de uso único e troca obrigatória.
 - Credenciais ficam em variáveis de ambiente (`.env`, fora do repositório). Nunca commite o `.env`.
