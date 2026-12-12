@@ -179,14 +179,45 @@ def health():
     return jsonify({"status": "ok"}), 200
 
 
+# Erros da API sempre em JSON e português (nunca a página HTML em inglês
+# do Flask). Fora de /api, o comportamento padrão continua.
+@app.errorhandler(404)
+def erro_404(e):
+    if request.path.startswith("/api/"):
+        return jsonify({"erro": "Endereço não encontrado."}), 404
+    return e
+
+
+@app.errorhandler(405)
+def erro_405(e):
+    if request.path.startswith("/api/"):
+        return jsonify({"erro": "Método não permitido neste endereço."}), 405
+    return e
+
+
+@app.errorhandler(500)
+def erro_500(e):
+    if request.path.startswith("/api/"):
+        app.logger.warning(f"erro interno em {request.path}: {e}")
+        return jsonify({"erro": "Erro interno. Tente novamente mais tarde."}), 500
+    return e
+
+
 @app.route("/api/login", methods=["POST", "OPTIONS"])
 def api_login():
     if request.method == "OPTIONS":
         return jsonify({"ok": True}), 200
 
-    data = request.get_json(silent=True) or {}
-    email = (data.get("email") or "").strip().lower()
-    senha = (data.get("senha") or data.get("password") or "").strip()
+    from services.validacao import ErroValidacao, corpo_json, texto
+
+    try:
+        data = corpo_json(request)
+        email = texto(data, "email", max_len=254, rotulo="e-mail").lower()
+        senha = texto(data, "senha", max_len=200, rotulo="senha") \
+            or texto(data, "password", max_len=200, rotulo="senha")
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        return jsonify(corpo), status
 
     if not email or not senha:
         return jsonify({"erro": "Informe e-mail e senha."}), 400

@@ -34,6 +34,8 @@ from flask import Blueprint, current_app, jsonify, request
 from psycopg.rows import dict_row
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from services.validacao import ErroValidacao, corpo_json, email_valido
+
 recuperacao_bp = Blueprint("recuperacao", __name__)
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -149,10 +151,12 @@ def esqueci_senha_publico():
     if request.method == "OPTIONS":
         return jsonify({"ok": True}), 200
 
-    data = request.get_json(silent=True) or {}
-    email = (data.get("email") or "").strip().lower()
-    if not email or not EMAIL_RE.match(email):
-        return jsonify({"erro": "Informe um e-mail válido."}), 400
+    try:
+        data = corpo_json(request)
+        email = email_valido(data)
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        return jsonify(corpo), status
 
     try:
         with get_db() as conn, conn.cursor() as cur:

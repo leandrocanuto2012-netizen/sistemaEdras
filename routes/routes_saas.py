@@ -56,6 +56,14 @@ from services.saas import (
     PLANO_VALOR_MENSAL,
 )
 
+from services.validacao import (
+    ErroValidacao,
+    corpo_json,
+    cpf_valido,
+    email_valido,
+    texto,
+)
+
 saas_bp = Blueprint("saas", __name__)
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -438,19 +446,35 @@ def listar_planos():
 def registrar_empresa():
     if request.method == "OPTIONS":
         return jsonify({"ok": True}), 200
-    data = request.get_json(silent=True) or {}
-    nome_usuario = (data.get("nome_usuario") or data.get("nome") or "").strip()
-    nome_empresa = (data.get("nome_empresa") or data.get("empresa") or "").strip()
-    cnpj = (data.get("cnpj") or "").strip() or None
-    segmento = (data.get("segmento") or "").strip() or None
-    email = (data.get("email") or "").strip().lower()
-    senha = data.get("senha") or ""
-    plano_codigo = (data.get("plano") or PLANO_CODIGO).strip().upper()
+    try:
+        data = corpo_json(request)
+        nome_usuario = texto(data, "nome_usuario", max_len=200, rotulo="nome") \
+            or texto(data, "nome", max_len=200, rotulo="nome")
+        nome_empresa = texto(data, "nome_empresa", max_len=200, rotulo="empresa") \
+            or texto(data, "empresa", max_len=200, rotulo="empresa")
+        cnpj = texto(data, "cnpj", max_len=30, rotulo="CNPJ") or None
+        segmento = texto(data, "segmento", max_len=100, rotulo="segmento") or None
+        email = email_valido(data)
+        senha = texto(data, "senha", max_len=200, rotulo="senha")
+        plano_codigo = (texto(data, "plano", padrao=PLANO_CODIGO,
+                              max_len=30, rotulo="plano") or PLANO_CODIGO).upper()
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        corpo["ok"] = False
+        return jsonify(corpo), status
     if plano_codigo not in (PLANO_CODIGO, PLANO_ANTECIPADO_CODIGO):
-        return jsonify({"ok": False, "erro": f"Plano inválido: {plano_codigo}."}), 400
-    pix = data.get("pix_automatico") or {}
-    pix_cpf = _so_cpf(pix.get("cpf") if isinstance(pix, dict) else "")
-    pix_consentimento = bool(pix.get("consentimento")) if isinstance(pix, dict) else False
+        return jsonify({"ok": False, "erro": f"Plano inválido: {plano_codigo}.", "campo": "plano"}), 400
+    pix = data.get("pix_automatico")
+    if pix is not None and not isinstance(pix, dict):
+        return jsonify({"ok": False, "erro": "O bloco pix_automatico deve ser um objeto válido.", "campo": "pix_automatico"}), 400
+    pix = pix or {}
+    try:
+        pix_cpf = _so_cpf(texto(pix, "cpf", max_len=20, rotulo="CPF"))
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        corpo["ok"] = False
+        return jsonify(corpo), status
+    pix_consentimento = pix.get("consentimento") is True
 
     if not nome_usuario or not nome_empresa:
         return jsonify({"ok": False, "erro": "Informe seu nome e o nome da empresa."}), 400
@@ -461,7 +485,7 @@ def registrar_empresa():
     # Plano mensal: a autorização do Pix Automático é obrigatória (é o
     # meio de cobrança após os 6 meses grátis). Compra Antecipada: o
     # pagamento é único via Pix — sem autorização recorrente.
-    if plano_codigo == PLANO_CODIGO and (not pix_consentimento or len(pix_cpf) != 11):
+    if plano_codigo == PLANO_CODIGO and (not pix_consentimento or not cpf_valido(pix_cpf)):
         return jsonify({
             "ok": False,
             "erro": (
@@ -585,9 +609,14 @@ def registrar_empresa():
 def login_saas():
     if request.method == "OPTIONS":
         return jsonify({"ok": True}), 200
-    data = request.get_json(silent=True) or {}
-    email = (data.get("email") or "").strip().lower()
-    senha = data.get("senha") or ""
+    try:
+        data = corpo_json(request)
+        email = texto(data, "email", max_len=254, rotulo="e-mail").lower()
+        senha = texto(data, "senha", max_len=200, rotulo="senha")
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        corpo["ok"] = False
+        return jsonify(corpo), status
     if not email or not senha:
         return jsonify({"ok": False, "erro": "Informe e-mail e senha."}), 400
     try:

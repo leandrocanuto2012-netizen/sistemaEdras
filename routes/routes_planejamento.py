@@ -50,6 +50,16 @@ from services.pix_automatico import (
     status_pix_para_assinatura,
 )
 from services.saas import PLANO_CODIGO, PLANO_TRIAL_DIAS, PLANO_VALOR_MENSAL
+from services.validacao import (
+    ErroValidacao,
+    aceite_lgpd,
+    corpo_json,
+    data_valida,
+    documento_valido,
+    email_valido,
+    numero,
+    texto,
+)
 
 planejamento_bp = Blueprint("planejamento", __name__)
 
@@ -332,26 +342,55 @@ def _criar_conta_cliente(cur, nome, email, senha, empresa_nome, cnpj=None,
 # ============================================================================
 # LEAD PÚBLICO — formulário do site (sem login)
 # ============================================================================
+def _lead_duplicado(cur, email, whatsapp):
+    """Lead NOVO já existente com o mesmo e-mail E o mesmo WhatsApp.
+
+    Escolha de desenho (2026-12-12): repetição exata (mesmo e-mail +
+    mesmo telefone, ou mesmo e-mail sem telefone dos dois lados)
+    devolve o lead existente em vez de duplicar. Mesmo e-mail com
+    telefone diferente é contato novo legítimo e entra como lead novo.
+    O advisory lock por e-mail serializa envios paralelos idênticos.
+    """
+    cur.execute(
+        "SELECT pg_advisory_xact_lock(hashtext(%s))",
+        (f"lead:{email}",),
+    )
+    digitos = re.sub(r"\D", "", whatsapp or "")
+    cur.execute(
+        """SELECT id, whatsapp FROM public.leads_site
+           WHERE LOWER(email) = %s AND status = 'NOVO'
+           ORDER BY id ASC""",
+        (email,),
+    )
+    for row in cur.fetchall():
+        existentes = re.sub(r"\D", "", row.get("whatsapp") or "")
+        if existentes == digitos:
+            return row["id"]
+    return None
+
+
 @planejamento_bp.route("/api/public/lead", methods=["POST", "OPTIONS"])
 def lead_publico():
     if request.method == "OPTIONS":
         return jsonify({"ok": True}), 200
-    data = request.get_json(silent=True) or {}
-    nome = (data.get("nome") or "").strip()
-    email = (data.get("email") or "").strip().lower()
-    whatsapp = (data.get("whatsapp") or "").strip()
-    empresa = (data.get("empresa") or "").strip()
-    segmento = (data.get("segmento") or "").strip()
-    faixa = (data.get("faturamento_faixa") or "NAO_INFORMADO").strip()
-    interesse = (data.get("interesse") or "").strip()
-    lgpd = bool(data.get("lgpd_aceite"))
+    try:
+        data = corpo_json(request)
+        nome = texto(data, "nome", max_len=200, rotulo="nome")
+        email = email_valido(data)
+        whatsapp = texto(data, "whatsapp", max_len=30, rotulo="WhatsApp")
+        empresa = texto(data, "empresa", max_len=200, rotulo="empresa")
+        segmento = texto(data, "segmento", max_len=100, rotulo="segmento")
+        faixa = texto(data, "faturamento_faixa", padrao="NAO_INFORMADO",
+                      max_len=30, rotulo="faixa de faturamento") or "NAO_INFORMADO"
+        interesse = texto(data, "interesse", max_len=2000, rotulo="interesse")
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        return jsonify(corpo), status
 
     if len(nome) < 2:
-        return jsonify({"erro": "Informe seu nome."}), 400
-    if not EMAIL_RE.match(email):
-        return jsonify({"erro": "Informe um e-mail válido."}), 400
-    if not lgpd:
-        return jsonify({"erro": "É necessário aceitar o termo LGPD para receber o relatório."}), 400
+        return jsonify({"erro": "Informe seu nome.", "campo": "nome"}), 400
+    if not aceite_lgpd(data, "lgpd_aceite"):
+        return jsonify({"erro": "É necessário aceitar o termo LGPD para receber o relatório.", "campo": "lgpd_aceite"}), 400
     if faixa not in {"ATE_30K", "30K_100K", "100K_500K", "ACIMA_500K", "NAO_INFORMADO"}:
         faixa = "NAO_INFORMADO"
 
@@ -360,6 +399,15 @@ def lead_publico():
             ok, msg = _tabelas_ok(cur)
             if not ok:
                 return jsonify({"erro": msg}), 503
+            existente = _lead_duplicado(cur, email, whatsapp)
+            if existente is not None:
+                conn.commit()
+                return jsonify({
+                    "ok": True,
+                    "lead_id": existente,
+                    "duplicado": True,
+                    "mensagem": "Cadastro já recebido. A equipe EDRAS vai entrar em contato para preparar o seu relatório 360°.",
+                }), 200
             cur.execute(
                 """INSERT INTO public.leads_site
                    (nome, email, whatsapp, empresa, segmento, faturamento_faixa,
@@ -376,7 +424,8 @@ def lead_publico():
             "mensagem": "Cadastro recebido. A equipe EDRAS vai entrar em contato para preparar o seu relatório 360°.",
         }), 201
     except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+        current_app.logger.warning(f"lead público falhou: {e}")
+        return jsonify({"erro": "Não foi possível registrar o cadastro. Tente novamente mais tarde."}), 500
 
 
 # ============================================================================
@@ -393,9 +442,16 @@ def _coluna_dados_completos(cur):
 
 
 def _limpar_cliente_publico(raw):
-    """Filtra o dicionário 'cliente' do site para os campos do cadastro ADM."""
-    if not isinstance(raw, dict):
+    """Valida o dicionário 'cliente' do site para os campos do cadastro ADM.
+
+    Tipo errado, documento inválido, data impossível ou renda não
+    numérica viram ErroValidacao (400 nomeando o campo) — nada é
+    descartado em silêncio nem gravado inválido.
+    """
+    if raw is None:
         return {}
+    if not isinstance(raw, dict):
+        raise ErroValidacao("cliente", "O bloco de dados do cliente deve ser um objeto válido.")
     limpo = {}
     for campo in CAMPOS_CLIENTE:
         if campo in ("lgpd_aceite", "status"):
@@ -403,12 +459,27 @@ def _limpar_cliente_publico(raw):
         valor = raw.get(campo)
         if valor is None or valor == "":
             continue
+        caminho = f"cliente.{campo}"
         if campo in CAMPOS_NUMERICOS_CLIENTE:
-            limpo[campo] = _num(valor)
+            limpo[campo] = numero(valor, caminho, rotulo=campo)
         elif campo == "dependentes":
-            limpo[campo] = int(_num(valor))
+            qtd = numero(valor, caminho, rotulo="dependentes", teto=50)
+            limpo[campo] = int(qtd)
+        elif campo in ("documento", "conjuge_documento"):
+            if not isinstance(valor, str) or not documento_valido(valor):
+                raise ErroValidacao(caminho, "Informe um CPF ou CNPJ válido.")
+            limpo[campo] = valor.strip()[:30]
+        elif campo in ("data_nascimento", "conjuge_data_nascimento"):
+            limpo[campo] = data_valida(valor, caminho, rotulo="data de nascimento",
+                                       nao_futura=True)
+        elif campo in ("email", "conjuge_email"):
+            if not isinstance(valor, str) or not EMAIL_RE.match(valor.strip().lower()):
+                raise ErroValidacao(caminho, "Informe um e-mail válido.")
+            limpo[campo] = valor.strip().lower()[:254]
         else:
-            limpo[campo] = str(valor)[:200] if campo not in ("observacoes",) else str(valor)
+            if not isinstance(valor, str):
+                raise ErroValidacao(caminho, f"O campo {campo} deve ser texto.")
+            limpo[campo] = valor.strip()[:200] if campo != "observacoes" else valor.strip()[:5000]
     if limpo.get("tipo_pessoa") not in ("PF", "PJ"):
         limpo.pop("tipo_pessoa", None)
     if limpo.get("estado_civil") not in ("SOLTEIRO", "CASADO", "UNIAO_ESTAVEL", "DIVORCIADO", "VIUVO"):
@@ -419,14 +490,16 @@ def _limpar_cliente_publico(raw):
 
 
 def _limpar_lista_publica(lista, recurso):
-    """Filtra uma lista do site para os campos da sub-tabela correspondente."""
-    if not isinstance(lista, list):
+    """Valida uma lista do site para os campos da sub-tabela correspondente."""
+    if lista is None:
         return []
+    if not isinstance(lista, list):
+        raise ErroValidacao(recurso, f"O bloco {recurso} deve ser uma lista válida.")
     tabela, campos, numericos = SUBRECURSOS[recurso]
     limpa = []
     for item in lista[:50]:
         if not isinstance(item, dict):
-            continue
+            raise ErroValidacao(recurso, f"Cada item de {recurso} deve ser um objeto válido.")
         novo = {}
         tem_algo = False
         for campo in campos:
@@ -434,12 +507,20 @@ def _limpar_lista_publica(lista, recurso):
             if valor is None or valor == "":
                 continue
             tem_algo = True
+            caminho = f"{recurso}.{campo}"
             if campo in numericos:
-                novo[campo] = _num(valor)
+                novo[campo] = numero(valor, caminho, rotulo=campo)
             elif campo == "dia_vencimento":
-                novo[campo] = int(_num(valor))
+                dia = numero(valor, caminho, rotulo="dia de vencimento", teto=31)
+                if dia < 1:
+                    raise ErroValidacao(caminho, "O dia de vencimento deve estar entre 1 e 31.")
+                novo[campo] = int(dia)
+            elif campo in ("vigencia_inicio", "vigencia_fim", "prazo"):
+                novo[campo] = data_valida(valor, caminho, rotulo=campo)
             else:
-                novo[campo] = str(valor)[:200] if campo != "observacao" else str(valor)
+                if not isinstance(valor, str):
+                    raise ErroValidacao(caminho, f"O campo {campo} deve ser texto.")
+                novo[campo] = valor.strip()[:200] if campo != "observacao" else valor.strip()[:2000]
         if tem_algo:
             limpa.append(novo)
     return limpa
@@ -456,53 +537,73 @@ def lead_completo_publico():
     """
     if request.method == "OPTIONS":
         return jsonify({"ok": True}), 200
-    data = request.get_json(silent=True) or {}
-    nome = (data.get("nome") or "").strip()
-    email = (data.get("email") or "").strip().lower()
-    whatsapp = (data.get("telefone") or data.get("whatsapp") or "").strip()
-    empresa = (data.get("empresa") or "").strip()
-    segmento = (data.get("segmento") or "").strip()
-    faixa = (data.get("faturamento_faixa") or "NAO_INFORMADO").strip()
-    interesse = (data.get("interesse") or "").strip()
-    lgpd = bool(data.get("lgpd"))
+    try:
+        data = corpo_json(request)
+        nome = texto(data, "nome", max_len=200, rotulo="nome")
+        email = email_valido(data)
+        whatsapp = texto(data, "telefone", max_len=30, rotulo="telefone") \
+            or texto(data, "whatsapp", max_len=30, rotulo="WhatsApp")
+        empresa = texto(data, "empresa", max_len=200, rotulo="empresa")
+        segmento = texto(data, "segmento", max_len=100, rotulo="segmento")
+        faixa = texto(data, "faturamento_faixa", padrao="NAO_INFORMADO",
+                      max_len=30, rotulo="faixa de faturamento") or "NAO_INFORMADO"
+        interesse = texto(data, "interesse", max_len=2000, rotulo="interesse")
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        return jsonify(corpo), status
 
     if len(nome) < 2:
-        return jsonify({"erro": "Informe seu nome."}), 400
-    if not EMAIL_RE.match(email):
-        return jsonify({"erro": "Informe um e-mail válido."}), 400
-    if not lgpd:
-        return jsonify({"erro": "É necessário aceitar o termo LGPD para enviar o cadastro."}), 400
+        return jsonify({"erro": "Informe seu nome.", "campo": "nome"}), 400
+    if not aceite_lgpd(data, "lgpd"):
+        return jsonify({"erro": "É necessário aceitar o termo LGPD para enviar o cadastro.", "campo": "lgpd"}), 400
     if faixa not in {"ATE_30K", "30K_100K", "100K_500K", "ACIMA_500K", "NAO_INFORMADO"}:
         faixa = "NAO_INFORMADO"
 
-    dados_completos = {
-        "cliente": _limpar_cliente_publico(data.get("cliente")),
-        "patrimonio": _limpar_lista_publica(data.get("patrimonio"), "patrimonio"),
-        "investimentos": _limpar_lista_publica(data.get("investimentos"), "investimentos"),
-        "bancos": _limpar_lista_publica(data.get("bancos"), "bancos"),
-        "cartoes": _limpar_lista_publica(data.get("cartoes"), "cartoes"),
-        "metas": _limpar_lista_publica(data.get("metas"), "metas"),
-        "seguros": _limpar_lista_publica(data.get("seguros"), "seguros"),
-        "documentos": [],
-    }
+    try:
+        dados_completos = {
+            "cliente": _limpar_cliente_publico(data.get("cliente")),
+            "patrimonio": _limpar_lista_publica(data.get("patrimonio"), "patrimonio"),
+            "investimentos": _limpar_lista_publica(data.get("investimentos"), "investimentos"),
+            "bancos": _limpar_lista_publica(data.get("bancos"), "bancos"),
+            "cartoes": _limpar_lista_publica(data.get("cartoes"), "cartoes"),
+            "metas": _limpar_lista_publica(data.get("metas"), "metas"),
+            "seguros": _limpar_lista_publica(data.get("seguros"), "seguros"),
+            "documentos": [],
+        }
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        return jsonify(corpo), status
     docs = data.get("documentos")
+    if docs is not None and not isinstance(docs, list):
+        return jsonify({"erro": "O bloco documentos deve ser uma lista válida.", "campo": "documentos"}), 400
     if isinstance(docs, list):
         for doc in docs[:5]:
             if not isinstance(doc, dict):
-                continue
-            b64 = (doc.get("conteudo_base64") or "").strip()
+                return jsonify({"erro": "Cada documento anexado deve ser um objeto válido.", "campo": "documentos"}), 400
+            try:
+                b64 = texto(doc, "conteudo_base64", max_len=MAX_DOC_BYTES * 2,
+                            rotulo="documento anexado")
+                tipo_doc = texto(doc, "tipo_documento", padrao="OUTRO",
+                                 max_len=40, rotulo="tipo de documento") or "OUTRO"
+                nome_arq = texto(doc, "nome_arquivo", padrao="documento",
+                                 max_len=255, rotulo="nome do arquivo") or "documento"
+                mime = texto(doc, "mime_type", padrao="application/octet-stream",
+                             max_len=100, rotulo="tipo do arquivo") or "application/octet-stream"
+            except ErroValidacao as e:
+                corpo, status = e.resposta()
+                return jsonify(corpo), status
             if not b64:
                 continue
             try:
                 bruto = base64.b64decode(b64, validate=True)
             except Exception:
-                return jsonify({"erro": "Documento anexado inválido."}), 400
+                return jsonify({"erro": "Documento anexado inválido.", "campo": "documentos"}), 400
             if len(bruto) > MAX_DOC_BYTES:
-                return jsonify({"erro": "Arquivo maior que 5 MB."}), 400
+                return jsonify({"erro": "Arquivo maior que 5 MB.", "campo": "documentos"}), 400
             dados_completos["documentos"].append({
-                "tipo_documento": (doc.get("tipo_documento") or "OUTRO").strip()[:40],
-                "nome_arquivo": (doc.get("nome_arquivo") or "documento").strip()[:255],
-                "mime_type": (doc.get("mime_type") or "application/octet-stream").strip()[:100],
+                "tipo_documento": tipo_doc,
+                "nome_arquivo": nome_arq,
+                "mime_type": mime,
                 "tamanho_bytes": len(bruto),
                 "conteudo_base64": b64,
             })
@@ -517,6 +618,15 @@ def lead_completo_publico():
                     "Migração pendente: rode sql/02-lead-completo.sql "
                     "no Supabase (depois de sql/01-cadastro-sucessao-fiscal.sql)."
                 )}), 503
+            existente = _lead_duplicado(cur, email, whatsapp)
+            if existente is not None:
+                conn.commit()
+                return jsonify({
+                    "ok": True,
+                    "lead_id": existente,
+                    "duplicado": True,
+                    "mensagem": "Cadastro já recebido. A equipe EDRAS vai entrar em contato para preparar o seu relatório 360°.",
+                }), 200
             cur.execute(
                 """INSERT INTO public.leads_site
                    (nome, email, whatsapp, empresa, segmento, faturamento_faixa,
@@ -534,7 +644,8 @@ def lead_completo_publico():
             "mensagem": "Cadastro completo recebido. A equipe EDRAS vai entrar em contato para preparar o seu relatório 360°.",
         }), 201
     except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+        current_app.logger.warning(f"lead completo público falhou: {e}")
+        return jsonify({"erro": "Não foi possível registrar o cadastro. Tente novamente mais tarde."}), 500
 
 
 # ============================================================================
@@ -557,40 +668,48 @@ def contrato_assinar_publico():
     """
     if request.method == "OPTIONS":
         return jsonify({"ok": True}), 200
-    data = request.get_json(silent=True) or {}
+    try:
+        data = corpo_json(request)
+        nome = texto(data, "nome", max_len=200, rotulo="nome")
+        documento = texto(data, "documento", max_len=30, rotulo="documento")
+        email = email_valido(data)
+        tipo = texto(data, "tipo_assinatura", max_len=20, rotulo="tipo de assinatura")
+        senha_acesso = texto(data, "senha_acesso", max_len=200, rotulo="senha de acesso")
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        return jsonify(corpo), status
     lead_id = data.get("lead_id")
-    nome = (data.get("nome") or "").strip()
-    documento = (data.get("documento") or "").strip()
-    email = (data.get("email") or "").strip().lower()
-    tipo = (data.get("tipo_assinatura") or "").strip()
     assinatura = data.get("assinatura") or ""
-    aceite_lgpd = bool(data.get("aceite_lgpd"))
     # Criação da conta: a senha informada aqui vira o acesso do cliente
     # ao EDRAS 360° (a conta é criada junto com a assinatura, quando há
     # lead vinculado). Sem senha, só o protocolo é registrado.
-    senha_acesso = data.get("senha_acesso") or ""
-    pix_req = data.get("pix_automatico") or {}
-    pix_consentimento = bool(pix_req.get("consentimento")) if isinstance(pix_req, dict) else False
+    pix_req = data.get("pix_automatico")
+    if pix_req is not None and not isinstance(pix_req, dict):
+        return jsonify({"erro": "O bloco pix_automatico deve ser um objeto válido.", "campo": "pix_automatico"}), 400
+    pix_req = pix_req or {}
+    pix_consentimento = pix_req.get("consentimento") is True
 
     if lead_id is not None:
+        if isinstance(lead_id, bool) or not isinstance(lead_id, (int, str)):
+            return jsonify({"erro": "lead_id inválido.", "campo": "lead_id"}), 400
         try:
             lead_id = int(lead_id)
         except (TypeError, ValueError):
-            return jsonify({"erro": "lead_id inválido."}), 400
+            return jsonify({"erro": "lead_id inválido.", "campo": "lead_id"}), 400
     if len(nome) < 2:
-        return jsonify({"erro": "Informe seu nome completo."}), 400
-    if not EMAIL_RE.match(email):
-        return jsonify({"erro": "Informe um e-mail válido."}), 400
+        return jsonify({"erro": "Informe seu nome completo.", "campo": "nome"}), 400
+    if not documento_valido(documento):
+        return jsonify({"erro": "Informe um CPF ou CNPJ válido para assinar o contrato.", "campo": "documento"}), 400
     if tipo not in {"desenho", "digitada", "upload"}:
-        return jsonify({"erro": "Tipo de assinatura inválido."}), 400
+        return jsonify({"erro": "Tipo de assinatura inválido.", "campo": "tipo_assinatura"}), 400
     if not isinstance(assinatura, str) or not assinatura.strip():
-        return jsonify({"erro": "Envie a assinatura (desenho, nome digitado ou imagem)."}), 400
+        return jsonify({"erro": "Envie a assinatura (desenho, nome digitado ou imagem).", "campo": "assinatura"}), 400
     if len(assinatura) > MAX_ASSINATURA_TEXTO:
-        return jsonify({"erro": "Assinatura muito grande (máximo ~700 KB)."}), 400
-    if not aceite_lgpd:
-        return jsonify({"erro": "É necessário aceitar o termo LGPD para assinar o contrato."}), 400
+        return jsonify({"erro": "Assinatura muito grande (máximo ~700 KB).", "campo": "assinatura"}), 400
+    if not aceite_lgpd(data, "aceite_lgpd"):
+        return jsonify({"erro": "É necessário aceitar o termo LGPD para assinar o contrato.", "campo": "aceite_lgpd"}), 400
     if senha_acesso and len(senha_acesso) < 8:
-        return jsonify({"erro": "A senha de acesso deve ter no mínimo 8 caracteres."}), 400
+        return jsonify({"erro": "A senha de acesso deve ter no mínimo 8 caracteres.", "campo": "senha_acesso"}), 400
 
     agora = datetime.now()
     data_iso = agora.isoformat(timespec="seconds")
@@ -655,6 +774,19 @@ def contrato_assinar_publico():
             dados = lead.get("dados_completos") or {}
             if not isinstance(dados, dict):
                 dados = {}
+            # Reassinatura: o protocolo anterior NUNCA some. Ele vai
+            # para contrato_adesao_historico (auditável) e a resposta
+            # informa o protocolo anterior — escolha documentada em
+            # vez de 409, para não travar correção legítima.
+            anterior = dados.get("contrato_adesao")
+            protocolo_anterior = None
+            if isinstance(anterior, dict) and anterior.get("protocolo"):
+                protocolo_anterior = anterior["protocolo"]
+                historico = dados.get("contrato_adesao_historico")
+                if not isinstance(historico, list):
+                    historico = []
+                historico.append(anterior)
+                dados["contrato_adesao_historico"] = historico[-20:]
             dados["contrato_adesao"] = contrato
 
             # --- Criação da conta do cliente (disparada pela assinatura)
@@ -706,6 +838,9 @@ def contrato_assinar_publico():
             "hash": hash_assinatura,
             "conta_criada": bool(conta.get("criada")),
         }
+        if protocolo_anterior:
+            resposta["reassinatura"] = True
+            resposta["protocolo_anterior"] = protocolo_anterior
         if conta.get("criada"):
             resposta["login_url"] = "/entrar"
             if conta.get("assinatura"):
@@ -720,7 +855,8 @@ def contrato_assinar_publico():
             resposta["conta_motivo"] = conta["motivo"]
         return jsonify(resposta), 201
     except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+        current_app.logger.warning(f"contrato público falhou: {e}")
+        return jsonify({"erro": "Não foi possível registrar a assinatura. Tente novamente mais tarde."}), 500
 
 
 # ============================================================================
