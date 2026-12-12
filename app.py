@@ -356,6 +356,16 @@ try:
 except Exception as e:
     app.logger.error(f"Falha ao registrar routes_whatsapp: {e}")
 
+try:
+    # Ponte autorizada LcA-ERP -> EDRAS 360°: o consultor busca o
+    # resumo da empresa que autorizou no painel do ERP e recebe o
+    # diagnóstico montado na hora (nada é gravado). Sem
+    # PONTE_EDRAS_SECRET, a rota responde que a ponte está desligada.
+    from routes.routes_ponte_erp import ponte_erp_bp
+    app.register_blueprint(ponte_erp_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_ponte_erp: {e}")
+
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", 10000))

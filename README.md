@@ -77,6 +77,19 @@ Seletor de idioma no site público e nas telas de entrada, com **português como
 
 No console do administrador, o card **"Dados da LcAdvisory"** salva CNPJ e links (Facebook, LinkedIn e FranQ) em `configuracoes_sistema` (`routes/routes_configuracoes.py`). O CNPJ preenchido aparece no contrato de adesão; os links preenchidos ativam os logos da faixa do site. A leitura pública (`GET /api/public/configuracoes`) devolve só esses campos.
 
+## Ponte autorizada LcA-ERP → EDRAS 360°
+
+Com autorização explícita da empresa, o consultor gera o diagnóstico EDRAS a partir do resumo financeiro/estoque do LcA-ERP — sem digitar dados e sem misturar empresas:
+
+1. **A empresa autoriza no painel do LcA-ERP** (opt-in registrado e revogável a qualquer momento). Sem autorização, o ERP recusa e nenhum dado sai de lá.
+2. No console do administrador (`/static/admin.html`), card **"Ponte LcA-ERP — diagnóstico autorizado"**, o consultor informa o **código (número) da empresa no LcA-ERP** e clica em **Gerar diagnóstico**.
+3. O servidor do EDRAS chama `GET {ERP_BASE_URL}/api/ponte-edras/diagnostico?empresa_id=<id>` com o header `X-Ponte-Secret` (segredo só de ambiente, nunca vai ao navegador) e monta o diagnóstico na hora: empresa, período, indicadores (faturamento, resultado, contas, estoque, vendas, clientes), score e achados transparentes (margem, contas vencidas, estoque abaixo do mínimo, tendência de faturamento — cada achado mostra o desconto no score; sem dados, score nulo, nunca inventado).
+4. A rota do EDRAS é `GET /api/ponte-erp/diagnostico?empresa_id=<id>` (`routes/routes_ponte_erp.py`), **restrita a consultor/admin** — nunca pública. Erros do ERP viram mensagem clara em português: sem autorização (a empresa precisa autorizar no painel do LcA-ERP), segredo inválido, ponte não configurada no ERP ou ERP inacessível.
+
+**Retenção:** nada é gravado. O resumo recebido do ERP (que já vem sem dados pessoais) é usado na hora para montar o diagnóstico e descartado — nenhum payload bruto nem relatório da ponte é persistido no banco do EDRAS.
+
+**Configuração:** `PONTE_EDRAS_SECRET` (mesmo valor nos dois sistemas; sem ela, a ponte fica desligada com mensagem clara) e `ERP_BASE_URL` (opcional; padrão `https://assados.onrender.com`).
+
 ## Recuperação de senha
 
 Recuperação mediada pelo administrador (`routes/routes_recuperacao.py`): o cliente solicita, o admin gera uma **senha temporária de uso único, válida por 24h**, mostrada uma única vez ao admin para repassar ao cliente, que é obrigado a trocá-la no primeiro acesso. A tabela de recuperação se cria sozinha na primeira utilização.
@@ -184,6 +197,8 @@ Só os **nomes** — os valores vivem no painel do Render (e no `.env` local, fo
 | `WHATSAPP_ADMIN_TEMPLATE` | Template aprovado do aviso de lead |
 | `WHATSAPP_ADMIN_TEMPLATE_LANG` | Idioma do template (pt_BR) |
 | `WHATSAPP_API_VERSION` | Versão da API da Meta (opcional) |
+| `PONTE_EDRAS_SECRET` | Segredo da ponte LcA-ERP → EDRAS (mesmo valor nos dois sistemas) |
+| `ERP_BASE_URL` | Endereço do LcA-ERP para a ponte (opcional; padrão `https://assados.onrender.com`) |
 
 ## Deploy no Render
 
