@@ -4,6 +4,10 @@ Plataforma SaaS multiempresa da **LcAdvisory** para consultoria empresarial 360�
 
 **Site público:** https://sistemaedras.onrender.com/ — **Deploy:** Render, a partir da branch `main` — **Banco:** Supabase/PostgreSQL
 
+## Grupo LcAdvisory
+
+O EDRAS 360° é um produto original da **LcAdvisory**. Conheça também o **[LcA-ERP](https://assados.onrender.com/criar-conta.html)**, o ERP multinegócio do Grupo LcAdvisory: PDV/caixa, financeiro, estoque, RH e folha de pagamento, loja online e atendimento — várias empresas no mesmo sistema, cada uma isolada, com 30 dias grátis. EDRAS 360° e LcA-ERP são produtos irmãos e se complementam — o EDRAS 360° cuida da visão estratégica e do crédito da empresa; o LcA-ERP, da operação do dia a dia.
+
 ## O que o EDRAS 360° faz
 
 - **Site público com cadastro completo** — o visitante faz um cadastro em 6 passos, estilo cadastro de banco (dados pessoais, família, patrimônio, investimentos, bancos, cartões, metas, seguros e documentos), com aceite LGPD obrigatório, ou deixa só nome e e-mail. O cadastro chega como *lead* e é revisado pela equipe antes de virar cliente.
