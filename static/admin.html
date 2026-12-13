@@ -812,11 +812,15 @@
               <div style="font-size:0.9rem; color:var(--muted); margin-top:6px;">${escHtml(valorIndicador(d.indicadores[chave]))}</div>
             </div>`).join('');
         resultadoEl.innerHTML = `
-          <div style="display:flex; gap:24px; flex-wrap:wrap; align-items:baseline; margin-bottom:12px;">
-            <span style="font-size:1.1rem;"><strong>${escHtml(empresa.nome || ('Empresa ' + (empresa.id ?? empresaId)))}</strong></span>
-            <span>Período: <strong>${escHtml(periodo)}</strong></span>
-            <span>Score da ponte: <strong>${d.score === null || d.score === undefined ? 'sem dados' : Number(d.score).toFixed(1)}</strong></span>
-            <span style="color:var(--muted); font-size:0.85rem;">Autorizado em ${escHtml(formatarDataHora(d.autorizado_em))} · gerado em ${escHtml(formatarDataHora(d.gerado_em))}</span>
+          <div style="display:flex; gap:20px; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; border:1px solid var(--border); border-radius:10px; padding:14px 16px; margin-bottom:12px;">
+            <div style="display:grid; gap:6px;">
+              <span style="font-size:1.1rem;"><strong>Relatório EDRAS 360° — ${escHtml(empresa.nome || ('Empresa ' + (empresa.id ?? empresaId)))}</strong></span>
+              <span>Número do relatório: <strong>${escHtml(d.numero_relatorio || '—')}</strong></span>
+              <span>Nível de confiança: ${seloNivel(d.nivel_confianca)} <span style="color:var(--muted); font-size:0.85rem;">${escHtml(d.confianca_motivo || '')}</span></span>
+              <span>Período: <strong>${escHtml(periodo)}</strong> · Score da ponte: <strong>${d.score === null || d.score === undefined ? 'sem dados' : Number(d.score).toFixed(1)}</strong></span>
+              <span style="color:var(--muted); font-size:0.85rem;">Autorizado em ${escHtml(formatarDataHora(d.autorizado_em))} · gerado em ${escHtml(formatarDataHora(d.gerado_em))}</span>
+            </div>
+            ${d.qr_code ? `<div style="text-align:center;"><img src="${d.qr_code}" alt="QR Code de conferência do relatório ${escHtml(d.numero_relatorio || '')}" width="120" height="120" /><div style="font-size:11px; color:var(--muted); margin-top:4px;">Confira pelo QR</div></div>` : ''}
           </div>
           ${secoes ? `<div class="grid-2" style="margin-bottom:14px;">${secoes}</div>` : ''}
           ${secaoPessoas(d.indicadores && d.indicadores.pessoas)}

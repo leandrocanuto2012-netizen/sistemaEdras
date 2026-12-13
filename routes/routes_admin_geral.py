@@ -77,7 +77,8 @@ def _score_valido(valor):
 
 def montar_registro_diagnostico(fonte, score, erp_empresa_id=None,
                                 empresa_id=None, empresa_nome=None,
-                                agora=None):
+                                agora=None, numero_relatorio=None,
+                                nivel_confianca=None):
     """Metadado mínimo de um diagnóstico gerado (função pura)."""
     agora = agora or datetime.now(timezone.utc)
     nome = str(empresa_nome).strip()[:160] if empresa_nome else None
@@ -91,6 +92,16 @@ def montar_registro_diagnostico(fonte, score, erp_empresa_id=None,
         "empresa_id": str(empresa_id) if empresa_id else None,
         "empresa_nome": nome or None,
         "score": _score_valido(score),
+        # Numero do relatorio e nivel de confianca do cabecalho:
+        # metadado de conferencia, sem resumo da empresa.
+        "numero_relatorio": (
+            str(numero_relatorio).strip()[:40]
+            if numero_relatorio
+            and all(c.isalnum() or c in "-_" for c in str(numero_relatorio).strip())
+            else None),
+        "nivel_confianca": (
+            nivel_confianca
+            if nivel_confianca in ("BRONZE", "PRATA", "OURO") else None),
     }
 
 

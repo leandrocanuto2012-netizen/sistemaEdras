@@ -79,6 +79,7 @@ import datetime
 import math
 import os
 import re
+import secrets
 import time
 from decimal import Decimal
 from functools import wraps
@@ -663,6 +664,60 @@ def achados_pessoas(pessoas):
     return achados
 
 
+
+def nivel_confianca_diagnostico(dados, sinais):
+    """Nivel de confianca do cabecalho (Bronze/Prata/Ouro).
+
+    Mede completude dos dados, nao o score: quantos sinais foram
+    avaliados, quantas secoes do resumo vieram e se pessoas tem
+    dado real (clima/AGP/lideranca). Sem dado, Bronze — nunca
+    confianca inventada.
+    """
+    if not isinstance(dados, dict):
+        dados = {}
+    secoes = [k for k in ("faturamento", "resultado", "contas",
+                          "estoque", "vendas", "clientes")
+              if isinstance(dados.get(k), dict) and dados.get(k)]
+    pessoas = sanitizar_pessoas(dados.get("pessoas")) or {}
+    pessoas_com_dados = any(
+        isinstance(pessoas.get(k), dict)
+        and not pessoas[k].get("sem_dados")
+        for k in ("melhor_empresa_para_trabalhar", "agp", "lideranca"))
+    if sinais >= 4 and len(secoes) >= 5 and pessoas_com_dados:
+        return "OURO", ("Dados completos: %d sinais avaliados, %d "
+                        "secoes do ERP e pessoas com dados reais."
+                        % (sinais, len(secoes)))
+    if sinais >= 3 and len(secoes) >= 4:
+        falta = ("falta dado de pessoas (clima/AGP/lideranca)"
+                 if not pessoas_com_dados else "faltam secoes do resumo")
+        return "PRATA", ("Dados bons: %d sinais avaliados e %d secoes "
+                         "do ERP; %s para Ouro."
+                         % (sinais, len(secoes), falta))
+    if sinais >= 1:
+        return "BRONZE", ("Poucos dados: %d sinal(is) avaliado(s) e %d "
+                          "secao(oes) do ERP. Complete os lancamentos "
+                          "para subir a confianca."
+                          % (sinais, len(secoes)))
+    return "BRONZE", "Sem dados suficientes: confianca minima, nenhum indice inventado."
+
+
+def qr_relatorio_data_uri(conteudo):
+    """QR Code do relatorio como SVG data URI (segno, sem servico
+    externo: o conteudo nao sai do servidor). Sem a biblioteca,
+    devolve None e o cabecalho mostra so o numero."""
+    try:
+        import io
+        import segno
+        buffer = io.BytesIO()
+        segno.make(conteudo, error="m").save(
+            buffer, kind="svg", scale=4, border=2)
+        import base64
+        return ("data:image/svg+xml;base64,"
+                + base64.b64encode(buffer.getvalue()).decode("ascii"))
+    except Exception:
+        return None
+
+
 def montar_diagnostico(dados):
     """Score e achados transparentes a partir do resumo do ERP.
 
@@ -735,6 +790,8 @@ def montar_diagnostico(dados):
                          "texto": "Sem dados suficientes para o diagnóstico: a empresa ainda não tem vendas, contas ou estoque no período."}]
                        + pessoas_achados,
             "sinais_avaliados": 0,
+            "nivel_confianca": nivel_confianca_diagnostico(dados, 0)[0],
+            "confianca_motivo": nivel_confianca_diagnostico(dados, 0)[1],
         }
 
     achados = []
@@ -821,12 +878,17 @@ def montar_diagnostico(dados):
                          "texto": "Sem dados suficientes para o diagnóstico: o resumo do ERP veio vazio ou sem os indicadores esperados."}]
                        + pessoas_achados,
             "sinais_avaliados": 0,
+            "nivel_confianca": nivel_confianca_diagnostico(dados, 0)[0],
+            "confianca_motivo": nivel_confianca_diagnostico(dados, 0)[1],
         }
 
+    nivel, motivo = nivel_confianca_diagnostico(dados, sinais)
     return {
         "score": round(max(0.0, min(100.0, 100.0 - penalidade)), 1),
         "achados": achados + pessoas_achados,
         "sinais_avaliados": sinais,
+        "nivel_confianca": nivel,
+        "confianca_motivo": motivo,
     }
 
 
@@ -911,6 +973,31 @@ def diagnostico_ponte_erp():
         }), 502
 
     diagnostico = montar_diagnostico(dados)
+    # Cabecalho do relatorio: numero unico de conferencia, nivel de
+    # confianca e QR Code com os dados de conferencia (sem resumo
+    # financeiro no QR: so numero, empresa, score, nivel e data).
+    agora = datetime.datetime.now(datetime.timezone.utc)
+    numero_relatorio = "EDRAS-%s-%s-%s" % (
+        agora.strftime("%Y%m%d"), int(empresa_id),
+        secrets.token_hex(3).upper())
+    empresa_payload_qr = dados.get("empresa") or {}
+    nome_empresa_qr = (
+        empresa_payload_qr.get("nome")
+        or empresa_payload_qr.get("razao_social")
+        or ("Empresa %s" % int(empresa_id))
+    ) if isinstance(empresa_payload_qr, dict) else ("Empresa %s" % int(empresa_id))
+    score_qr = diagnostico.get("score")
+    gerado_em = dados.get("gerado_em") or agora.isoformat()
+    qr_conteudo = "\n".join([
+        "RELATORIO EDRAS 360 - LcAdvisory",
+        "Numero: " + numero_relatorio,
+        "Empresa: %s (codigo %s no LcA-ERP)" % (nome_empresa_qr, int(empresa_id)),
+        "Score: " + ("sem dados" if score_qr is None else str(score_qr)),
+        "Nivel de confianca: " + str(diagnostico.get("nivel_confianca") or "BRONZE"),
+        "Gerado em: " + str(gerado_em),
+        "Fonte: ponte LcA-ERP autorizada pela empresa",
+    ])
+    qr_code = qr_relatorio_data_uri(qr_conteudo)
     # O resumo é devolvido ao consultor e descartado (nunca gravado).
     # Só o metadado mínimo vai ao registro do Administrador Geral,
     # best-effort: falha no registro não derruba o diagnóstico.
@@ -921,6 +1008,8 @@ def diagnostico_ponte_erp():
         registrar_diagnostico(_get_db, montar_registro_diagnostico(
             "ponte_erp", diagnostico.get("score"),
             erp_empresa_id=int(empresa_id),
+            numero_relatorio=numero_relatorio,
+            nivel_confianca=diagnostico.get("nivel_confianca"),
             empresa_nome=(empresa_payload.get("nome")
                           or empresa_payload.get("razao_social"))
             if isinstance(empresa_payload, dict) else None))
@@ -947,6 +1036,11 @@ def diagnostico_ponte_erp():
         "score": diagnostico["score"],
         "achados": diagnostico["achados"],
         "sinais_avaliados": diagnostico["sinais_avaliados"],
+        "numero_relatorio": numero_relatorio,
+        "nivel_confianca": diagnostico.get("nivel_confianca"),
+        "confianca_motivo": diagnostico.get("confianca_motivo"),
+        "qr_code": qr_code,
+        "qr_conteudo": qr_conteudo,
     }), 200
 
 
