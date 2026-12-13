@@ -5,7 +5,9 @@ Cobre empresa vazia (score nulo, nunca 100 inventado), só despesa,
 receita negativa, NaN/contagens negativas de resposta malformada, a
 mesa do fluxo feliz e os indicadores de pessoas (completo, eNPS sem
 dados, pessoas null, empresa vazia com pessoas, sanitização e a
-avaliação AGP: completa, sem_dados, ausente e inválida).
+avaliação AGP: completa, sem_dados, ausente e inválida) e a
+avaliação de liderança (completa, faixas, ausente, media null e
+inválida — só o agregado, sem dado pessoal).
 Sai com código 1 se algo falhar.
 """
 
@@ -15,7 +17,8 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from routes.routes_ponte_erp import (  # noqa: E402
-    montar_diagnostico, sanitizar_agp, sanitizar_pessoas)
+    montar_diagnostico, sanitizar_agp, sanitizar_lideranca,
+    sanitizar_pessoas)
 
 FALHAS = []
 TOTAL = [0]
@@ -316,6 +319,107 @@ agp = dict(AGP_COMPLETA, periodo_inicio=None, periodo_fim=None)
 d = montar_diagnostico(resumo(
     pessoas=dict(PESSOAS_COMPLETO, agp=agp), **FINANCEIRO))
 confere("AGP sem periodo: periodo nao informado",
+        any("média 4,25 de 5" in a["texto"]
+            and "período não informado" in a["texto"]
+            for a in d["achados"]), d["achados"])
+
+# --- Liderança: completa, faixas, ausente, media null e inválida ---
+LIDERANCA_COMPLETA = {
+    "media": 4.25, "avaliados": 3, "respostas": 27,
+    "periodo": {"inicio": "2026-10-01", "fim": "2026-12-10"},
+    "autor": "descartar", "nome_lider": "descartar",
+}
+LIDERANCA_SEM_DADOS_TEXTO = (
+    "Avaliação de liderança: sem dados — nenhuma avaliação de "
+    "liderança registrada; índice não inventado.")
+
+# Completa: achado positivo desconto 0, score/sinais intactos.
+p = dict(PESSOAS_COMPLETO, lideranca=LIDERANCA_COMPLETA)
+d = montar_diagnostico(resumo(pessoas=p, **FINANCEIRO))
+confere("lideranca completa: media alta positiva, score 82 intacto",
+        d["score"] == 82.0 and d["sinais_avaliados"] == 4
+        and any(a["nivel"] == "positivo" and a["desconto"] == 0
+                and a["texto"] == "Avaliação de liderança: média "
+                "4,25 de 5 (faixa alta), 3 avaliados, 27 respostas, "
+                "período de 01/10/2026 a 10/12/2026."
+                for a in d["achados"]), d["achados"])
+confere("lideranca completa: sanitizada so com o agregado",
+        sanitizar_pessoas(p)["lideranca"] == {
+            "sem_dados": False, "media": 4.25, "avaliados": 3,
+            "respostas": 27,
+            "periodo": {"inicio": "2026-10-01", "fim": "2026-12-10"}},
+        sanitizar_pessoas(p)["lideranca"])
+
+# Faixas: >=4 positivo, 3-3,99 observacao, <3 atencao.
+for media, faixa, nivel in [(4.0, "alta", "positivo"),
+                            (3.5, "intermediária", "observacao"),
+                            (3.99, "intermediária", "observacao"),
+                            (2.4, "baixa", "atencao")]:
+    lid = dict(LIDERANCA_COMPLETA, media=media)
+    d = montar_diagnostico(resumo(
+        pessoas=dict(PESSOAS_COMPLETO, lideranca=lid), **FINANCEIRO))
+    confere(f"lideranca media {media}: faixa {faixa} desconto 0",
+            d["score"] == 82.0
+            and any(a["texto"].startswith("Avaliação de liderança:")
+                    and f"(faixa {faixa})" in a["texto"]
+                    and a["nivel"] == nivel and a["desconto"] == 0
+                    for a in d["achados"]), d["achados"])
+
+# Ausente (ERP antigo), media null e pessoas null: mesma observação.
+for rotulo, dados in [
+        ("ausente", resumo(pessoas=PESSOAS_COMPLETO, **FINANCEIRO)),
+        ("media null", resumo(pessoas=dict(
+            PESSOAS_COMPLETO,
+            lideranca={"media": None, "avaliados": 0, "respostas": 0,
+                       "periodo": None}), **FINANCEIRO)),
+        ("pessoas null", resumo(pessoas=None, **FINANCEIRO))]:
+    d = montar_diagnostico(dados)
+    confere(f"lideranca {rotulo}: observacao sem indice inventado",
+            d["score"] == 82.0
+            and any(a["texto"] == LIDERANCA_SEM_DADOS_TEXTO
+                    and a["nivel"] == "observacao"
+                    and a["desconto"] == 0 for a in d["achados"]), d)
+
+# Inválida: qualquer tipo/faixa fora do contrato vira sem dados.
+INVALIDAS_LID = [
+    ("media acima de 5", dict(LIDERANCA_COMPLETA, media=5.4)),
+    ("media abaixo de 1", dict(LIDERANCA_COMPLETA, media=0.5)),
+    ("media string", dict(LIDERANCA_COMPLETA, media="4,25")),
+    ("media bool", dict(LIDERANCA_COMPLETA, media=True)),
+    ("media nan", dict(LIDERANCA_COMPLETA, media=float("nan"))),
+    ("avaliados zero", dict(LIDERANCA_COMPLETA, avaliados=0)),
+    ("avaliados string", dict(LIDERANCA_COMPLETA, avaliados="3")),
+    ("respostas zero", dict(LIDERANCA_COMPLETA, respostas=0)),
+    ("respostas negativa", dict(LIDERANCA_COMPLETA, respostas=-2)),
+    ("respostas fracionaria", dict(LIDERANCA_COMPLETA, respostas=2.5)),
+    ("periodo string", dict(LIDERANCA_COMPLETA, periodo="2026")),
+    ("periodo formato errado",
+     dict(LIDERANCA_COMPLETA,
+          periodo={"inicio": "01/10/2026", "fim": "2026-12-10"})),
+    ("periodo data inexistente",
+     dict(LIDERANCA_COMPLETA,
+          periodo={"inicio": "2026-10-01", "fim": "2026-02-30"})),
+    ("periodo invertido",
+     dict(LIDERANCA_COMPLETA,
+          periodo={"inicio": "2026-12-10", "fim": "2026-10-01"})),
+    ("nao-dict", "lideranca"),
+    ("null", None),
+]
+for rotulo, lid in INVALIDAS_LID:
+    s = sanitizar_lideranca(lid)
+    d = montar_diagnostico(resumo(
+        pessoas=dict(PESSOAS_COMPLETO, lideranca=lid), **FINANCEIRO))
+    confere(f"lideranca invalida ({rotulo}): sem dados, sem quebrar",
+            s["sem_dados"] is True and s["media"] is None
+            and d["score"] == 82.0
+            and any(a["texto"] == LIDERANCA_SEM_DADOS_TEXTO
+                    for a in d["achados"]), (s, d["achados"]))
+
+# Período null com média válida: mostra sem inventar período.
+lid = dict(LIDERANCA_COMPLETA, periodo=None)
+d = montar_diagnostico(resumo(
+    pessoas=dict(PESSOAS_COMPLETO, lideranca=lid), **FINANCEIRO))
+confere("lideranca sem periodo: periodo nao informado",
         any("média 4,25 de 5" in a["texto"]
             and "período não informado" in a["texto"]
             for a in d["achados"]), d["achados"])

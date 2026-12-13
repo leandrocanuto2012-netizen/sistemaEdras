@@ -55,13 +55,15 @@ Regras da rota de diagnóstico (GET /api/ponte-erp/diagnostico):
     — nunca um número inventado.
   - Indicadores de pessoas (dados.pessoas, quando o ERP manda):
     vagas, candidatos, banco de talentos, contratações, o índice
-    "melhor empresa para se trabalhar" (clima/eNPS) e a avaliação de
-    pessoas (AGP: média 1-5, distribuição, avaliados e período).
-    Entram como achados com desconto 0 — nunca distorcem o score
-    financeiro nem contam como sinal financeiro. Sem fonte (pessoas
-    null/ausente), sem pesquisa de clima ou sem AGP (ausente em ERP
-    antigo, sem_dados ou bloco inválido), o achado diz "sem dados"
-    e nenhum índice é inventado.
+    "melhor empresa para se trabalhar" (clima/eNPS), a avaliação de
+    pessoas (AGP: média 1-5, distribuição, avaliados e período) e a
+    avaliação de liderança de supervisores/líderes (média 1-5,
+    avaliados, respostas e período — só o agregado, sem autor nem
+    dado pessoal). Entram como achados com desconto 0 — nunca
+    distorcem o score financeiro nem contam como sinal financeiro.
+    Sem fonte (pessoas null/ausente), sem pesquisa de clima, sem AGP
+    ou sem liderança (ausente em ERP antigo, sem dados ou bloco
+    inválido), o achado diz "sem dados" e nenhum índice é inventado.
 """
 
 import datetime
@@ -292,6 +294,65 @@ def sanitizar_agp(bruto):
     }
 
 
+LIDERANCA_SEM_DADOS = {
+    "sem_dados": True,
+    "media": None,
+    "avaliados": 0,
+    "respostas": 0,
+    "periodo": None,
+}
+
+
+def sanitizar_lideranca(bruto):
+    """Avaliação de liderança (supervisores/líderes) validada, ou
+    o bloco "sem dados".
+
+    Contrato do ERP: pessoas.lideranca = {media (1-5 ou null),
+    avaliados (int), respostas (int), periodo {inicio, fim}
+    ("AAAA-MM-DD" ou null) ou null}. Ausente (ERP antigo), media
+    null ou qualquer tipo/faixa fora do contrato (média fora de
+    1-5, avaliados/respostas < 1 com média, período inválido/
+    invertido) vira sem dados — média nunca inventada e a ponte
+    nunca quebra por causa do bloco. Só o agregado: nenhum dado
+    pessoal nem autor atravessa (campo extra é descartado).
+    """
+    sem = dict(LIDERANCA_SEM_DADOS)
+    if not isinstance(bruto, dict):
+        return sem
+    media = bruto.get("media")
+    if media is None:
+        return sem
+    if isinstance(media, bool) \
+            or not isinstance(media, (int, float)) \
+            or not math.isfinite(media) or not 1 <= media <= 5:
+        return sem
+    avaliados = _inteiro_estrito(bruto.get("avaliados"))
+    respostas = _inteiro_estrito(bruto.get("respostas"))
+    if avaliados is None or avaliados < 1 \
+            or respostas is None or respostas < 1:
+        return sem
+    periodo_bruto = bruto.get("periodo")
+    if periodo_bruto is None:
+        periodo = None
+    elif isinstance(periodo_bruto, dict):
+        ok_inicio, inicio = _data_iso(periodo_bruto.get("inicio"))
+        ok_fim, fim = _data_iso(periodo_bruto.get("fim"))
+        if not ok_inicio or not ok_fim \
+                or (inicio and fim and inicio > fim):
+            return sem
+        periodo = {"inicio": inicio, "fim": fim} \
+            if inicio or fim else None
+    else:
+        return sem
+    return {
+        "sem_dados": False,
+        "media": round(float(media), 2),
+        "avaliados": avaliados,
+        "respostas": respostas,
+        "periodo": periodo,
+    }
+
+
 def sanitizar_pessoas(bruto):
     """Só os campos do contrato de pessoas, com números validados.
 
@@ -300,7 +361,8 @@ def sanitizar_pessoas(bruto):
     candidatos_em_processo_qtd, candidatos_por_etapa {etapa: qtd},
     banco_talentos_qtd, contratacoes_qtd,
     melhor_empresa_para_trabalhar {enps (-100..100 ou null),
-    respostas_qtd, fonte, sem_dados} e agp (ver sanitizar_agp).
+    respostas_qtd, fonte, sem_dados}, agp (ver sanitizar_agp) e
+    lideranca (ver sanitizar_lideranca).
     Qualquer coisa fora disso é descartada; número inválido/negativo
     vira None (nunca inventado).
     """
@@ -340,6 +402,8 @@ def sanitizar_pessoas(bruto):
     }
     # AGP ausente (ERP antigo) ou inválido vira o bloco sem dados.
     pessoas["agp"] = sanitizar_agp(bruto.get("agp"))
+    # Liderança idem: só o agregado validado, sem dado pessoal.
+    pessoas["lideranca"] = sanitizar_lideranca(bruto.get("lideranca"))
     return pessoas
 
 
@@ -398,6 +462,46 @@ def achado_agp(bruto):
                      f"{distribuicao}; {periodo}."}
 
 
+def achado_lideranca(bruto):
+    """Achado da avaliação de liderança, sempre desconto 0.
+
+    Média alta (>= 4) é positivo, baixa (< 3) é atenção e a faixa
+    do meio (3-3,99) é observação. Sem dados (ausente, media null
+    ou inválido), a observação diz isso — índice nenhum é
+    inventado. Só o agregado: sem autor nem dado pessoal.
+    """
+    lideranca = sanitizar_lideranca(bruto)
+    if lideranca["sem_dados"]:
+        return {"nivel": "observacao", "desconto": 0,
+                "texto": "Avaliação de liderança: sem dados — "
+                         "nenhuma avaliação de liderança registrada; "
+                         "índice não inventado."}
+    media = lideranca["media"]
+    if media >= 4:
+        faixa, nivel = "alta", "positivo"
+    elif media >= 3:
+        faixa, nivel = "intermediária", "observacao"
+    else:
+        faixa, nivel = "baixa", "atencao"
+    periodo = lideranca["periodo"] or {}
+    inicio, fim = periodo.get("inicio"), periodo.get("fim")
+    if inicio and fim:
+        periodo_texto = (f"período de {_fmt_data_iso(inicio)} "
+                         f"a {_fmt_data_iso(fim)}")
+    elif inicio or fim:
+        periodo_texto = (f"período a partir de {_fmt_data_iso(inicio)}"
+                         if inicio else
+                         f"período até {_fmt_data_iso(fim)}")
+    else:
+        periodo_texto = "período não informado"
+    return {"nivel": nivel, "desconto": 0,
+            "texto": "Avaliação de liderança: média "
+                     f"{_fmt_media(media)} de 5 (faixa {faixa}), "
+                     f"{lideranca['avaliados']} avaliados, "
+                     f"{lideranca['respostas']} respostas, "
+                     f"{periodo_texto}."}
+
+
 def achados_pessoas(pessoas):
     """Achados de pessoas, sempre com desconto 0.
 
@@ -407,14 +511,15 @@ def achados_pessoas(pessoas):
     Sem dados, o achado diz isso — índice nenhum é inventado.
     """
     if not pessoas:
-        # Sem fonte de pessoas, a AGP também é sem dados (ausência
-        # tratada igual a nenhuma avaliação registrada).
+        # Sem fonte de pessoas, AGP e liderança também são sem
+        # dados (ausência = nenhuma avaliação registrada).
         return [{"nivel": "observacao", "desconto": 0,
                  "texto": "Pessoas: sem dados — o resumo do ERP não "
                           "trouxe indicadores de pessoas (vagas, "
                           "candidatos, banco de talentos e clima); "
                           "nada foi penalizado por isso."},
-                achado_agp(None)]
+                achado_agp(None),
+                achado_lideranca(None)]
     achados = []
 
     nao_preenchidas = pessoas.get("vagas_nao_preenchidas_qtd")
@@ -471,8 +576,10 @@ def achados_pessoas(pessoas):
                      f"índice {_fmt_indice(enps)} (faixa {faixa}), "
                      f"{detalhe}."})
 
-    # AGP fecha a leitura de pessoas (ausente em ERP antigo = sem dados).
+    # AGP e liderança fecham a leitura de pessoas (ausente em ERP
+    # antigo = sem dados, sem índice inventado).
     achados.append(achado_agp(pessoas.get("agp")))
+    achados.append(achado_lideranca(pessoas.get("lideranca")))
     return achados
 
 

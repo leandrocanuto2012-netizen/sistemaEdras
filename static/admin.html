@@ -539,8 +539,10 @@
     // PESSOAS no diagnóstico da ponte: melhor empresa para se
     // trabalhar (clima/eNPS ou "sem dados" — índice nunca inventado),
     // avaliação de pessoas (AGP: média 1-5, distribuição, avaliados
-    // e período, ou "sem dados"), vagas, candidatos, banco de
-    // talentos e contratações. Rótulos em nós de texto próprios para
+    // e período, ou "sem dados"), avaliação de liderança (média 1-5,
+    // avaliados, respostas e período, ou "sem dados"), vagas,
+    // candidatos, banco de talentos e contratações. Rótulos em nós
+    // de texto próprios para
     // o i18n PT/EN/ES traduzir.
     function numPessoas(v) {
       if (v === null || v === undefined || v === '' || !isFinite(Number(v))) return '—';
@@ -578,6 +580,36 @@
       return valor;
     }
 
+    // Liderança validada também no cliente (o servidor já
+    // sanitiza): média fora de 1-5 ou tipo errado = sem dados.
+    // Só o agregado — sem autor nem dado pessoal.
+    function valorLideranca(lideranca) {
+      const semDados = '<strong>sem dados</strong>'
+        + '<div style="color:var(--muted); font-size:0.85rem;">nenhuma avaliação de liderança registrada no ERP; índice não inventado</div>';
+      if (!lideranca || typeof lideranca !== 'object' || lideranca.sem_dados !== false) return semDados;
+      const media = lideranca.media;
+      if (typeof media !== 'number' || !isFinite(media) || media < 1 || media > 5
+          || !Number.isInteger(lideranca.avaliados) || lideranca.avaliados < 1
+          || !Number.isInteger(lideranca.respostas) || lideranca.respostas < 1) return semDados;
+      const mediaTexto = media.toFixed(2).replace(/0+$/, '').replace(/\.$/, '').replace('.', ',');
+      let valor = `<strong><span>média</span> ${escHtml(mediaTexto)} <span>de 5</span></strong>`
+        + ` (${numPessoas(lideranca.avaliados)} <span>avaliado(s)</span>, `
+        + `${numPessoas(lideranca.respostas)} <span>resposta(s)</span>)`;
+      const periodo = (lideranca.periodo && typeof lideranca.periodo === 'object')
+        ? lideranca.periodo : {};
+      const dataBr = v => {
+        const m = typeof v === 'string' && v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        return m ? `${m[3]}/${m[2]}/${m[1]}` : null;
+      };
+      const inicio = dataBr(periodo.inicio);
+      const fim = dataBr(periodo.fim);
+      if (inicio || fim) {
+        valor += `<div style="color:var(--muted); font-size:0.85rem;"><span>período:</span> `
+          + escHtml(inicio && fim ? `${inicio} a ${fim}` : (inicio || fim)) + '</div>';
+      }
+      return valor;
+    }
+
     function secaoPessoas(pessoas) {
       const cabecalho = '<strong>Pessoas</strong>';
       const moldura = conteudo => `
@@ -592,7 +624,8 @@
               </div>`;
       if (!pessoas || typeof pessoas !== 'object') {
         return moldura('<span style="color:var(--muted);">Sem dados de pessoas no resumo do ERP.</span>'
-          + linha('Avaliação de pessoas (AGP):', valorAgp(null)));
+          + linha('Avaliação de pessoas (AGP):', valorAgp(null))
+          + linha('Avaliação de liderança:', valorLideranca(null)));
       }
       const melhor = (pessoas.melhor_empresa_para_trabalhar && typeof pessoas.melhor_empresa_para_trabalhar === 'object')
         ? pessoas.melhor_empresa_para_trabalhar : {};
@@ -617,6 +650,7 @@
       return moldura(
         linha('Melhor empresa para se trabalhar (clima/eNPS):', melhorValor)
         + linha('Avaliação de pessoas (AGP):', valorAgp(pessoas.agp))
+        + linha('Avaliação de liderança:', valorLideranca(pessoas.lideranca))
         + linha('Vagas não preenchidas:', `<strong>${numPessoas(pessoas.vagas_nao_preenchidas_qtd)}</strong>`)
         + linha('Vagas abertas:', `<strong>${numPessoas(pessoas.vagas_abertas_qtd)}</strong>`)
         + linha('Candidatos em processo:', candidatosValor)

@@ -531,6 +531,9 @@
   ["distribuição:","distribution:","distribución:"],
   ["período:","period:","período:"],
   ["nenhuma avaliação AGP registrada no ERP; índice não inventado","no AGP assessment recorded in the ERP; index not invented","ninguna evaluación AGP registrada en el ERP; índice no inventado"],
+  /* Ponte: avaliação de liderança na seção Pessoas (média/respostas/período reaproveitam as entradas acima) */
+  ["Avaliação de liderança:","Leadership assessment:","Evaluación de liderazgo:"],
+  ["nenhuma avaliação de liderança registrada no ERP; índice não inventado","no leadership assessment recorded in the ERP; index not invented","ninguna evaluación de liderazgo registrada en el ERP; índice no inventado"],
   ["Achados","Findings","Hallazgos"],
   ["Recuperação de senha — pedidos","Password recovery — requests","Recuperación de contraseña — solicitudes"],
   ["Senha temporária gerada (mostrada uma única vez):","Temporary password generated (shown only once):","Contraseña temporal generada (mostrada una única vez):"],
