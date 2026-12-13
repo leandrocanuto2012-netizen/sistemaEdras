@@ -78,4 +78,5 @@ async function register(event){event.preventDefault();if(busy)return;busy=true;$
   try{const pag=await call('/api/saas/antecipado/pagamento');if(pag&&pag.status==='AGUARDANDO_PAGAMENTO'){mostrarPix(pag.pagamento||{status:'PENDENTE',motivo:'Não foi possível gerar o Pix. Toque em "Tentar novamente".'});return;}}catch(e){/* sem pagamento pendente: segue para o fluxo atual */}
   try{const data=await call('/api/saas/sessao');if(data.autenticado)targetFor(data.usuario);}catch(e){/* o formulário permanece disponível */}})();
 </script><script src="/static/i18n.js" defer></script><script src="/static/pwa.js" defer></script>
+<script src="/static/voz.js" defer></script>
 </body></html>
