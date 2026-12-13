@@ -90,6 +90,8 @@ Com autorização explícita da empresa, o consultor gera o diagnóstico EDRAS a
 
 **Configuração:** `PONTE_EDRAS_SECRET` (mesmo valor nos dois sistemas; sem ela, a ponte fica desligada com mensagem clara) e `ERP_BASE_URL` (opcional; padrão `https://assados.onrender.com`).
 
+**Provada em produção (2026-12-13):** opt-in registrado no ERP, diagnóstico gerado no console do admin com os dados reais da empresa autorizada e revogação cortando o acesso na hora — troca de dados entre os dois sistemas confirmada ponta a ponta.
+
 ## Recuperação de senha
 
 Recuperação mediada pelo administrador (`routes/routes_recuperacao.py`): o cliente solicita, o admin gera uma **senha temporária de uso único, válida por 24h**, mostrada uma única vez ao admin para repassar ao cliente, que é obrigado a trocá-la no primeiro acesso. A tabela de recuperação se cria sozinha na primeira utilização.
