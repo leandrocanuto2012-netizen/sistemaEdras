@@ -1,3 +1,4 @@
+import base64
 import os
 import secrets
 from datetime import timedelta
@@ -172,6 +173,88 @@ def contrato_adesao():
         with open(caminho, "r", encoding="utf-8") as f:
             return f.read(), 200, {"Content-Type": "text/html; charset=utf-8"}
     return jsonify({"erro": "contrato-adesao.html não encontrado em static/contrato-adesao.html"}), 404
+
+
+# ===== APLICATIVO INSTALÁVEL (PWA) + TERMO DE ADESÃO =====
+@app.route("/manifest.webmanifest")
+def pwa_manifest():
+    return send_from_directory("static", "manifest.webmanifest",
+                               mimetype="application/manifest+json")
+
+
+@app.route("/sw.js")
+def pwa_service_worker():
+    resposta = send_from_directory("static", "sw.js",
+                                   mimetype="application/javascript")
+    resposta.headers["Service-Worker-Allowed"] = "/"
+    resposta.headers["Cache-Control"] = "no-cache"
+    return resposta
+
+
+@app.route("/offline.html")
+def pwa_offline():
+    return send_from_directory("static", "offline.html")
+
+
+@app.route("/termo-adesao")
+def termo_adesao_pagina():
+    return send_from_directory("static", "termo-adesao.html")
+
+
+@app.route("/pwa/icon-<tamanho>.png")
+def pwa_icone(tamanho):
+    from pwa_icons import ICONES
+    b64 = ICONES.get(str(tamanho))
+    if not b64:
+        return jsonify({"erro": "Ícone não encontrado."}), 404
+    return base64.b64decode(b64), 200, {
+        "Content-Type": "image/png",
+        "Cache-Control": "public, max-age=604800",
+    }
+
+
+@app.route("/api/termo-adesao/aceite", methods=["POST"])
+def termo_adesao_aceite():
+    # Aceite registrado por usuário logado (quem/quando/versão).
+    # Sem login, 401 — o aceite local do aparelho sincroniza após o login.
+    if not session.get("usuario_id") and not session.get("email"):
+        return jsonify({"sucesso": False,
+                        "erro": "Sessão inválida ou expirada. Faça login novamente."}), 401
+    dados = request.get_json(silent=True) or {}
+    versao = str(dados.get("versao") or "").strip()
+    if not versao or len(versao) > 20:
+        return jsonify({"sucesso": False,
+                        "erro": "Informe a versão do termo aceita."}), 400
+    aceite_em = str(dados.get("aceite_em") or "")[:40] or None
+    try:
+        with get_db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS public.termo_adesao_aceites (
+                        id BIGSERIAL PRIMARY KEY,
+                        usuario_id TEXT,
+                        email TEXT,
+                        empresa_id TEXT,
+                        versao TEXT NOT NULL,
+                        aceite_em TEXT,
+                        registrado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+                    )""")
+                cur.execute("""
+                    INSERT INTO public.termo_adesao_aceites
+                        (usuario_id, email, empresa_id, versao, aceite_em)
+                    SELECT %s, %s, %s, %s, %s
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM public.termo_adesao_aceites
+                        WHERE email IS NOT DISTINCT FROM %s AND versao = %s)""",
+                    (str(session.get("usuario_id") or "") or None,
+                     session.get("email"),
+                     str(session.get("empresa_id") or "") or None,
+                     versao, aceite_em, session.get("email"), versao))
+            conn.commit()
+    except Exception:
+        return jsonify({"sucesso": False,
+                        "erro": "Não foi possível registrar o aceite agora. Tente novamente."}), 503
+    return jsonify({"sucesso": True, "versao": versao}), 200
 
 
 @app.route("/health")

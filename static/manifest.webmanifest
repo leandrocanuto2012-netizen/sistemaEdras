@@ -1,0 +1,33 @@
+{
+  "name": "EDRAS 360°",
+  "short_name": "EDRAS 360°",
+  "description": "Diagnóstico completo da sua empresa.",
+  "id": "/entrar",
+  "start_url": "/entrar",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#070a12",
+  "background_color": "#070a12",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/pwa/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

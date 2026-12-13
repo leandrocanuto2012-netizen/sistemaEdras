@@ -3,6 +3,13 @@
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>EDRAS | Lcbanker Advisory</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#070a12">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="EDRAS 360°">
+<link rel="apple-touch-icon" href="/pwa/icon-192.png">
 <style>
 :root{--bg:#080b13;--panel:#111827;--gold:#c7a66a;--purple:#8b5cf6;--text:#f4f1e9;--muted:#a7aab4;--line:#2a2f3d}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#25213a 0%,var(--bg) 55%);font-family:Inter,Segoe UI,Arial,sans-serif;color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
@@ -70,4 +77,5 @@ async function register(event){event.preventDefault();if(busy)return;busy=true;$
   mostra o Pix guardado (ou a retentativa) em vez do formulário vazio. */
   try{const pag=await call('/api/saas/antecipado/pagamento');if(pag&&pag.status==='AGUARDANDO_PAGAMENTO'){mostrarPix(pag.pagamento||{status:'PENDENTE',motivo:'Não foi possível gerar o Pix. Toque em "Tentar novamente".'});return;}}catch(e){/* sem pagamento pendente: segue para o fluxo atual */}
   try{const data=await call('/api/saas/sessao');if(data.autenticado)targetFor(data.usuario);}catch(e){/* o formulário permanece disponível */}})();
-</script><script src="/static/i18n.js" defer></script></body></html>
+</script><script src="/static/i18n.js" defer></script><script src="/static/pwa.js" defer></script>
+</body></html>
