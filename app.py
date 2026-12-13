@@ -367,6 +367,19 @@ except Exception as e:
     app.logger.error(f"Falha ao registrar routes_ponte_erp: {e}")
 
 
+try:
+    # Bootstrap seguro do administrador: só age se ADMIN_BOOTSTRAP_EMAIL
+    # e ADMIN_BOOTSTRAP_SENHA estiverem no ambiente (senha 12+); cria ou
+    # reseta o SUPERADMIN na subida, idempotente, sem logar a senha.
+    # Sem as variáveis, nada acontece. Apagar a senha do Render depois
+    # de entrar. Falha aqui nunca derruba o app.
+    from services.bootstrap_admin import executar_bootstrap_admin
+    if DATABASE_URL:
+        executar_bootstrap_admin(get_db, app.logger)
+except Exception as e:
+    app.logger.warning(f"Bootstrap admin não executado: {e}")
+
+
 if __name__ == "__main__":
     port = int(os.getenv("PORT", 10000))
     debug_mode = os.getenv("FLASK_DEBUG", "false").lower() == "true"

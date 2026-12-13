@@ -199,6 +199,10 @@ Só os **nomes** — os valores vivem no painel do Render (e no `.env` local, fo
 | `WHATSAPP_API_VERSION` | Versão da API da Meta (opcional) |
 | `PONTE_EDRAS_SECRET` | Segredo da ponte LcA-ERP → EDRAS (mesmo valor nos dois sistemas) |
 | `ERP_BASE_URL` | Endereço do LcA-ERP para a ponte (opcional; padrão `https://assados.onrender.com`) |
+| `ADMIN_BOOTSTRAP_EMAIL` | E-mail do administrador criado/resetado na subida (só junto com a senha abaixo) |
+| `ADMIN_BOOTSTRAP_SENHA` | Senha forte (12+) do bootstrap do admin — **apagar do Render depois de entrar** |
+
+**Bootstrap do administrador:** se não houver admin válido (o superadmin não tem senha padrão), defina `ADMIN_BOOTSTRAP_EMAIL` e `ADMIN_BOOTSTRAP_SENHA` (12+ caracteres) no ambiente e reinicie o serviço: na subida, o sistema cria ou reseta o usuário SUPERADMIN com esse e-mail e senha (idempotente, senha nunca logada, sem endpoint público). Entre no painel e **apague `ADMIN_BOOTSTRAP_SENHA` do Render** — enquanto ela existir, cada restart reaplica essa senha. Sem as variáveis, nada acontece.
 
 ## Deploy no Render
 
