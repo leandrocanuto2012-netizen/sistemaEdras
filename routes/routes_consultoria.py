@@ -440,6 +440,20 @@ def recalcular_360():
                 f"diagnostico_pronto:{empresa_id}:{_date.today().isoformat()}")
         except Exception:
             pass
+        # Webhook de saída do conector de IA (best-effort, payload
+        # mínimo sem dado pessoal): enfileira diagnostico.gerado nos
+        # webhooks ativos da empresa; a entrega é assíncrona e nunca
+        # trava nem derruba o recálculo.
+        try:
+            from routes.routes_conector_ia import emitir_evento_webhook
+            emitir_evento_webhook(
+                empresa_id, "diagnostico.gerado",
+                dados={"periodo_inicio": data_inicio,
+                       "periodo_fim": data_fim,
+                       "dados_demonstracao": bool(
+                           resultado.get("dados_demonstracao"))})
+        except Exception:
+            pass
         return jsonify(resultado), 200
     except Exception as e:
         return jsonify({"erro": str(e)}), 500

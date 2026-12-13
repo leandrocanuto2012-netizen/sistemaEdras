@@ -451,6 +451,23 @@ except Exception as e:
 
 
 try:
+    # Conector para IAs e ferramentas: o cliente/admin gera uma chave
+    # própria (mostrada uma vez, guardada só como hash) com escopo
+    # somente leitura do diagnóstico/relatório da própria empresa;
+    # revogar um ou todos corta na hora, com auditoria de uso/gestão.
+    # Webhooks de saída assinados (HMAC, anti-SSRF, fila com retry):
+    # o worker periódico varre assinaturas vencendo/vencidas e drena
+    # a fila persistida; sem DATABASE_URL ele nem sobe.
+    from routes.routes_conector_ia import (
+        conector_ia_bp, iniciar_worker_webhooks)
+    app.register_blueprint(conector_ia_bp)
+    if DATABASE_URL:
+        iniciar_worker_webhooks(get_db)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_conector_ia: {e}")
+
+
+try:
     # Configuração de notificações (e-mail e celular/WhatsApp):
     # preferência por usuário/empresa com opt-in, eventos escolhidos
     # e tentativa registrada com motivo quando o canal não está

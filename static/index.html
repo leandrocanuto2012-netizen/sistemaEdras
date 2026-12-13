@@ -863,6 +863,7 @@
               <button type="button" class="subtab-btn" id="subbtn-recebiveis" onclick="abrirSubConfig('recebiveis')">4. Recebíveis</button>
               <button type="button" class="subtab-btn" id="subbtn-livro" onclick="abrirSubConfig('livro')">5. Livro Eletrônico</button>
               <button type="button" class="subtab-btn" id="subbtn-lgpd" onclick="abrirSubConfig('lgpd')">6. Termo & Auditoria LGPD</button>
+              <button type="button" class="subtab-btn" id="subbtn-conector-ia" onclick="abrirSubConfig('conector-ia')">7. Conector IA & Ferramentas</button>
             </div>
 
             <!-- SUB-PAINEL 1: CONECTOR BANCO -->
@@ -1223,6 +1224,102 @@
                   </div>
                 </div>
               </div>
+            </div>
+
+            <!-- SUB-PAINEL 7: CONECTOR PARA IAs E FERRAMENTAS -->
+            <div id="subpane-conector-ia" class="subpane-config" style="display:none;">
+              <div class="grid-2" style="margin-bottom:0;">
+                <div class="box">
+                  <h3 style="margin:0 0 8px 0; font-size:15px;">Conector para IAs e ferramentas</h3>
+                  <p style="margin:0 0 12px 0; font-size:13px; color:var(--text-muted); line-height:1.6;">Gere uma chave própria para uma ferramenta de IA ler o <strong>diagnóstico</strong> e o <strong>relatório da sua empresa</strong> (somente leitura, nunca outra empresa). A chave é <strong>mostrada uma única vez</strong> — no servidor fica só o hash. Revogar corta o acesso na hora. Guia: <code>GET /api/conector-ia/openapi.json</code></p>
+                  <div style="margin-bottom:10px;">
+                    <label class="label">Nome do conector</label>
+                    <input type="text" id="conector-ia-nome" class="input" maxlength="80" placeholder="Ex.: Assistente da contabilidade" />
+                  </div>
+                  <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px; font-size:13px;">
+                    <label style="display:flex; align-items:center; gap:8px;">
+                      <input type="checkbox" id="conector-ia-escopo-diagnostico" checked />
+                      <span>Diagnóstico (<code>diagnostico:ler</code>) — score, pilares e problemas</span>
+                    </label>
+                    <label style="display:flex; align-items:center; gap:8px;">
+                      <input type="checkbox" id="conector-ia-escopo-relatorio" />
+                      <span>Relatório completo (<code>relatorio:ler</code>) — + indicadores financeiros</span>
+                    </label>
+                  </div>
+                  <div style="margin-bottom:14px;">
+                    <label class="label">Validade da chave</label>
+                    <select id="conector-ia-validade" class="select">
+                      <option value="90">90 dias</option>
+                      <option value="365" selected>1 ano</option>
+                      <option value="730">2 anos</option>
+                    </select>
+                  </div>
+                  <button type="button" class="btn" style="width:100%;" onclick="gerarConectorIA()">Gerar chave do conector</button>
+                  <div id="conector-ia-chave-nova" style="display:none; margin-top:14px; border:1px solid #f59e0b; background:#fffbeb; border-radius:8px; padding:12px;">
+                    <div style="font-size:12px; font-weight:700; color:#92400e; margin-bottom:6px;">Copie agora — a chave é mostrada uma única vez:</div>
+                    <code id="conector-ia-chave-valor" style="display:block; word-break:break-all; font-size:12px; margin-bottom:8px;"></code>
+                    <button type="button" class="btn-outline" onclick="copiarChaveConectorIA()">Copiar chave</button>
+                    <div style="font-size:12px; color:var(--text-muted); margin-top:8px;">Use na ferramenta de IA como header <code>X-API-Key</code>. Não guarde em e-mail ou planilha compartilhada.</div>
+                  </div>
+                  <div id="conector-ia-erro" style="display:none; margin-top:12px; font-size:13px; color:var(--red);"></div>
+                </div>
+
+                <div class="box">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+                    <h3 style="margin:0; font-size:15px;">Meus conectores</h3>
+                    <button type="button" class="btn-outline" style="color:var(--red); border-color:#fca5a5;" onclick="revogarTodosConectoresIA()">Revogar todos</button>
+                  </div>
+                  <div style="overflow-x:auto; background:#ffffff; border:1px solid var(--border); border-radius:8px;">
+                    <table>
+                      <thead>
+                        <tr><th>Conector</th><th>Escopos</th><th>Criado em</th><th>Último uso</th><th>Estado</th><th></th></tr>
+                      </thead>
+                      <tbody id="lista-conectores-ia">
+                        <tr><td colspan="6" style="color:var(--text-muted);">Carregando…</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <h3 style="margin:16px 0 8px 0; font-size:15px;">Auditoria do conector</h3>
+                  <div id="auditoria-conector-ia" style="font-size:12px; line-height:1.7; color:var(--text-secondary);">—</div>
+                </div>
+              </div>
+              <div class="box" id="conector-ia-funcionarios" style="display:none; margin-top:16px;">
+                <h3 style="margin:0 0 8px 0; font-size:15px;">Acesso de funcionários ao conector</h3>
+                <p style="margin:0 0 12px 0; font-size:13px; color:var(--text-muted); line-height:1.6;">Só o responsável da empresa libera cada usuário: <strong>gerar</strong> chaves, <strong>usar</strong> (as chaves dele funcionam), <strong>ler</strong> os conectores dele, <strong>revogar</strong> uma ou todas as dele, e o <strong>teto de escopos</strong>. Sem liberação, o funcionário recebe 403. Revogar o acesso corta na hora e revoga as chaves ativas dele junto.</p>
+                <div id="lista-usuarios-conector-ia" style="font-size:13px; line-height:1.6;">Carregando…</div>
+              </div>
+              <div class="box" id="conector-ia-webhooks" style="margin-top:16px;">
+                <h3 style="margin:0 0 8px 0; font-size:15px;">Webhooks de saída</h3>
+                <p style="margin:0 0 12px 0; font-size:13px; color:var(--text-muted); line-height:1.6;">Receba um aviso assinado (HMAC-SHA256, header <code>X-EDRAS-Assinatura</code>) numa URL <strong>HTTPS pública</strong> quando o diagnóstico for gerado ou a assinatura estiver vencendo/vencida. O segredo é <strong>mostrado uma única vez</strong> — no servidor fica só o hash. Revogar cancela as entregas pendentes na hora.</p>
+                <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                  <input type="text" id="webhook-ia-nome" class="input" maxlength="80" placeholder="Nome (ex.: Automação da contabilidade)" style="flex:1 1 220px;" />
+                  <input type="url" id="webhook-ia-url" class="input" placeholder="https://hooks.suaempresa.com.br/edras" style="flex:2 1 320px;" />
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:14px; margin-bottom:12px; font-size:13px;">
+                  <label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" id="webhook-ia-evento-diagnostico" checked /> <span>Diagnóstico gerado (<code>diagnostico.gerado</code>)</span></label>
+                  <label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" id="webhook-ia-evento-vencendo" checked /> <span>Assinatura vencendo (<code>assinatura.vencendo</code>)</span></label>
+                  <label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" id="webhook-ia-evento-vencida" checked /> <span>Assinatura vencida (<code>assinatura.vencida</code>)</span></label>
+                </div>
+                <button type="button" class="btn" onclick="cadastrarWebhookIA()">Cadastrar webhook</button>
+                <button type="button" class="btn-outline" style="color:var(--red); border-color:#fca5a5; margin-left:8px;" onclick="revogarTodosWebhooksIA()">Revogar todos os webhooks</button>
+                <div id="webhook-ia-segredo-novo" style="display:none; margin-top:14px; border:1px solid #f59e0b; background:#fffbeb; border-radius:8px; padding:12px;">
+                  <div style="font-size:12px; font-weight:700; color:#92400e; margin-bottom:6px;">Copie agora — o segredo é mostrado uma única vez:</div>
+                  <code id="webhook-ia-segredo-valor" style="display:block; word-break:break-all; font-size:12px; margin-bottom:8px;"></code>
+                  <div style="font-size:12px; color:var(--text-muted);">Guarde no seu receptor para conferir o <code>X-EDRAS-Assinatura</code> de cada entrega.</div>
+                </div>
+                <div id="webhook-ia-erro" style="display:none; margin-top:12px; font-size:13px; color:var(--red);"></div>
+                <div style="overflow-x:auto; background:#ffffff; border:1px solid var(--border); border-radius:8px; margin-top:14px;">
+                  <table>
+                    <thead>
+                      <tr><th>Webhook</th><th>Eventos</th><th>Criado em</th><th>Último envio</th><th>Estado</th><th></th></tr>
+                    </thead>
+                    <tbody id="lista-webhooks-ia">
+                      <tr><td colspan="6" style="color:var(--text-muted);">Carregando…</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div id="conector-ia-sem-liberacao" style="display:none; margin-top:16px; border:1px solid #fca5a5; background:#fef2f2; border-radius:8px; padding:12px; font-size:13px; color:var(--red);">Você ainda não tem acesso ao conector de IA desta empresa. Peça ao responsável da empresa para liberar o seu usuário aqui em Configurações → Conector IA &amp; Ferramentas → Acesso de funcionários.</div>
             </div>
 
           </div>
@@ -1771,10 +1868,266 @@
     }
 
     function abrirSubConfig(chave) {
-      ['banco', 'bacen', 'irpf', 'recebiveis', 'livro', 'lgpd'].forEach(k => {
+      ['banco', 'bacen', 'irpf', 'recebiveis', 'livro', 'lgpd', 'conector-ia'].forEach(k => {
         document.getElementById(`subpane-${k}`).style.display = (k === chave) ? 'block' : 'none';
         document.getElementById(`subbtn-${k}`).classList.toggle('active', k === chave);
       });
+      if (chave === 'conector-ia') carregarConectoresIA();
+    }
+
+    // =========================================================================
+    // CONECTOR PARA IAs E FERRAMENTAS — gerar/listar/revogar (um ou todos)
+    // A chave aparece uma única vez; a lista nunca recebe chave nem hash.
+    // =========================================================================
+    function escConectorIA(texto) {
+      return String(texto == null ? '' : texto)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function dataConectorIA(iso) {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      return isNaN(d) ? '—' : d.toLocaleString('pt-BR');
+    }
+    function erroConectorIA(mensagem) {
+      const el = document.getElementById('conector-ia-erro');
+      el.style.display = mensagem ? 'block' : 'none';
+      el.textContent = mensagem || '';
+    }
+    async function carregarUsuariosConectorIA() {
+      const caixa = document.getElementById('lista-usuarios-conector-ia');
+      try {
+        const res = await apiFetch('/api/conector-ia/usuarios');
+        const dados = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(dados.erro || 'Não foi possível listar os usuários.');
+        const permissoes = [['pode_gerar', 'Gerar'], ['pode_usar', 'Usar'], ['pode_ler', 'Ler'], ['pode_revogar', 'Revogar uma'], ['pode_revogar_todas', 'Revogar todas as dele'], ['pode_webhooks', 'Webhooks dele']];
+        caixa.innerHTML = (dados.usuarios || []).map(u => {
+          if (u.acesso_total) return `<div style="padding:10px 0; border-bottom:1px solid var(--border);"><strong>${escConectorIA(u.nome || u.email)}</strong> <span style="color:var(--text-muted);">${escConectorIA(u.email)} · ${escConectorIA(u.perfil || '')} · acesso total (responsável/admin)</span></div>`;
+          const lib = u.liberacao || {};
+          const ativa = lib.ativa === true;
+          const checks = permissoes.map(([campo, rotulo]) =>
+            `<label style="display:inline-flex; align-items:center; gap:5px; margin-right:12px;"><input type="checkbox" id="lib-${campo}-${escConectorIA(u.usuario_id)}" ${ativa && lib[campo] ? 'checked' : ''} /> ${rotulo}</label>`).join('');
+          const teto = (lib.escopos_teto || []);
+          return `<div style="padding:10px 0; border-bottom:1px solid var(--border);">
+            <strong>${escConectorIA(u.nome || u.email)}</strong> <span style="color:var(--text-muted);">${escConectorIA(u.email)} · ${escConectorIA(u.perfil || 'usuário')} · ${ativa ? 'liberado' : 'sem liberação'}</span>
+            <div style="margin:8px 0;">${checks}</div>
+            <div style="margin:8px 0;">Teto de escopos:
+              <label style="display:inline-flex; align-items:center; gap:5px; margin:0 12px;"><input type="checkbox" id="lib-teto-diagnostico-${escConectorIA(u.usuario_id)}" ${ativa && teto.includes('diagnostico:ler') ? 'checked' : ''} /> diagnostico:ler</label>
+              <label style="display:inline-flex; align-items:center; gap:5px;"><input type="checkbox" id="lib-teto-relatorio-${escConectorIA(u.usuario_id)}" ${ativa && teto.includes('relatorio:ler') ? 'checked' : ''} /> relatorio:ler</label>
+            </div>
+            <button type="button" class="btn-outline" onclick="salvarLiberacaoConectorIA('${escConectorIA(u.usuario_id)}')">${ativa ? 'Atualizar liberação' : 'Liberar acesso'}</button>
+            ${ativa ? `<button type="button" class="btn-outline" style="color:var(--red); border-color:#fca5a5; margin-left:8px;" onclick="revogarLiberacaoConectorIA('${escConectorIA(u.usuario_id)}', '${escConectorIA(u.nome || u.email)}')">Revogar acesso (corta as chaves dele)</button>` : ''}
+          </div>`;
+        }).join('') || 'Nenhum usuário nesta empresa.';
+      } catch (e) {
+        caixa.innerHTML = `<span style="color:var(--red);">${escConectorIA(e.message)}</span>`;
+      }
+    }
+    async function salvarLiberacaoConectorIA(usuarioId) {
+      erroConectorIA('');
+      const marcado = id => document.getElementById(id).checked;
+      const escopos_teto = [];
+      if (marcado(`lib-teto-diagnostico-${usuarioId}`)) escopos_teto.push('diagnostico:ler');
+      if (marcado(`lib-teto-relatorio-${usuarioId}`)) escopos_teto.push('relatorio:ler');
+      try {
+        const res = await apiFetch(`/api/conector-ia/usuarios/${encodeURIComponent(usuarioId)}/liberacao`, {
+          method: 'POST',
+          body: JSON.stringify({
+            pode_gerar: marcado(`lib-pode_gerar-${usuarioId}`),
+            pode_usar: marcado(`lib-pode_usar-${usuarioId}`),
+            pode_ler: marcado(`lib-pode_ler-${usuarioId}`),
+            pode_revogar: marcado(`lib-pode_revogar-${usuarioId}`),
+            pode_revogar_todas: marcado(`lib-pode_revogar_todas-${usuarioId}`),
+            pode_webhooks: marcado(`lib-pode_webhooks-${usuarioId}`),
+            escopos_teto
+          })
+        });
+        const dados = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(dados.erro || 'Não foi possível liberar.');
+        carregarConectoresIA();
+      } catch (e) { erroConectorIA(e.message); }
+    }
+    async function revogarLiberacaoConectorIA(usuarioId, nome) {
+      if (!confirm(`Revogar o acesso de "${nome}" ao conector? As chaves ativas dele param na hora.`)) return;
+      erroConectorIA('');
+      try {
+        const res = await apiFetch(`/api/conector-ia/usuarios/${encodeURIComponent(usuarioId)}/liberacao/revogar`, { method: 'POST', body: '{}' });
+        const dados = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(dados.erro || 'Não foi possível revogar o acesso.');
+        carregarConectoresIA();
+      } catch (e) { erroConectorIA(e.message); }
+    }
+    async function carregarConectoresIA() {
+      const tbody = document.getElementById('lista-conectores-ia');
+      try {
+        const resAcesso = await apiFetch('/api/conector-ia/meu-acesso');
+        const acesso = await resAcesso.json().catch(() => ({}));
+        document.getElementById('conector-ia-sem-liberacao').style.display =
+          (resAcesso.ok && acesso.liberado === false) ? 'block' : 'none';
+        const caixaFuncionarios = document.getElementById('conector-ia-funcionarios');
+        caixaFuncionarios.style.display = acesso.pode_gerenciar_liberacoes ? 'block' : 'none';
+        if (acesso.pode_gerenciar_liberacoes) carregarUsuariosConectorIA();
+      } catch (e) { /* o erro da lista abaixo já avisa */ }
+      try {
+        const res = await apiFetch('/api/conector-ia/chaves');
+        const dados = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(dados.erro || 'Não foi possível listar os conectores.');
+        const lista = dados.conectores || [];
+        tbody.innerHTML = lista.length ? lista.map(c => `
+          <tr>
+            <td><strong>${escConectorIA(c.nome)}</strong><br><span style="font-size:11px; color:var(--text-muted);">edras_live_${escConectorIA(c.prefixo)}_…</span></td>
+            <td>${(c.escopos || []).map(escConectorIA).join('<br>')}</td>
+            <td>${dataConectorIA(c.criada_em)}</td>
+            <td>${dataConectorIA(c.ultimo_uso_em)}</td>
+            <td><span class="badge ${c.estado === 'ativa' ? 'badge-green' : 'badge-red'}">${escConectorIA(c.estado)}</span></td>
+            <td>${c.estado === 'ativa' ? `<button type="button" class="btn-outline" style="color:var(--red); border-color:#fca5a5;" onclick="revogarConectorIA('${escConectorIA(c.id)}', '${escConectorIA(c.nome)}')">Revogar</button>` : ''}</td>
+          </tr>`).join('')
+          : '<tr><td colspan="6" style="color:var(--text-muted);">Nenhum conector ainda. Gere a primeira chave ao lado.</td></tr>';
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="6" style="color:var(--red);">${escConectorIA(e.message)}</td></tr>`;
+      }
+      try {
+        const res = await apiFetch('/api/conector-ia/auditoria');
+        const dados = await res.json().catch(() => ({}));
+        const eventos = (dados.auditoria || []).slice(0, 10);
+        document.getElementById('auditoria-conector-ia').innerHTML = eventos.length
+          ? eventos.map(a => `${dataConectorIA(a.criado_em)} — <strong>${escConectorIA(a.evento)}</strong> (${escConectorIA(a.resultado)})${a.ator ? ' por ' + escConectorIA(a.ator) : ''}`).join('<br>')
+          : 'Nenhum uso registrado ainda.';
+      } catch (e) { /* auditoria é informativa; a lista acima já avisa o erro */ }
+      carregarWebhooksIA();
+    }
+    async function gerarConectorIA() {
+      erroConectorIA('');
+      document.getElementById('conector-ia-chave-nova').style.display = 'none';
+      const escopos = [];
+      if (document.getElementById('conector-ia-escopo-diagnostico').checked) escopos.push('diagnostico:ler');
+      if (document.getElementById('conector-ia-escopo-relatorio').checked) escopos.push('relatorio:ler');
+      try {
+        const res = await apiFetch('/api/conector-ia/chaves', {
+          method: 'POST',
+          body: JSON.stringify({
+            nome: document.getElementById('conector-ia-nome').value.trim(),
+            escopos,
+            expira_dias: parseInt(document.getElementById('conector-ia-validade').value, 10)
+          })
+        });
+        const dados = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(dados.erro || 'Não foi possível gerar a chave.');
+        document.getElementById('conector-ia-chave-valor').textContent = dados.chave;
+        document.getElementById('conector-ia-chave-nova').style.display = 'block';
+        document.getElementById('conector-ia-nome').value = '';
+        carregarConectoresIA();
+      } catch (e) { erroConectorIA(e.message); }
+    }
+    function copiarChaveConectorIA() {
+      const chave = document.getElementById('conector-ia-chave-valor').textContent;
+      if (navigator.clipboard) navigator.clipboard.writeText(chave);
+    }
+    async function revogarConectorIA(id, nome) {
+      if (!confirm(`Revogar o conector "${nome}"? A chave para de funcionar na hora.`)) return;
+      erroConectorIA('');
+      try {
+        const res = await apiFetch(`/api/conector-ia/chaves/${encodeURIComponent(id)}/revogar`, { method: 'POST', body: '{}' });
+        const dados = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(dados.erro || 'Não foi possível revogar.');
+        carregarConectoresIA();
+      } catch (e) { erroConectorIA(e.message); }
+    }
+    async function revogarTodosConectoresIA() {
+      if (!confirm('Revogar TODOS os conectores ativos? Todas as chaves param de funcionar na hora.')) return;
+      erroConectorIA('');
+      try {
+        const res = await apiFetch('/api/conector-ia/chaves/revogar-todas', { method: 'POST', body: '{}' });
+        const dados = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(dados.erro || 'Não foi possível revogar todos.');
+        document.getElementById('conector-ia-chave-nova').style.display = 'none';
+        carregarConectoresIA();
+      } catch (e) { erroConectorIA(e.message); }
+    }
+    // Webhooks de saída — segredo uma vez; lista com URL mascarada.
+    function erroWebhookIA(mensagem) {
+      const el = document.getElementById('webhook-ia-erro');
+      el.style.display = mensagem ? 'block' : 'none';
+      el.textContent = mensagem || '';
+    }
+    async function carregarWebhooksIA() {
+      const tbody = document.getElementById('lista-webhooks-ia');
+      if (!tbody) return;
+      try {
+        const res = await apiFetch('/api/conector-ia/webhooks');
+        const dados = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(dados.erro || 'Não foi possível listar os webhooks.');
+        const lista = dados.webhooks || [];
+        tbody.innerHTML = lista.length ? lista.map(w => `
+          <tr>
+            <td><strong>${escConectorIA(w.nome)}</strong><br><span style="font-size:11px; color:var(--text-muted);">${escConectorIA(w.url_mascarada)}</span></td>
+            <td>${(w.eventos || []).map(escConectorIA).join('<br>')}</td>
+            <td>${dataConectorIA(w.criada_em)}</td>
+            <td>${dataConectorIA(w.ultimo_envio_em)}${w.ultimo_status ? '<br><span style="font-size:11px; color:var(--text-muted);">' + escConectorIA(w.ultimo_status) + '</span>' : ''}</td>
+            <td><span class="badge ${w.estado === 'ativa' ? 'badge-green' : 'badge-red'}">${escConectorIA(w.estado)}</span></td>
+            <td>${w.estado === 'ativa' ? `<button type="button" class="btn-outline" onclick="testarWebhookIA('${escConectorIA(w.id)}')">Testar</button> <button type="button" class="btn-outline" style="color:var(--red); border-color:#fca5a5;" onclick="revogarWebhookIA('${escConectorIA(w.id)}', '${escConectorIA(w.nome)}')">Revogar</button>` : ''}</td>
+          </tr>`).join('')
+          : '<tr><td colspan="6" style="color:var(--text-muted);">Nenhum webhook ainda. Cadastre uma URL HTTPS acima.</td></tr>';
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="6" style="color:var(--red);">${escConectorIA(e.message)}</td></tr>`;
+      }
+    }
+    async function cadastrarWebhookIA() {
+      erroWebhookIA('');
+      document.getElementById('webhook-ia-segredo-novo').style.display = 'none';
+      const eventos = [];
+      if (document.getElementById('webhook-ia-evento-diagnostico').checked) eventos.push('diagnostico.gerado');
+      if (document.getElementById('webhook-ia-evento-vencendo').checked) eventos.push('assinatura.vencendo');
+      if (document.getElementById('webhook-ia-evento-vencida').checked) eventos.push('assinatura.vencida');
+      try {
+        const res = await apiFetch('/api/conector-ia/webhooks', {
+          method: 'POST',
+          body: JSON.stringify({
+            nome: document.getElementById('webhook-ia-nome').value.trim(),
+            url: document.getElementById('webhook-ia-url').value.trim(),
+            eventos
+          })
+        });
+        const dados = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(dados.erro || 'Não foi possível cadastrar o webhook.');
+        document.getElementById('webhook-ia-segredo-valor').textContent = dados.segredo;
+        document.getElementById('webhook-ia-segredo-novo').style.display = 'block';
+        document.getElementById('webhook-ia-nome').value = '';
+        document.getElementById('webhook-ia-url').value = '';
+        carregarWebhooksIA();
+      } catch (e) { erroWebhookIA(e.message); }
+    }
+    async function testarWebhookIA(id) {
+      erroWebhookIA('');
+      try {
+        const res = await apiFetch(`/api/conector-ia/webhooks/${encodeURIComponent(id)}/teste`, { method: 'POST', body: '{}' });
+        const dados = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(dados.erro || 'Não foi possível enfileirar o teste.');
+        erroWebhookIA('');
+        alert('Evento de teste enfileirado. Confira o receptor e o último envio na lista.');
+        carregarWebhooksIA();
+      } catch (e) { erroWebhookIA(e.message); }
+    }
+    async function revogarWebhookIA(id, nome) {
+      if (!confirm(`Revogar o webhook "${nome}"? As entregas pendentes serão canceladas na hora.`)) return;
+      erroWebhookIA('');
+      try {
+        const res = await apiFetch(`/api/conector-ia/webhooks/${encodeURIComponent(id)}/revogar`, { method: 'POST', body: '{}' });
+        const dados = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(dados.erro || 'Não foi possível revogar o webhook.');
+        carregarWebhooksIA();
+      } catch (e) { erroWebhookIA(e.message); }
+    }
+    async function revogarTodosWebhooksIA() {
+      if (!confirm('Revogar TODOS os webhooks ativos? As entregas pendentes serão canceladas na hora.')) return;
+      erroWebhookIA('');
+      try {
+        const res = await apiFetch('/api/conector-ia/webhooks/revogar-todos', { method: 'POST', body: '{}' });
+        const dados = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(dados.erro || 'Não foi possível revogar todos os webhooks.');
+        document.getElementById('webhook-ia-segredo-novo').style.display = 'none';
+        carregarWebhooksIA();
+      } catch (e) { erroWebhookIA(e.message); }
     }
 
     // =========================================================================
