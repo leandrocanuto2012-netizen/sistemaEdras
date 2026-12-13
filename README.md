@@ -85,7 +85,7 @@ O envio usa os canais do ambiente: e-mail por SMTP (`SMTP_HOST`, `SMTP_PORT`, `S
 
 ## Idiomas (PT / EN / ES)
 
-Seletor de idioma no site público e nas telas de entrada, com **português como padrão** — sem trocar, nada muda. O dicionário fica em `static/i18n.js` (entradas `[pt, en, es]` por texto exato); textos sem tradução (painel interno profundo, mensagens do servidor) permanecem em português. O texto jurídico do contrato de adesão continua valendo na versão em português.
+Seletor de idioma no site público, nas telas de entrada, no portal, no console admin e nas telas internas ligadas a ele (cadastro do cliente, sucessão, planejamento fiscal, notificações, contrato e termo), com **português como padrão** — sem trocar, nada muda, e a preferência fica salva no aparelho. O dicionário fica em `static/i18n.js` (entradas `[pt, en, es]` por texto exato, mais padrões para textos compostos como o badge de plano junto ao selo); textos sem tradução (painel interno profundo, mensagens do servidor) permanecem em português. O texto jurídico do contrato de adesão continua valendo na versão em português. Teste: `python3 scripts/teste_i18n.py`.
 
 ## Campos configuráveis no admin
 

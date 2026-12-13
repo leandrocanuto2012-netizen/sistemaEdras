@@ -471,6 +471,61 @@
   ["Salvo com sucesso!","Saved successfully!","¡Guardado con éxito!"],
   ["Erro ao salvar. Tente novamente.","Error saving. Please try again.","Error al guardar. Inténtelo de nuevo."],
   ["Sessão expirada. Faça login novamente.","Session expired. Please sign in again.","Sesión expirada. Inicie sesión de nuevo."],
+  /* ===== Console admin e telas internas ===== */
+  ["EDRAS Administrador — Carteira de Consultoria 360°","EDRAS Administrator — 360° Consulting Portfolio","EDRAS Administrador — Cartera de Consultoría 360°"],
+  ["EDRAS Administrador — Consultoria Empresarial 360°","EDRAS Administrator — 360° Business Consulting","EDRAS Administrador — Consultoría Empresarial 360°"],
+  ["Entrar no EDRAS 360°","Sign in to EDRAS 360°","Ingresar a EDRAS 360°"],
+  ["Consultoria — Cadastro, Sucessão & Planejamento Fiscal","Consulting — Registration, Succession & Tax Planning","Consultoría — Registro, Sucesión y Planificación Fiscal"],
+  ["Áreas do administrador: cadastro completo do cliente, sucessão patrimonial e planejamento fiscal. Os leads do site público entram pelo Cadastro do Cliente.","Administrator areas: full client registration, estate succession and tax planning. Leads from the public website come in through Client Registration.","Áreas del administrador: registro completo del cliente, sucesión patrimonial y planificación fiscal. Los leads del sitio público entran por el Registro del Cliente."],
+  ["Cadastro do Cliente","Client Registration","Registro del Cliente"],
+  ["Sucessão Patrimonial","Estate Succession","Sucesión Patrimonial"],
+  ["Planejamento Fiscal","Tax Planning","Planificación Fiscal"],
+  ["Carteira de Empresas Clientes","Client Company Portfolio","Cartera de Empresas Clientes"],
+  ["Empresas:","Companies:","Empresas:"],
+  ["Faturamento mensal total:","Total monthly revenue:","Facturación mensual total:"],
+  ["Potencial de receita EDRAS:","EDRAS revenue potential:","Potencial de ingresos EDRAS:"],
+  ["Setor","Industry","Sector"],
+  ["Score 360°","360° Score","Score 360°"],
+  ["Nível de Confiança","Confidence Level","Nivel de Confianza"],
+  ["Faturamento mensal","Monthly revenue","Facturación mensual"],
+  ["Margem líquida","Net margin","Margen neto"],
+  ["Saldo caixa","Cash balance","Saldo de caja"],
+  ["CET médio","Average CET (effective cost)","CET promedio"],
+  ["Status CND","CND status (tax clearance)","Estado CND (certificado fiscal)"],
+  ["Oportunidades","Opportunities","Oportunidades"],
+  ["Potencial receita EDRAS","EDRAS revenue potential","Potencial de ingresos EDRAS"],
+  ["Ação","Action","Acción"],
+  ["Ponte LcA-ERP — diagnóstico autorizado","LcA-ERP Bridge — authorized diagnosis","Puente LcA-ERP — diagnóstico autorizado"],
+  ["Informe o código (número) da empresa no LcA-ERP e gere o diagnóstico a partir do resumo que ela autorizou. A empresa precisa autorizar no painel do LcA-ERP (autorização registrada e revogável); sem autorização, nenhum dado é liberado. O diagnóstico é montado na hora e nada fica gravado aqui.","Enter the company's code (number) in LcA-ERP and generate the diagnosis from the summary it authorized. The company must authorize it in the LcA-ERP panel (recorded and revocable authorization); without authorization, no data is released. The diagnosis is built on the spot and nothing is stored here.","Informe el código (número) de la empresa en LcA-ERP y genere el diagnóstico a partir del resumen que autorizó. La empresa debe autorizar en el panel de LcA-ERP (autorización registrada y revocable); sin autorización, ningún dato se libera. El diagnóstico se arma al momento y nada queda guardado aquí."],
+  ["Código da empresa no LcA-ERP","Company code in LcA-ERP","Código de la empresa en LcA-ERP"],
+  ["Gerar diagnóstico","Generate diagnosis","Generar diagnóstico"],
+  ["Vínculo do ecossistema (selo LcA Dash AI)","Ecosystem link (LcA Dash AI seal)","Vínculo del ecosistema (sello LcA Dash AI)"],
+  ["Vincule a empresa do EDRAS 360° ao código dela no LcA-ERP. Com o vínculo feito e a ponte autorizada no painel do ERP, o selo fica verde","Link the EDRAS 360° company to its code in LcA-ERP. With the link made and the bridge authorized in the ERP panel, the seal turns green","Vincule la empresa de EDRAS 360° a su código en LcA-ERP. Con el vínculo hecho y el puente autorizado en el panel del ERP, el sello se pone verde"],
+  ["para o cliente e aqui no console; sem autorização, revogado ou sem vínculo, fica vermelho","for the client and here in the console; without authorization, revoked or unlinked, it stays red","para el cliente y aquí en la consola; sin autorización, revocado o sin vínculo, queda rojo"],
+  ["Empresa no EDRAS 360°","Company in EDRAS 360°","Empresa en EDRAS 360°"],
+  ["Carregando empresas…","Loading companies…","Cargando empresas…"],
+  ["Vincular ao código acima","Link to the code above","Vincular al código de arriba"],
+  ["Desvincular","Unlink","Desvincular"],
+  ["Recuperação de senha — pedidos","Password recovery — requests","Recuperación de contraseña — solicitudes"],
+  ["Senha temporária gerada (mostrada uma única vez):","Temporary password generated (shown only once):","Contraseña temporal generada (mostrada una única vez):"],
+  ["Copiar senha","Copy password","Copiar contraseña"],
+  ["Ocultar","Hide","Ocultar"],
+  ["Usuário","User","Usuario"],
+  ["Pedido em","Requested on","Solicitado el"],
+  ["Expira em","Expires on","Vence el"],
+  ["Dados da LcAdvisory — CNPJ e links","LcAdvisory details — CNPJ and links","Datos de LcAdvisory — CNPJ y enlaces"],
+  ["CNPJ da LcAdvisory","LcAdvisory CNPJ","CNPJ de LcAdvisory"],
+  ["Confira com atenção — é o CNPJ que aparece no contrato.","Check carefully — this is the CNPJ shown in the contract.","Revise con atención — es el CNPJ que aparece en el contrato."],
+  ["Link do Facebook","Facebook link","Enlace de Facebook"],
+  ["Link do LinkedIn","LinkedIn link","Enlace de LinkedIn"],
+  ["Link da FranQ","FranQ link","Enlace de FranQ"],
+  ["Salvar dados da LcAdvisory","Save LcAdvisory details","Guardar datos de LcAdvisory"],
+  ["Plano do EDRAS 360°","EDRAS 360° plan","Plan de EDRAS 360°"],
+  ["Ecossistema não confirmado: informe o código da empresa no LcA-ERP no card da ponte.","Ecosystem not confirmed: enter the company code in LcA-ERP in the bridge card.","Ecosistema no confirmado: informe el código de la empresa en LcA-ERP en la tarjeta del puente."],
+  ["Antecipado","Advance Purchase","Compra Anticipada"],
+  ["Termo de adesão","Membership terms","Término de adhesión"],
+  ["EDRAS 360° — termo de adesão","EDRAS 360° — membership terms","EDRAS 360° — término de adhesión"],
+  ["Voltar","Back","Volver"],
   /* ===== Notificações ===== */
   ["Notificações", "Notifications", "Notificaciones"],
   ["Notificações — EDRAS 360°", "Notifications — EDRAS 360°", "Notificaciones — EDRAS 360°"],
@@ -526,6 +581,15 @@
     if ((m = s.match(/^Restam (\d+) vagas?$/))) {
       return lang === 'en' ? (m[1] + (m[1] === '1' ? ' spot' : ' spots') + ' left')
                             : ('Quedan ' + m[1] + (m[1] === '1' ? ' cupo' : ' cupos'));
+    }
+    if ((m = s.match(/^(.+) · (trial|ativo|aguardando pagamento|cancelado|vencido|isento)(?: · (expira|vence|venceu|sem vencimento)(?: (\d{2}\/\d{2}\/\d{4}))?)?$/))) {
+      var SIT = { en: { trial: 'trial', ativo: 'active', 'aguardando pagamento': 'awaiting payment', cancelado: 'cancelled', vencido: 'expired', isento: 'exempt' },
+                  es: { trial: 'prueba', ativo: 'activo', 'aguardando pagamento': 'esperando pago', cancelado: 'cancelado', vencido: 'vencido', isento: 'exento' } };
+      var VER = { en: { expira: 'expires', vence: 'renews', venceu: 'expired on', 'sem vencimento': 'no expiry' },
+                  es: { expira: 'vence', vence: 'vence', venceu: 'venció el', 'sem vencimento': 'sin vencimiento' } };
+      var out = translate(m[1], lang) + ' · ' + SIT[lang][m[2]];
+      if (m[3]) out += ' · ' + VER[lang][m[3]] + (m[4] ? ' ' + m[4] : '');
+      return out;
     }
     if ((m = s.match(/^(\d+)% Concluído$/))) {
       return m[1] + (lang === 'en' ? '% complete' : '% completado');
@@ -617,7 +681,7 @@
     var box = document.getElementById('contrato-texto');
     if (!box) return;
     var el = document.getElementById('edras-aviso-idioma-contrato');
-    if (current === 'pt') { if (el) el.style.display = 'none'; return; }
+    if (current === 'pt') { if (el) el.remove(); return; }
     if (!el) {
       el = document.createElement('div');
       el.id = 'edras-aviso-idioma-contrato';
@@ -650,7 +714,7 @@
     bar.id = 'edras-idiomas';
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', 'Idioma / Language / Idioma');
-    bar.style.cssText = 'position:fixed;left:14px;bottom:14px;z-index:99999;display:flex;gap:2px;background:#070a12;border:1px solid rgba(234,243,254,.35);border-radius:999px;padding:3px;box-shadow:0 4px 16px rgba(0,0,0,.35);font-family:inherit;';
+    bar.style.cssText = 'position:fixed;left:14px;bottom:14px;z-index:2147483647;display:flex;gap:2px;background:#070a12;border:1px solid rgba(234,243,254,.35);border-radius:999px;padding:3px;box-shadow:0 4px 16px rgba(0,0,0,.35);font-family:inherit;';
     LANGS.forEach(function (l) {
       var b = document.createElement('button');
       b.type = 'button'; b.dataset.lang = l; b.textContent = l.toUpperCase();
