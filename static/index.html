@@ -47,7 +47,7 @@
 
     /* TELA DE LOGIN DEDICADA COM TERMO LGPD — fundo na cor do site
        (#070a12, com o mesmo brilho dourado/roxo do hero do site). */
-    #tela-login, #tela-troca-senha {
+    #tela-login, #tela-troca-senha, #tela-dois-fatores {
       min-height: 100vh;
       display: flex;
       align-items: center;
@@ -433,6 +433,31 @@
   </div>
 
   <!-- ===================================================================== -->
+  <!-- 1b2. VERIFICAÇÃO EM 2 ETAPAS (senha certa, falta o código)            -->
+  <!-- Sem sessão até o código conferir: o desafio expira em 10 minutos.     -->
+  <!-- ===================================================================== -->
+  <div id="tela-dois-fatores" style="display:none;">
+    <div class="login-card">
+      <div style="text-align:center; margin-bottom:18px;">
+        <div class="login-lcadvisory">LcAdvisory</div>
+        <div class="brand" style="font-size:26px;">EDRAS <span>360°</span></div>
+        <p style="margin:6px 0 0 0; font-size:13px; color:var(--text-muted);">Senha conferida. Informe o código de verificação em 2 etapas do aplicativo autenticador, do e-mail ou um código de recuperação.</p>
+      </div>
+      <div style="margin-bottom:14px;">
+        <label class="label">Código de verificação</label>
+        <input type="text" id="dois-fatores-codigo" class="input" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" />
+      </div>
+      <button type="button" class="btn" style="width:100%; padding:12px; font-size:14px;" onclick="verificarCodigoDoisFatores()">
+        Confirmar e entrar
+      </button>
+      <div id="dois-fatores-erro" style="color:var(--red); font-size:12px; text-align:center; margin-top:10px;"></div>
+      <p style="text-align:center; font-size:12px; margin:10px 0 0 0;"><a href="#" id="dois-fatores-email-link" onclick="enviarCodigoEmailDoisFatores(event)" style="color:var(--accent); font-weight:600;">Enviar código por e-mail</a></p>
+      <p id="dois-fatores-email-motivo" style="text-align:center; font-size:12px; color:var(--text-muted); margin:8px 0 0 0;"></p>
+      <p style="text-align:center; font-size:12px; margin:10px 0 0 0;"><a href="#" onclick="cancelarDoisFatores(event)" style="color:var(--text-muted);">Voltar ao login</a></p>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
   <!-- 1c. PAGAMENTO PENDENTE (Compra Antecipada)                             -->
   <!-- Mostrada quando a empresa está no plano ANTECIPADO e o Pix de         -->
   <!-- R$ 30,00 ainda não foi confirmado: o painel NÃO abre até a            -->
@@ -486,11 +511,13 @@
         <span id="badge-ecossistema" class="badge badge-red" title="Ecossistema não confirmado: LcA-ERP e EDRAS 360° ainda não estão ligados para esta empresa.">LcA EDRAS 360</span>
         <span id="badge-plano" class="badge badge-blue" title="Plano do EDRAS 360°">Sem plano</span>
         <span id="badge-perfil-logado" class="badge badge-blue">Cliente</span>
+        <a class="btn-outline" href="/seguranca" style="text-decoration:none;">Segurança (2 etapas)</a>
         <button class="btn-outline" onclick="sairDoSistema()">Sair</button>
       </div>
     </header>
 
     <main class="container">
+      <div id="aviso-dois-fatores" style="display:none; background:#fef3c7; border:1px solid #f59e0b; color:#92400e; border-radius:10px; padding:12px 16px; margin-bottom:16px; font-size:14px;"></div>
 
       <!-- =================================================================== -->
       <!-- VISÃO EXCLUSIVA DO CLIENTE (ORGANIZADA EM 5 FICHÁRIOS)              -->
@@ -1445,6 +1472,7 @@
             <a class="btn" href="/static/sucessao-patrimonial.html" style="text-decoration:none;">Sucessão Patrimonial</a>
             <a class="btn" href="/static/planejamento-fiscal.html" style="text-decoration:none;">Planejamento Fiscal</a>
             <a class="btn" href="/notificacoes" style="text-decoration:none;">Notificações</a>
+            <a class="btn" href="/seguranca" style="text-decoration:none;">Segurança (2 etapas)</a>
           </div>
         </div>
 
@@ -1537,9 +1565,24 @@
           body: JSON.stringify({ email, senha, password: senha, lgpd_aceite: true })
         });
         const data = await res.json();
+        /* 2 etapas: senha certa, mas ainda sem sessão/token — a tela
+           pede o código e só depois o login se completa. */
+        if (data.dois_fatores_requerido) {
+          desafioDoisFatores = data.desafio;
+          document.getElementById('login-senha').value = '';
+          mostrarTelaDoisFatores(data.metodos || {});
+          return;
+        }
+        if (data.dois_fatores_pendente) {
+          window.location.href = '/seguranca';
+          return;
+        }
         if (!res.ok || !(data.token || data.access_token)) {
           erroEl.innerText = data.erro || 'E-mail ou senha inválidos.';
           return;
+        }
+        if (data.dois_fatores_aviso) {
+          sessionStorage.setItem('edras_2fa_aviso', JSON.stringify(data.dois_fatores_aviso));
         }
         localStorage.setItem('edras_token', data.token || data.access_token);
         /* A visão (ADMIN ou CLIENTE) vem do papel retornado pelo servidor
@@ -1582,6 +1625,7 @@
       }
       if (!role) {
         document.getElementById('tela-login').style.display = 'flex';
+        document.getElementById('tela-dois-fatores').style.display = 'none';
         document.getElementById('tela-troca-senha').style.display = 'none';
         document.getElementById('tela-pagamento-pendente').style.display = 'none';
         document.getElementById('app-shell').style.display = 'none';
@@ -1589,8 +1633,10 @@
       }
 
       document.getElementById('tela-login').style.display = 'none';
+      document.getElementById('tela-dois-fatores').style.display = 'none';
       document.getElementById('tela-troca-senha').style.display = 'none';
       document.getElementById('tela-pagamento-pendente').style.display = 'none';
+      mostrarAvisoDoisFatores();
       document.getElementById('lgpd-data-registro').innerText = localStorage.getItem('edras_lgpd_data') || new Date().toLocaleString('pt-BR');
       atualizarSeloEcossistema();
 
@@ -1772,6 +1818,108 @@
     function sairDaTrocaSenha(ev) {
       if (ev) ev.preventDefault();
       sairDoSistema();
+    }
+
+    // =========================================================================
+    // 1c2. VERIFICAÇÃO EM 2 ETAPAS (desafio após a senha)
+    // =========================================================================
+    let desafioDoisFatores = null;
+
+    function mostrarTelaDoisFatores(metodos) {
+      document.getElementById('tela-login').style.display = 'none';
+      document.getElementById('app-shell').style.display = 'none';
+      document.getElementById('tela-troca-senha').style.display = 'none';
+      document.getElementById('tela-pagamento-pendente').style.display = 'none';
+      document.getElementById('tela-dois-fatores').style.display = 'flex';
+      document.getElementById('dois-fatores-erro').innerText = '';
+      document.getElementById('dois-fatores-codigo').value = '';
+      const linkEmail = document.getElementById('dois-fatores-email-link');
+      const motivo = document.getElementById('dois-fatores-email-motivo');
+      if (metodos.email) {
+        linkEmail.style.display = '';
+        motivo.innerText = '';
+      } else {
+        linkEmail.style.display = 'none';
+        motivo.innerText = metodos.email_motivo || '';
+      }
+      document.getElementById('dois-fatores-codigo').focus();
+    }
+
+    async function verificarCodigoDoisFatores() {
+      const codigo = document.getElementById('dois-fatores-codigo').value.trim();
+      const erroEl = document.getElementById('dois-fatores-erro');
+      erroEl.innerText = '';
+      if (!codigo) { erroEl.innerText = 'Informe o código de verificação.'; return; }
+      try {
+        const res = await fetch('/api/seguranca/desafio/verificar', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ desafio: desafioDoisFatores, codigo: codigo })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          erroEl.innerText = data.erro || 'Código inválido. Confira e tente novamente.';
+          return;
+        }
+        desafioDoisFatores = null;
+        const email = (data.usuario && data.usuario.email) || document.getElementById('login-email').value.trim();
+        if (data.token || data.access_token) {
+          localStorage.setItem('edras_token', data.token || data.access_token);
+        }
+        const roleServidor = (data.usuario && data.usuario.role) ? String(data.usuario.role).toUpperCase() : '';
+        var visaoLogin = ['ADMIN', 'SUPERADMIN', 'CONSULTOR'].includes(roleServidor) ? 'ADMIN' : 'CLIENTE';
+        localStorage.setItem('edras_role', visaoLogin);
+        localStorage.setItem('edras_email', email);
+        localStorage.setItem('edras_lgpd_aceite', 'ATIVO');
+        localStorage.setItem('edras_lgpd_data', new Date().toLocaleString('pt-BR'));
+        if (data.troca_obrigatoria) {
+          localStorage.setItem('edras_troca_obrigatoria', '1');
+          document.getElementById('tela-dois-fatores').style.display = 'none';
+          mostrarTelaTrocaSenha();
+          return;
+        }
+        aplicarSessaoNaTela();
+      } catch (e) {
+        erroEl.innerText = 'Não foi possível validar o código. Tente novamente.';
+      }
+    }
+
+    async function enviarCodigoEmailDoisFatores(ev) {
+      if (ev) ev.preventDefault();
+      const erroEl = document.getElementById('dois-fatores-erro');
+      try {
+        const res = await fetch('/api/seguranca/desafio/email', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ desafio: desafioDoisFatores })
+        });
+        const data = await res.json().catch(() => ({}));
+        erroEl.style.color = res.ok ? 'var(--green, #15803d)' : 'var(--red)';
+        erroEl.innerText = data.mensagem || data.erro || 'Não foi possível enviar o código.';
+      } catch (e) {
+        erroEl.innerText = 'Não foi possível enviar o código. Tente novamente.';
+      }
+    }
+
+    function cancelarDoisFatores(ev) {
+      if (ev) ev.preventDefault();
+      desafioDoisFatores = null;
+      document.getElementById('tela-dois-fatores').style.display = 'none';
+      document.getElementById('tela-login').style.display = 'flex';
+    }
+
+    function mostrarAvisoDoisFatores() {
+      const box = document.getElementById('aviso-dois-fatores');
+      if (!box) return;
+      let aviso = null;
+      try { aviso = JSON.parse(sessionStorage.getItem('edras_2fa_aviso') || 'null'); } catch (e) {}
+      if (!aviso || !aviso.exigido) { box.style.display = 'none'; return; }
+      const prazo = aviso.prazo_ate ? new Date(aviso.prazo_ate).toLocaleDateString('pt-BR') : '';
+      box.innerHTML = 'Sua empresa exige a verificação em 2 etapas' +
+        (prazo ? ' até ' + prazo : '') +
+        '. <a href="/seguranca" style="font-weight:700;">Ativar agora em Segurança</a>' +
+        (aviso.aviso ? ' — ' + aviso.aviso : '');
+      box.style.display = 'block';
     }
 
     // =========================================================================

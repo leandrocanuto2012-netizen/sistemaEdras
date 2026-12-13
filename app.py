@@ -74,6 +74,32 @@ def extrair_contexto_usuario():
     return None
 
 
+# Sessão restrita: empresa exigiu 2FA, o prazo venceu e o usuário ainda
+# não ativou. Ele entra só para ativar (rotas de segurança + sair +
+# estado da sessão); o resto responde 403 até ativar. Quem não está
+# sob exigência nunca cai aqui.
+ROTAS_SESSAO_RESTRITA_2FA = (
+    "/api/seguranca/", "/api/logout", "/api/saas/logout",
+    "/api/saas/sessao",
+)
+
+
+def _sessao_restrita_2fa_bloqueia():
+    if not session.get("dois_fatores_pendente"):
+        return False
+    return not request.path.startswith(ROTAS_SESSAO_RESTRITA_2FA)
+
+
+def _resposta_sessao_restrita_2fa():
+    return jsonify({
+        "erro": "Sua empresa exige a verificação em 2 etapas. "
+                "Ative em Segurança para continuar.",
+        "dois_fatores_pendente": True,
+        "redirect": "/seguranca",
+        "status": 403,
+    }), 403
+
+
 def login_required_api(fn):
     @wraps(fn)
     def wrapper(*args, **kwargs):
@@ -82,6 +108,8 @@ def login_required_api(fn):
         ctx = extrair_contexto_usuario()
         if not ctx:
             return jsonify({"erro": "Não autenticado", "status": 401}), 401
+        if _sessao_restrita_2fa_bloqueia():
+            return _resposta_sessao_restrita_2fa()
         request.usuario_ctx = ctx
         return fn(*args, **kwargs)
     return wrapper
@@ -102,14 +130,23 @@ def admin_required_api(fn):
             return jsonify({"erro": "Não autenticado", "status": 401}), 401
         if (ctx.get("role") or "").upper() not in ROLES_ADM:
             return jsonify({"erro": "Acesso restrito ao administrador.", "status": 403}), 403
+        if _sessao_restrita_2fa_bloqueia():
+            return _resposta_sessao_restrita_2fa()
         request.usuario_ctx = ctx
         return fn(*args, **kwargs)
     return wrapper
 
 
+def registrar_token(ctx):
+    token = secrets.token_urlsafe(32)
+    TOKENS_ATIVOS[token] = ctx
+    return token
+
+
 app.config["LOGIN_REQUIRED_API"] = login_required_api
 app.config["ADMIN_REQUIRED_API"] = admin_required_api
 app.config["GET_DB"] = get_db
+app.config["REGISTRAR_TOKEN"] = registrar_token
 
 
 @app.route("/")
@@ -337,11 +374,7 @@ def api_login():
     # Import preguiçoso: sem o blueprint, o login segue como antes.
     troca_obrigatoria = False
     if senha_ok:
-        try:
-            from routes.routes_recuperacao import cancelar_temporarias_aprovadas
-            cancelar_temporarias_aprovadas(usuario_id)
-        except Exception:
-            pass
+        pass  # temporárias só cancelam depois da 2ª etapa (se houver)
     else:
         try:
             from routes.routes_recuperacao import senha_temporaria_confere
@@ -354,21 +387,64 @@ def api_login():
     empresa_id = str(user_row.get("empresa_id") or "")
     role = user_row.get("role") or user_row.get("perfil") or "ADMIN"
 
+    # Verificação em 2 etapas: senha certa de quem ativou NÃO cria
+    # sessão nem token — nasce um desafio pendente e a tela pede o
+    # código. Sob exigência vencida sem 2FA, a sessão nasce restrita
+    # à tela de ativação. Quem não ativou (e não está sob exigência
+    # vencida) entra como hoje. Falha ao ler o estado do 2FA responde
+    # 503 sem sessão: nunca pula a 2ª etapa em silêncio.
+    try:
+        from routes.routes_dois_fatores import decisao_apos_senha, \
+            resposta_desafio
+        decisao = decisao_apos_senha(user_row, email, role,
+                                     troca_obrigatoria, "api_login")
+    except Exception as e:
+        app.logger.warning(f"Aviso ao conferir 2FA no login: {e}")
+        return jsonify({"erro": "Não foi possível validar o acesso. Tente novamente mais tarde."}), 503
+    if decisao["tipo"] == "desafio":
+        session.clear()
+        return jsonify(resposta_desafio(decisao)), 200
+
+    if senha_ok:
+        try:
+            from routes.routes_recuperacao import cancelar_temporarias_aprovadas
+            cancelar_temporarias_aprovadas(usuario_id)
+        except Exception:
+            pass
+
+    session.clear()
     session.permanent = True
     session["usuario_id"] = usuario_id
     session["empresa_id"] = empresa_id
     session["email"] = email
     session["role"] = role
 
-    token = secrets.token_urlsafe(32)
-    TOKENS_ATIVOS[token] = {
+    if decisao["tipo"] == "pendente":
+        session["dois_fatores_pendente"] = True
+        return jsonify({
+            "ok": True,
+            "token": None,
+            "access_token": None,
+            "dois_fatores_pendente": True,
+            "exigencia": decisao["exigencia"],
+            "redirect": "/seguranca",
+            "troca_obrigatoria": troca_obrigatoria,
+            "usuario": {
+                "id": usuario_id,
+                "email": email,
+                "empresa_id": empresa_id,
+                "role": role,
+            },
+        }), 200
+
+    token = registrar_token({
         "usuario_id": usuario_id,
         "empresa_id": empresa_id,
         "email": email,
         "role": role,
-    }
+    })
 
-    return jsonify({
+    resposta = {
         "ok": True,
         "token": token,
         "access_token": token,
@@ -379,7 +455,10 @@ def api_login():
             "empresa_id": empresa_id,
             "role": role,
         },
-    }), 200
+    }
+    if decisao["tipo"] == "aviso":
+        resposta["dois_fatores_aviso"] = decisao["exigencia"]
+    return jsonify(resposta), 200
 
 
 @app.route("/api/logout", methods=["POST"])
@@ -476,6 +555,15 @@ try:
     app.register_blueprint(notificacoes_bp)
 except Exception as e:
     app.logger.error(f"Falha ao registrar routes_notificacoes: {e}")
+
+try:
+    # Verificação em 2 etapas (2FA): TOTP + código por e-mail (só com
+    # SMTP) + códigos de recuperação; desafio no login sem sessão até
+    # a 2ª etapa e exigência da empresa com prazo.
+    from routes.routes_dois_fatores import dois_fatores_bp
+    app.register_blueprint(dois_fatores_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_dois_fatores: {e}")
 
 try:
     # Bootstrap seguro do administrador: só age se ADMIN_BOOTSTRAP_EMAIL

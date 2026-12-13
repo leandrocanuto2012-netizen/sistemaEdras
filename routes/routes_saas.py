@@ -636,12 +636,45 @@ def login_saas():
         return jsonify({"ok": False, "erro": "E-mail ou senha inválidos."}), 401
 
     role = user_row.get("role") or user_row.get("perfil") or "ADMIN_CLIENTE"
+    # Verificação em 2 etapas (mesma regra do /api/login): senha certa
+    # de quem ativou NÃO cria sessão — desafio pendente pede o código.
+    # Exigência vencida sem 2FA: sessão restrita à tela de ativação.
+    try:
+        from routes.routes_dois_fatores import decisao_apos_senha, \
+            resposta_desafio
+        decisao = decisao_apos_senha(user_row, email, role, False,
+                                     "saas_login")
+    except Exception as e:
+        current_app.logger.warning(
+            "Aviso ao conferir 2FA no login SaaS: %s" % e)
+        return jsonify({"ok": False, "erro": "Não foi possível validar o acesso. Tente novamente mais tarde."}), 503
+    if decisao["tipo"] == "desafio":
+        session.clear()
+        corpo = resposta_desafio(decisao)
+        corpo["ok"] = False
+        return jsonify(corpo), 200
+    session.clear()
     session.permanent = True
     session["usuario_id"] = str(user_row.get("id"))
     session["empresa_id"] = str(user_row.get("empresa_id") or "")
     session["email"] = email
     session["role"] = role
-    return jsonify({
+    if decisao["tipo"] == "pendente":
+        session["dois_fatores_pendente"] = True
+        return jsonify({
+            "ok": True,
+            "dois_fatores_pendente": True,
+            "exigencia": decisao["exigencia"],
+            "usuario": {
+                "id": str(user_row.get("id")),
+                "email": email,
+                "empresa_id": str(user_row.get("empresa_id") or ""),
+                "role": role,
+                "perfil": role,
+            },
+            "redirect": "/seguranca",
+        }), 200
+    resposta = {
         "ok": True,
         "usuario": {
             "id": str(user_row.get("id")),
@@ -651,7 +684,10 @@ def login_saas():
             "perfil": role,
         },
         "redirect": "/entrar",
-    }), 200
+    }
+    if decisao["tipo"] == "aviso":
+        resposta["dois_fatores_aviso"] = decisao["exigencia"]
+    return jsonify(resposta), 200
 
 
 @saas_bp.route("/api/saas/logout", methods=["POST", "OPTIONS"])
@@ -719,6 +755,8 @@ def status_sessao():
             and assinatura.get("status") == "AGUARDANDO_PAGAMENTO"
         ),
         "nivel_confianca": nivel_confianca,
+        "dois_fatores_pendente": bool(
+            session.get("dois_fatores_pendente")),
     }), 200
 
 

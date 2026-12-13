@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Segurança — Verificação em 2 etapas — EDRAS 360°</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#070a12">
+<style>
+:root{--bg:#070a12;--panel:#111827;--gold:#c7a66a;--text:#f4f1e9;--muted:#a7aab4;--line:#2a2f3d;--erro:#ff9d9d;--ok:#8fe3a8}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#1d2742 0%,var(--bg) 55%);font-family:Inter,Segoe UI,Arial,sans-serif;color:var(--text);min-height:100vh;padding:28px 16px 90px}
+.wrap{width:min(100%,720px);margin:0 auto}
+h1{font-size:26px;margin:0 0 6px;color:#e6d2a8}
+.sub{color:var(--muted);line-height:1.55;margin:0 0 20px}
+.card{background:rgba(17,24,39,.94);border:1px solid var(--line);border-radius:18px;padding:22px;margin:16px 0}
+.card h2{font-size:17px;margin:0 0 12px}
+label.campo{display:block;font-size:13px;color:#c9cbd2;margin:14px 0 6px}
+input[type=password],input[type=text],input[type=number]{width:100%;padding:12px 14px;border:1px solid #394052;border-radius:10px;background:#0b1020;color:#fff;outline:none}
+input:focus{border-color:var(--gold)}
+.check{display:flex;gap:10px;align-items:flex-start;margin:10px 0;cursor:pointer;line-height:1.45}
+.check input{margin-top:3px;accent-color:var(--gold);width:17px;height:17px;flex-shrink:0}
+.check small{display:block;color:var(--muted)}
+button{border:0;border-radius:10px;padding:13px 18px;font-weight:800;cursor:pointer;font-size:14px}
+.primary{background:linear-gradient(100deg,#9a743c,#d8bd85);color:#16120a;width:100%}
+.secundario{background:transparent;border:1px solid var(--line);color:var(--text)}
+.perigo{background:transparent;border:1px solid #7f2d2d;color:#ffb4b4}
+.acoes{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.aviso{border:1px dashed var(--gold);border-radius:12px;padding:12px 14px;color:#e9d5ad;font-size:13px;line-height:1.55;margin-top:14px}
+#msg{font-size:14px;min-height:20px;margin:12px 0}
+#msg.erro{color:var(--erro)}#msg.ok{color:var(--ok)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600}
+.voltar{color:var(--gold);text-decoration:none;font-size:14px}
+.qr{background:#fff;border-radius:12px;padding:12px;display:inline-block;line-height:0}
+.qr svg{max-width:100%;height:auto}
+.chave{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:17px;letter-spacing:1px;background:#0b1020;border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center;word-break:break-all}
+.codigos{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:16px;line-height:2;background:#0b1020;border:1px solid var(--gold);border-radius:12px;padding:16px;text-align:center}
+.estado{font-size:15px;line-height:1.6}
+.oculto{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="voltar" href="/entrar">← Voltar ao EDRAS 360°</a>
+  <h1>Segurança — Verificação em 2 etapas</h1>
+  <p class="sub">Além da senha, o login passa a pedir um código do aplicativo autenticador no seu celular. Quem não ativar continua entrando como hoje — a não ser que o administrador da sua empresa exija, com prazo.</p>
+  <div id="msg" role="status"></div>
+  <div class="aviso oculto" id="aviso-exigencia"></div>
+
+  <div class="card">
+    <h2>Sua conta</h2>
+    <p class="estado" id="estado">Carregando…</p>
+    <p class="sub" id="estado-detalhe" style="font-size:13px;margin:0"></p>
+  </div>
+
+  <div class="card oculto" id="card-ativar">
+    <h2>Ativar a verificação em 2 etapas</h2>
+    <p class="sub">Passo 1: confirme sua senha para gerar o QR Code.</p>
+    <label class="campo" for="ativar-senha">Sua senha</label>
+    <input type="password" id="ativar-senha" autocomplete="current-password">
+    <div class="acoes">
+      <button class="primary" id="btn-iniciar" type="button">Gerar QR Code</button>
+    </div>
+    <div id="box-qr" class="oculto">
+      <p class="sub" style="margin-top:18px">Passo 2: leia o QR Code com o aplicativo autenticador (Google Authenticator, Microsoft Authenticator ou outro). Sem câmera, digite a chave manualmente no aplicativo.</p>
+      <div style="text-align:center"><span class="qr" id="qr"></span></div>
+      <label class="campo">Chave manual</label>
+      <div class="chave" id="chave-manual"></div>
+      <p class="sub" style="margin-top:18px">Passo 3: digite o código de 6 dígitos que o aplicativo mostra e confirme.</p>
+      <label class="campo" for="ativar-codigo">Código do aplicativo</label>
+      <input type="text" id="ativar-codigo" inputmode="numeric" autocomplete="one-time-code" placeholder="000000">
+      <label class="check" style="margin-top:16px"><input type="checkbox" id="ativar-email" checked>
+        <span>Também aceitar código por e-mail<small id="ativar-email-motivo">Receber o código no e-mail da conta quando não estiver com o celular.</small></span></label>
+      <div class="acoes">
+        <button class="primary" id="btn-ativar" type="button">Confirmar e ativar</button>
+      </div>
+    </div>
+    <div id="box-recuperacao" class="oculto">
+      <p class="sub" style="margin-top:18px"><strong>Guarde estes códigos de recuperação em lugar seguro.</strong> Eles aparecem só agora, cada um vale uma única vez e é com eles que você entra se perder o celular.</p>
+      <div class="codigos" id="codigos-recuperacao"></div>
+      <div class="acoes">
+        <button class="secundario" id="btn-copiar-codigos" type="button">Copiar códigos</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card oculto" id="card-ativo">
+    <h2>Verificação em 2 etapas ativa</h2>
+    <label class="check"><input type="checkbox" id="metodo-email">
+      <span>Também aceitar código por e-mail<small id="metodo-email-motivo">Receber o código no e-mail da conta quando não estiver com o celular.</small></span></label>
+    <label class="campo" for="ativo-senha">Sua senha (para salvar o método, desativar ou gerar novos códigos)</label>
+    <input type="password" id="ativo-senha" autocomplete="current-password">
+    <div class="acoes">
+      <button class="secundario" id="btn-email-metodo" type="button">Salvar método por e-mail</button>
+    </div>
+    <label class="campo" for="ativo-codigo">Código atual (aplicativo, e-mail ou recuperação)</label>
+    <input type="text" id="ativo-codigo" autocomplete="one-time-code" placeholder="000000">
+    <div class="acoes">
+      <button class="secundario" id="btn-email-codigo" type="button">Enviar código por e-mail</button>
+      <button class="secundario" id="btn-regenerar" type="button">Gerar novos códigos de recuperação</button>
+      <button class="perigo" id="btn-desativar" type="button">Desativar a verificação em 2 etapas</button>
+    </div>
+    <div id="box-recuperacao2" class="oculto">
+      <p class="sub" style="margin-top:18px"><strong>Guarde estes códigos de recuperação em lugar seguro.</strong> Eles aparecem só agora, cada um vale uma única vez e os antigos não valem mais.</p>
+      <div class="codigos" id="codigos-recuperacao2"></div>
+      <div class="acoes">
+        <button class="secundario" id="btn-copiar-codigos2" type="button">Copiar códigos</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card oculto" id="card-exigencia">
+    <h2>Exigência para a empresa</h2>
+    <p class="sub">Como administrador, você pode exigir a verificação em 2 etapas de todos os usuários/funcionários da empresa. Antes do prazo, eles recebem aviso ao entrar; vencido o prazo, quem não ativou entra em sessão restrita a esta tela até ativar.</p>
+    <label class="check"><input type="checkbox" id="exigir">
+      <span>Exigir verificação em 2 etapas da empresa</span></label>
+    <label class="campo" for="prazo-dias">Prazo para ativar (dias; 0 = vale já)</label>
+    <input type="number" id="prazo-dias" min="0" max="90" value="7">
+    <label class="campo" for="exigencia-aviso">Aviso para a equipe (opcional)</label>
+    <input type="text" id="exigencia-aviso" maxlength="300" placeholder="Ex.: por segurança, ative até o fim do mês">
+    <div class="acoes">
+      <button class="primary" id="btn-exigencia" type="button">Salvar exigência</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Histórico de segurança</h2>
+    <div id="historico"><p class="sub">Carregando…</p></div>
+  </div>
+</div>
+
+<script src="/static/i18n.js"></script>
+<script>
+(function () {
+  'use strict';
+  var token = null;
+  try { token = localStorage.getItem('edras_token'); } catch (e) {}
+  function api(url, opts) {
+    opts = opts || {};
+    opts.credentials = 'include';
+    opts.headers = {'Content-Type': 'application/json'};
+    if (token) opts.headers['Authorization'] = 'Bearer ' + token;
+    return fetch(url, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (r.status === 401) { location.href = '/entrar'; throw new Error('nao-autenticado'); }
+        if (!r.ok) throw new Error(d.erro || 'Não foi possível concluir. Tente novamente.');
+        return d;
+      });
+    });
+  }
+  function mostrar(texto, tipo) {
+    var el = document.getElementById('msg');
+    el.textContent = texto || '';
+    el.className = tipo || '';
+  }
+  function dataBR(iso) {
+    if (!iso) return '';
+    try { return new Date(iso).toLocaleString('pt-BR'); } catch (e) { return iso; }
+  }
+  var ROTULOS = {
+    ativacao_iniciada: 'Ativação iniciada', ativado: 'Verificação em 2 etapas ativada',
+    ativacao_codigo_errado: 'Código errado na ativação', desativado: 'Verificação em 2 etapas desativada',
+    desativar_senha_errada: 'Senha errada ao desativar', desativar_codigo_errado: 'Código errado ao desativar',
+    desafio_criado: 'Login pediu a 2ª etapa', segunda_etapa_ok: '2ª etapa conferida',
+    falha_segunda_etapa: 'Código errado no login', recuperacao_usada: 'Código de recuperação usado',
+    recuperacao_regenerada: 'Novos códigos de recuperação', codigo_email_enviado: 'Código enviado por e-mail',
+    metodo_email_alterado: 'Método por e-mail alterado',
+    exigencia_definida: 'Exigência definida para a empresa', exigencia_removida: 'Exigência removida'
+  };
+  function preencher(d) {
+    var estado = document.getElementById('estado');
+    var detalhe = document.getElementById('estado-detalhe');
+    if (d.ativo) {
+      estado.textContent = 'Verificação em 2 etapas ATIVA nesta conta.';
+      detalhe.textContent = 'Ativada em ' + dataBR(d.ativado_em) +
+        '. Códigos de recuperação restantes: ' + d.recuperacao_restantes + '.' +
+        (d.bloqueado_ate ? ' Bloqueada até ' + dataBR(d.bloqueado_ate) + ' por tentativas erradas.' : '');
+    } else {
+      estado.textContent = 'Verificação em 2 etapas ainda não ativada nesta conta.';
+      detalhe.textContent = 'Ative abaixo para o login pedir também o código do aplicativo.';
+    }
+    document.getElementById('card-ativar').classList.toggle('oculto', d.ativo);
+    document.getElementById('card-ativo').classList.toggle('oculto', !d.ativo);
+    document.getElementById('card-exigencia').classList.toggle('oculto', !d.pode_exigir);
+    document.getElementById('metodo-email').checked = !!d.metodo_email;
+    if (!d.email_disponivel) {
+      document.getElementById('ativar-email').checked = false;
+      document.getElementById('ativar-email-motivo').textContent = d.email_motivo;
+      document.getElementById('metodo-email-motivo').textContent = d.email_motivo;
+    }
+    var ex = d.exigencia || {};
+    var aviso = document.getElementById('aviso-exigencia');
+    if (ex.exigido && !d.ativo) {
+      aviso.classList.remove('oculto');
+      aviso.textContent = (ex.pendente
+        ? 'Sua empresa exige a verificação em 2 etapas e o prazo já venceu: ative agora para liberar o acesso completo. '
+        : 'Sua empresa exige a verificação em 2 etapas' +
+          (ex.prazo_ate ? ' até ' + dataBR(ex.prazo_ate) : '') + '. Ative para não ficar restrito depois do prazo. ') +
+        (ex.aviso || '');
+    } else {
+      aviso.classList.add('oculto');
+    }
+    if (d.pode_exigir) {
+      document.getElementById('exigir').checked = !!ex.exigido;
+      if (ex.aviso) document.getElementById('exigencia-aviso').value = ex.aviso;
+    }
+    var hist = document.getElementById('historico');
+    if (!d.historico || !d.historico.length) {
+      hist.innerHTML = '<p class="sub">Nenhum evento ainda.</p>';
+    } else {
+      var html = '<table><tr><th>Quando</th><th>Evento</th></tr>';
+      d.historico.forEach(function (h) {
+        html += '<tr><td>' + dataBR(h.criado_em) + '</td><td>' +
+          (ROTULOS[h.evento] || h.evento) + '</td></tr>';
+      });
+      hist.innerHTML = html + '</table>';
+    }
+  }
+  function carregar() {
+    return api('/api/seguranca/status').then(preencher).catch(function (e) {
+      if (e.message !== 'nao-autenticado') mostrar(e.message, 'erro');
+    });
+  }
+  function mostrarCodigos(idBox, idCodigos, codigos) {
+    document.getElementById(idCodigos).innerHTML =
+      codigos.map(function (c) { return c; }).join('<br>');
+    document.getElementById(idBox).classList.remove('oculto');
+  }
+  document.getElementById('btn-iniciar').addEventListener('click', async function () {
+    try {
+      var d = await api('/api/seguranca/iniciar', {method: 'POST', body: JSON.stringify({
+        senha: document.getElementById('ativar-senha').value})});
+      document.getElementById('qr').innerHTML = d.qr_svg;
+      document.getElementById('chave-manual').textContent = d.chave_manual;
+      if (!d.email_disponivel) {
+        document.getElementById('ativar-email').checked = false;
+        document.getElementById('ativar-email-motivo').textContent = d.email_motivo;
+      }
+      document.getElementById('box-qr').classList.remove('oculto');
+      mostrar(d.mensagem, 'ok');
+    } catch (e) { if (e.message !== 'nao-autenticado') mostrar(e.message, 'erro'); }
+  });
+  document.getElementById('btn-ativar').addEventListener('click', async function () {
+    try {
+      var d = await api('/api/seguranca/ativar', {method: 'POST', body: JSON.stringify({
+        codigo: document.getElementById('ativar-codigo').value,
+        usar_email: document.getElementById('ativar-email').checked})});
+      mostrarCodigos('box-recuperacao', 'codigos-recuperacao', d.codigos_recuperacao);
+      mostrar(d.mensagem, 'ok');
+      carregar();
+    } catch (e) { if (e.message !== 'nao-autenticado') mostrar(e.message, 'erro'); }
+  });
+  function copiar(id) {
+    var texto = document.getElementById(id).innerText;
+    if (navigator.clipboard) navigator.clipboard.writeText(texto);
+    mostrar('Códigos copiados. Guarde em lugar seguro.', 'ok');
+  }
+  document.getElementById('btn-copiar-codigos').addEventListener('click', function () { copiar('codigos-recuperacao'); });
+  document.getElementById('btn-copiar-codigos2').addEventListener('click', function () { copiar('codigos-recuperacao2'); });
+  document.getElementById('btn-email-metodo').addEventListener('click', async function () {
+    try {
+      var d = await api('/api/seguranca/email-metodo', {method: 'POST', body: JSON.stringify({
+        senha: document.getElementById('ativo-senha').value,
+        usar_email: document.getElementById('metodo-email').checked})});
+      mostrar(d.mensagem, 'ok'); carregar();
+    } catch (e) { if (e.message !== 'nao-autenticado') mostrar(e.message, 'erro'); }
+  });
+  document.getElementById('btn-email-codigo').addEventListener('click', async function () {
+    try {
+      var d = await api('/api/seguranca/email-codigo', {method: 'POST', body: '{}'});
+      mostrar(d.mensagem, 'ok');
+    } catch (e) { if (e.message !== 'nao-autenticado') mostrar(e.message, 'erro'); }
+  });
+  document.getElementById('btn-regenerar').addEventListener('click', async function () {
+    try {
+      var d = await api('/api/seguranca/recuperacao/regenerar', {method: 'POST', body: JSON.stringify({
+        senha: document.getElementById('ativo-senha').value,
+        codigo: document.getElementById('ativo-codigo').value})});
+      mostrarCodigos('box-recuperacao2', 'codigos-recuperacao2', d.codigos_recuperacao);
+      mostrar(d.mensagem, 'ok'); carregar();
+    } catch (e) { if (e.message !== 'nao-autenticado') mostrar(e.message, 'erro'); }
+  });
+  document.getElementById('btn-desativar').addEventListener('click', async function () {
+    if (!confirm('Desativar a verificação em 2 etapas? O login volta a pedir só a senha.')) return;
+    try {
+      var d = await api('/api/seguranca/desativar', {method: 'POST', body: JSON.stringify({
+        senha: document.getElementById('ativo-senha').value,
+        codigo: document.getElementById('ativo-codigo').value})});
+      mostrar(d.mensagem, 'ok'); carregar();
+    } catch (e) { if (e.message !== 'nao-autenticado') mostrar(e.message, 'erro'); }
+  });
+  document.getElementById('btn-exigencia').addEventListener('click', async function () {
+    try {
+      var d = await api('/api/seguranca/exigencia', {method: 'POST', body: JSON.stringify({
+        exigir: document.getElementById('exigir').checked,
+        prazo_dias: parseInt(document.getElementById('prazo-dias').value || '0', 10),
+        aviso: document.getElementById('exigencia-aviso').value})});
+      mostrar(d.mensagem, 'ok'); carregar();
+    } catch (e) { if (e.message !== 'nao-autenticado') mostrar(e.message, 'erro'); }
+  });
+  carregar();
+})();
+</script>
+</body>
+</html>

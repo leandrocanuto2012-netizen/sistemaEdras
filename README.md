@@ -188,6 +188,14 @@ O cliente (ou o admin, para uma empresa) gera uma **chave de API própria** para
 
 Recuperação mediada pelo administrador (`routes/routes_recuperacao.py`): o cliente solicita, o admin gera uma **senha temporária de uso único, válida por 24h**, mostrada uma única vez ao admin para repassar ao cliente, que é obrigado a trocá-la no primeiro acesso. A tabela de recuperação se cria sozinha na primeira utilização.
 
+## Verificação em 2 etapas (2FA)
+
+Na tela `/seguranca` (link **Segurança (2 etapas)** no topo do aplicativo e no console do administrador), cada usuário — cliente ou admin — ativa a verificação em 2 etapas na própria conta: confirma a senha, lê o **QR Code** (gerado no servidor como SVG, sem binário no repositório e sem enviar o segredo para fora) com o aplicativo autenticador ou digita a chave manual, e confirma com o código de 6 dígitos. Os **códigos de recuperação** de uso único aparecem uma vez e ficam guardados só como hash. Quem não ativar entra como hoje.
+
+No login (`/api/login` e `/api/saas/login`), senha correta de quem ativou **não cria sessão nem token**: nasce um desafio pendente (10 minutos) e a tela pede o código — aplicativo autenticador (TOTP), **código por e-mail** (só quando o SMTP do ambiente está configurado e o método está ligado na conta; sem SMTP a opção aparece indisponível com o motivo, nunca finge envio) ou código de recuperação. Código errado, expirado ou já usado é recusado; 5 erros bloqueiam a 2ª etapa por 15 minutos; a sessão só nasce após a 2ª etapa. **Desativar** e gerar novos códigos de recuperação exigem senha + código atual.
+
+O administrador da empresa pode **exigir** a verificação em 2 etapas dos usuários/funcionários, com prazo (0–90 dias) e aviso: antes do prazo é aviso ao entrar; vencido, quem não ativou entra em sessão restrita à tela de ativação (conduz a ativar, sem trancar fora). O segredo do autenticador fica cifrado no banco (chave de `DOIS_FATORES_CHAVE_CIFRA` quando definida, senão da `SECRET_KEY`); auditoria de ativar/desativar/falhas/recuperação/exigência em tabelas próprias criadas sozinhas no primeiro uso (`sql/13-dois-fatores.sql` tem o mesmo DDL). Detalhes em `docs/DOIS_FATORES.md`; teste local `python3 scripts/teste_dois_fatores.py`.
+
 ## Nível de Confiança — Bronze / Prata / Ouro
 
 O nível mede o quanto o cliente está conectado ao EDRAS 360° — calculado a partir dos dados, nunca escolhido manualmente (regras em `services/nivel_confianca.py`):
@@ -237,14 +245,16 @@ O `app.py` fica na raiz e o Render sobe com gunicorn. Os módulos Python ficam e
 │   ├── routes_recuperacao.py # Recuperação de senha mediada pelo admin
 │   ├── routes_conector_ia.py # Conector para IAs/ferramentas (chave por empresa/usuário, liberação por funcionário, revogar um/todos, webhooks HMAC anti-SSRF com fila/retry, auditoria)
 │   ├── routes_whatsapp.py    # Bot de WhatsApp operacional (webhook e qualificação de lead)
-│   └── routes_notificacoes.py # Configuração de notificações (tela e APIs, exigem login)
+│   ├── routes_notificacoes.py # Configuração de notificações (tela e APIs, exigem login)
+│   └── routes_dois_fatores.py # Verificação em 2 etapas (tela /seguranca, desafio no login, exigência)
 ├── models/                   # Modelos SQLAlchemy legados (só scripts de manutenção)
 │   └── models.py             # Empresa, Usuario, Plano, Assinatura (scripts/init_db e create_superadmin)
 ├── services/                 # Serviços (pacote)
 │   ├── saas.py               # Catálogo de planos (EDRAS360, ANTECIPADO)
 │   ├── pix_automatico.py     # Pix Automático e pagamento Pix único via provedor de pagamento
 │   ├── validacao.py          # Validação estrita das superfícies públicas (tipos, documento, LGPD)
-│   └── notificacoes.py       # Preferências, opt-in, envio e auditoria de notificações
+│   ├── notificacoes.py       # Preferências, opt-in, envio e auditoria de notificações
+│   └── dois_fatores.py       # Núcleo puro do 2FA: TOTP, cifra do segredo, recuperação, QR em SVG
 ├── scripts/                  # Scripts de manutenção (pacote; rodar a partir da raiz: python -m scripts.*)
 │   ├── seed_cerebro_edras.py # Seed do "cérebro" EDRAS
 │   ├── init_db.py            # Criação inicial do banco
@@ -257,6 +267,7 @@ O `app.py` fica na raiz e o Render sobe com gunicorn. Os módulos Python ficam e
 └── docs/                     # Documentação
     ├── WHATSAPP_BOT.md           # Bot de WhatsApp: roteiro, webhook e checklist da Meta
     ├── NOTIFICACOES.md           # Notificações: canais, eventos, opt-in e configuração de envio
+    ├── DOIS_FATORES.md           # Verificação em 2 etapas: ativação, login, exigência e ambiente
     ├── DEPLOY_RENDER_SUPABASE.md
     ├── MIGRACAO_SUPABASE_PAGAMENTO.md
     ├── SECURITY.md
@@ -276,7 +287,9 @@ O `app.py` fica na raiz e o Render sobe com gunicorn. Os módulos Python ficam e
 8. `sql/08-pagamentos-antecipado.sql` — pagamentos da Compra Antecipada.
 9. `sql/09-whatsapp-conversas.sql` — conversas do bot de WhatsApp.
 10. `sql/10-ponte-erp-vinculos.sql` — vínculos da ponte LcA-ERP → EDRAS.
-11. `sql/12-notificacoes.sql` — preferências e registros de notificações (também se criam sozinhos no primeiro uso).
+11. `sql/11-conector-ia.sql` — chaves, liberações, webhooks e auditoria do conector para IAs (também se criam sozinhos no primeiro uso).
+12. `sql/12-notificacoes.sql` — preferências e registros de notificações (também se criam sozinhos no primeiro uso).
+13. `sql/13-dois-fatores.sql` — verificação em 2 etapas: segredo cifrado, recuperação (hash), desafios, exigências e auditoria (também se criam sozinhos no primeiro uso).
 
 Várias tabelas também se criam sozinhas na primeira utilização (configurações, recuperação), tolerando a janela entre deploy e migração.
 
@@ -285,6 +298,7 @@ Várias tabelas também se criam sozinhas na primeira utilização (configuraç�
 - `site.html` — site público (rotas `/` e `/site`). Logo LC e foto do consultor embutidas como data URI. No topo: botões **Entrar no EDRAS 360** e **Minha conta**, que abrem o login já com o perfil selecionado, botão de WhatsApp e seletor de idioma.
 - `index.html` — login e aplicativo (rota `/entrar`). O fundo da tela de login usa a cor do site (`#070a12`).
 - `contrato-adesao.html` — contrato para assinatura digital (rota `/contrato-adesao`).
+- `seguranca.html` — verificação em 2 etapas (rota `/seguranca`); `notificacoes.html` — notificações (rota `/notificacoes`).
 - `admin.html` — console do administrador; `portal.html` — portal do cliente; `sucessao-patrimonial.html` — sucessão; `planejamento-fiscal.html` — planejamento fiscal; `admin/` — telas do console.
 - `i18n.js` — dicionário e seletor de idiomas PT/EN/ES.
 
@@ -323,6 +337,7 @@ Só os **nomes** — os valores vivem no painel do Render (e no `.env` local, fo
 | `ERP_BASE_URL` | Endereço do LcA-ERP para a ponte (opcional; padrão `https://assados.onrender.com`) |
 | `ADMIN_BOOTSTRAP_EMAIL` | E-mail do administrador criado/resetado na subida (só junto com a senha abaixo) |
 | `ADMIN_BOOTSTRAP_SENHA` | Senha forte (12+) do bootstrap do admin — **apagar do Render depois de entrar** |
+| `DOIS_FATORES_CHAVE_CIFRA` | Chave de cifra do segredo 2FA (opcional; sem ela usa a `SECRET_KEY`. Definir antes das ativações e não trocar depois) |
 
 **Bootstrap do administrador:** se não houver admin válido (o superadmin não tem senha padrão), defina `ADMIN_BOOTSTRAP_EMAIL` e `ADMIN_BOOTSTRAP_SENHA` (12+ caracteres) no ambiente e reinicie o serviço: na subida, o sistema cria ou reseta o usuário SUPERADMIN com esse e-mail e senha (idempotente, senha nunca logada, sem endpoint público). Entre no painel e **apague `ADMIN_BOOTSTRAP_SENHA` do Render** — enquanto ela existir, cada restart reaplica essa senha. Sem as variáveis, nada acontece.
 
@@ -346,4 +361,5 @@ Se o Start Command do painel do Render estiver diferente (por exemplo `python ap
 
 - **Não há senha padrão de superadmin.** Crie uma senha forte e exclusiva com `python -m scripts.create_superadmin` (mínimo de 12 caracteres recomendado).
 - Recuperação de senha é mediada pelo admin, com senha temporária de uso único e troca obrigatória.
+- Verificação em 2 etapas opcional por conta (TOTP + e-mail com SMTP + códigos de recuperação), com exigência da empresa com prazo — ver `docs/DOIS_FATORES.md`.
 - Credenciais ficam em variáveis de ambiente (`.env`, fora do repositório). Nunca commite o `.env`.
