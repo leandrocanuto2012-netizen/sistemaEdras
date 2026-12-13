@@ -27,5 +27,23 @@ for trecho in ["LcA Dash AI — ecossistema ligado", "Sem plano",
     checa(trecho in js, f"i18n cobre: {trecho}")
 checa("el.remove()" in js, "aviso do contrato some ao voltar ao PT")
 
+
+# Tradutor automatico do navegador nao pode retraduzir e corromper textos
+for t in telas + ["seguranca.html", "offline.html"]:
+    html = open(os.path.join(RAIZ, "static", t), encoding="utf-8").read()
+    checa('name="google" content="notranslate"' in html, f"{t} bloqueia tradutor automatico")
+    checa('class="notranslate" translate="no"' in html, f"{t} html notranslate")
+for trecho in ["Receive the EDRAS 360° report", "Reciba el informe EDRAS 360°",
+               "prepared by consultants, not by a robot",
+               "preparado por consultores, no por un robot",
+               "What do you want to improve?", "¿Qué busca mejorar?",
+               "Enable 2-step verification", "Activar la verificación en 2 pasos",
+               "Save notifications", "Guardar notificaciones",
+               "bar.setAttribute('translate', 'no')"]:
+    checa(trecho in js, f"i18n integro: {trecho}")
+for corrompido in ["sobre cabelo", "não por um ladrão", "Receba ou relatório",
+                   "tipo de voz você gostaria"]:
+    checa(corrompido not in js, f"sem traducao corrompida: {corrompido}")
+
 print("FALHAS:", len(falhas))
 sys.exit(1 if falhas else 0)

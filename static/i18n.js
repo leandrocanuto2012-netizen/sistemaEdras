@@ -933,7 +933,62 @@
   ["Código de verificação", "Verification code", "Código de verificación"],
   ["Confirmar e entrar", "Confirm and sign in", "Confirmar e ingresar"],
   ["Voltar ao login", "Back to sign-in", "Volver al ingreso"],
-  ["Senha conferida. Informe o código do aplicativo autenticador, do e-mail ou um código de recuperação.", "Password confirmed. Enter the code from your authenticator app, from email, or a recovery code.", "Contraseña confirmada. Informe el código de la aplicación de autenticación, del correo o un código de recuperación."]
+  ["Senha conferida. Informe o código do aplicativo autenticador, do e-mail ou um código de recuperação.", "Password confirmed. Enter the code from your authenticator app, from email, or a recovery code.", "Contraseña confirmada. Informe el código de la aplicación de autenticación, del correo o un código de recuperación."],
+  ["Segurança — Verificação em 2 etapas — EDRAS 360°","Security — 2-step verification — EDRAS 360°","Seguridad — Verificación en 2 pasos — EDRAS 360°"],
+  ["← Voltar ao EDRAS 360°","← Back to EDRAS 360°","← Volver a EDRAS 360°"],
+  ["Segurança — Verificação em 2 etapas","Security — 2-step verification","Seguridad — Verificación en 2 pasos"],
+  ["Além da senha, o login passa a pedir um código do aplicativo autenticador no seu celular. Quem não ativar continua entrando como hoje — a não ser que o administrador da sua empresa exija, com prazo.","In addition to your password, sign-in will ask for a code from the authenticator app on your phone. If you don't enable it, you keep signing in as today — unless your company administrator requires it, with a deadline.","Además de la contraseña, el ingreso pedirá un código de la aplicación de autenticación en su celular. Quien no lo active sigue ingresando como hoy — salvo que el administrador de su empresa lo exija, con plazo."],
+  ["Sua conta","Your account","Su cuenta"],
+  ["Carregando…","Loading…","Cargando…"],
+  ["Ativar a verificação em 2 etapas","Enable 2-step verification","Activar la verificación en 2 pasos"],
+  ["Passo 1: confirme sua senha para gerar o QR Code.","Step 1: confirm your password to generate the QR code.","Paso 1: confirme su contraseña para generar el código QR."],
+  ["Sua senha","Your password","Su contraseña"],
+  ["Gerar QR Code","Generate QR code","Generar código QR"],
+  ["Passo 2: leia o QR Code com o aplicativo autenticador (Google Authenticator, Microsoft Authenticator ou outro). Sem câmera, digite a chave manualmente no aplicativo.","Step 2: scan the QR code with your authenticator app (Google Authenticator, Microsoft Authenticator or another). Without a camera, type the key manually in the app.","Paso 2: lea el código QR con la aplicación de autenticación (Google Authenticator, Microsoft Authenticator u otra). Sin cámara, escriba la clave manualmente en la aplicación."],
+  ["Chave manual","Manual key","Clave manual"],
+  ["Passo 3: digite o código de 6 dígitos que o aplicativo mostra e confirme.","Step 3: enter the 6-digit code shown by the app and confirm.","Paso 3: escriba el código de 6 dígitos que muestra la aplicación y confirme."],
+  ["Código do aplicativo","App code","Código de la aplicación"],
+  ["Também aceitar código por e-mail","Also accept a code by email","También aceptar código por correo"],
+  ["Receber o código no e-mail da conta quando não estiver com o celular.","Receive the code at your account email when you don't have your phone.","Recibir el código en el correo de la cuenta cuando no tenga el celular."],
+  ["Confirmar e ativar","Confirm and enable","Confirmar y activar"],
+  ["Guarde estes códigos de recuperação em lugar seguro.","Keep these recovery codes in a safe place.","Guarde estos códigos de recuperación en un lugar seguro."],
+  ["Eles aparecem só agora, cada um vale uma única vez e é com eles que você entra se perder o celular.","They are shown only now, each works only once, and they are how you sign in if you lose your phone.","Aparecen solo ahora, cada uno vale una única vez y con ellos ingresa si pierde el celular."],
+  ["Copiar códigos","Copy codes","Copiar códigos"],
+  ["Verificação em 2 etapas ativa","2-step verification enabled","Verificación en 2 pasos activa"],
+  ["Sua senha (para salvar o método, desativar ou gerar novos códigos)","Your password (to save the method, disable it or generate new codes)","Su contraseña (para guardar el método, desactivarlo o generar nuevos códigos)"],
+  ["Salvar método por e-mail","Save email method","Guardar método por correo"],
+  ["Código atual (aplicativo, e-mail ou recuperação)","Current code (app, email or recovery)","Código actual (aplicación, correo o recuperación)"],
+  ["Enviar código por e-mail","Send code by email","Enviar código por correo"],
+  ["Gerar novos códigos de recuperação","Generate new recovery codes","Generar nuevos códigos de recuperación"],
+  ["Desativar a verificação em 2 etapas","Disable 2-step verification","Desactivar la verificación en 2 pasos"],
+  ["Eles aparecem só agora, cada um vale uma única vez e os antigos não valem mais.","They are shown only now, each works only once, and the old ones no longer work.","Aparecen solo ahora, cada uno vale una única vez y los antiguos ya no valen."],
+  ["Exigência para a empresa","Requirement for the company","Exigencia para la empresa"],
+  ["Como administrador, você pode exigir a verificação em 2 etapas de todos os usuários/funcionários da empresa. Antes do prazo, eles recebem aviso ao entrar; vencido o prazo, quem não ativou entra em sessão restrita a esta tela até ativar.","As an administrator, you can require 2-step verification from all company users/employees. Before the deadline, they get a notice when signing in; after it, anyone who hasn't enabled it gets a session restricted to this screen until they do.","Como administrador, puede exigir la verificación en 2 pasos a todos los usuarios/empleados de la empresa. Antes del plazo, reciben aviso al ingresar; vencido el plazo, quien no la activó entra en sesión restringida a esta pantalla hasta activarla."],
+  ["Exigir verificação em 2 etapas da empresa","Require 2-step verification for the company","Exigir verificación en 2 pasos a la empresa"],
+  ["Prazo para ativar (dias; 0 = vale já)","Deadline to enable (days; 0 = effective now)","Plazo para activar (días; 0 = vale ya)"],
+  ["Aviso para a equipe (opcional)","Notice to the team (optional)","Aviso para el equipo (opcional)"],
+  ["Ex.: por segurança, ative até o fim do mês","E.g.: for security, enable it by the end of the month","Ej.: por seguridad, actívela antes de fin de mes"],
+  ["Salvar exigência","Save requirement","Guardar exigencia"],
+  ["Notificações — EDRAS 360°","Notifications — EDRAS 360°","Notificaciones — EDRAS 360°"],
+  ["Notificações","Notifications","Notificaciones"],
+  ["Escolha como quer ser avisado: por e-mail e/ou no celular (WhatsApp). Só os eventos que você marcar são enviados — sem spam. Desligar vale na hora.","Choose how you want to be notified: by email and/or on your phone (WhatsApp). Only the events you select are sent — no spam. Turning it off takes effect immediately.","Elija cómo quiere ser avisado: por correo y/o en el celular (WhatsApp). Solo se envían los eventos que marque — sin spam. Desactivar vale al instante."],
+  ["Canais","Channels","Canales"],
+  ["Receber os avisos no e-mail abaixo.","Receive notifications at the email below.","Recibir los avisos en el correo siguiente."],
+  ["E-mail de destino","Destination email","Correo de destino"],
+  ["Celular / WhatsApp","Phone / WhatsApp","Celular / WhatsApp"],
+  ["Receber os avisos no celular abaixo.","Receive notifications on the phone below.","Recibir los avisos en el celular siguiente."],
+  ["Celular com DDD","Phone with area code","Celular con código de área"],
+  ["Eventos","Events","Eventos"],
+  ["Autorizo o envio das notificações escolhidas para os destinos acima (opt-in). Posso desligar quando quiser nesta tela.","I authorize sending the selected notifications to the destinations above (opt-in). I can turn this off anytime on this screen.","Autorizo el envío de las notificaciones elegidas a los destinos anteriores (opt-in). Puedo desactivarlo cuando quiera en esta pantalla."],
+  ["Salvar notificações","Save notifications","Guardar notificaciones"],
+  ["Desligar tudo agora","Turn everything off now","Desactivar todo ahora"],
+  ["Teste interno (e-mail)","Internal test (email)","Prueba interna (correo)"],
+  ["Teste interno (WhatsApp)","Internal test (WhatsApp)","Prueba interna (WhatsApp)"],
+  ["O teste interno só registra a tentativa com destino fictício — nada é enviado para ninguém.","The internal test only records the attempt with a fictitious destination — nothing is sent to anyone.","La prueba interna solo registra el intento con destino ficticio — no se envía nada a nadie."],
+  ["Histórico de avisos e tentativas","Notification and attempt history","Historial de avisos e intentos"],
+  ["Segurança (2 etapas)","Security (2 steps)","Seguridad (2 pasos)"],
+  ["Quem perdeu a senha pede em /entrar (\"Esqueci a senha ou o e-mail\"). Aprove aqui e envie a senha temporária ao cliente no WhatsApp — ela expira em 24h e só vale até a troca.","Anyone who lost their password requests it at /entrar (\"I forgot my password or email\"). Approve it here and send the temporary password to the client on WhatsApp — it expires in 24h and only works until it is changed.","Quien perdió la contraseña la pide en /entrar (\"Olvidé mi contraseña o correo\"). Apruébela aquí y envíe la contraseña temporal al cliente por WhatsApp — vence en 24h y solo vale hasta el cambio."],
+  ["Preencha e confirme os dados da empresa. O CNPJ aparece no contrato de adesão no lugar de [PREENCHER]; os links viram os destinos das logos na faixa \"Comece pelo diagnóstico\" do site (abrem em nova aba). Link vazio deixa a logo sem link, como hoje.","Fill in and confirm the company details. The CNPJ appears in the membership contract in place of [PREENCHER]; the links become the destinations of the logos in the \"Start with the diagnosis\" band on the site (they open in a new tab). An empty link leaves the logo unlinked, as today.","Complete y confirme los datos de la empresa. El CNPJ aparece en el contrato de adhesión en lugar de [PREENCHER]; los enlaces se vuelven los destinos de los logos en la franja \"Comience por el diagnóstico\" del sitio (abren en una pestaña nueva). Un enlace vacío deja el logo sin enlace, como hoy."]
   ];
 
   var DICT = { en: {}, es: {} }, REV = { en: {}, es: {} };
@@ -1106,7 +1161,7 @@
     style.textContent = '@media print{#edras-idiomas{display:none!important}}';
     document.head.appendChild(style);
     var bar = document.createElement('div');
-    bar.id = 'edras-idiomas';
+    bar.id = 'edras-idiomas'; bar.className = 'notranslate'; bar.setAttribute('translate', 'no');
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', 'Idioma / Language / Idioma');
     bar.style.cssText = 'position:fixed;left:14px;bottom:14px;z-index:2147483647;display:flex;gap:2px;background:#070a12;border:1px solid rgba(234,243,254,.35);border-radius:999px;padding:3px;box-shadow:0 4px 16px rgba(0,0,0,.35);font-family:inherit;';
@@ -1136,6 +1191,15 @@
     timer = setTimeout(applyAll, 60);
   }
   function init() {
+    /* O idioma e nosso (PT/EN/ES revisado): impede o tradutor automatico
+       do navegador de retraduzir a pagina e corromper os textos. */
+    if (!document.querySelector('meta[name="google"][content="notranslate"]')) {
+      var m = document.createElement('meta');
+      m.name = 'google'; m.content = 'notranslate';
+      document.head.appendChild(m);
+    }
+    document.documentElement.classList.add('notranslate');
+    document.documentElement.setAttribute('translate', 'no');
     buildSelector();
     applyAll();
     new MutationObserver(schedule).observe(document.body, {
