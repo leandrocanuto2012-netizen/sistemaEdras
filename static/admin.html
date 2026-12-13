@@ -725,6 +725,47 @@
         + linha('Contratações:', `<strong>${numPessoas(pessoas.contratacoes_qtd)}</strong>`));
     }
 
+    // ACESSOS fora do posto/horário no diagnóstico da ponte: espelho
+    // do registro de logins do ERP (contagens 30d + últimos eventos,
+    // sem IP). Sem dados = sem dados, contagem nunca inventada.
+    function secaoAcessos(acessos) {
+      const cabecalho = '<strong>Acessos fora do posto/horário</strong>';
+      const moldura = conteudo => `
+            <div style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:14px;">
+              ${cabecalho}
+              <div style="font-size:0.95rem; margin-top:6px;">${conteudo}</div>
+            </div>`;
+      const linha = (rotulo, valor) => `
+              <div style="display:flex; justify-content:space-between; gap:16px; padding:5px 0; border-bottom:1px solid var(--border);">
+                <span style="color:var(--muted);">${rotulo}</span>
+                <span style="text-align:right;">${valor}</span>
+              </div>`;
+      if (!acessos || typeof acessos !== 'object' || acessos.sem_dados !== false) {
+        return moldura('<span style="color:var(--muted);">Sem dados de acessos no resumo do ERP — nenhum login registrado ainda; índice não inventado.</span>');
+      }
+      const ultimos = Array.isArray(acessos.ultimos) ? acessos.ultimos : [];
+      const lista = ultimos.length
+        ? '<div style="margin-top:8px;">' + ultimos.map(a => {
+            const marcas = [];
+            if (a.fora_horario) marcas.push('fora de horário');
+            if (a.liberado_por_codigo) marcas.push('liberado por código');
+            if (a.liberado_por_excecao) marcas.push('liberado por exceção');
+            return linha(
+              escHtml((a.nome || a.matricula || '—') + (a.matricula && a.nome ? ' (' + a.matricula + ')' : '')
+                + (marcas.length ? ' · ' + marcas.join(' · ') : '')),
+              '<strong>' + (a.resultado === 'recusado' ? 'recusado' : 'entrou') + '</strong> · '
+                + escHtml(formatarDataHora(a.em)));
+          }).join('') + '</div>'
+        : '';
+      return moldura(
+        linha('Acessos registrados (30 dias):', `<strong>${numPessoas(acessos.total_30d)}</strong>`)
+        + linha('Fora do horário comercial (30 dias):', `<strong>${numPessoas(acessos.fora_horario_30d)}</strong>`)
+        + linha('Liberados por código (30 dias):', `<strong>${numPessoas(acessos.liberados_por_codigo_30d)}</strong>`)
+        + linha('Liberados por exceção do ADM (30 dias):', `<strong>${numPessoas(acessos.liberados_por_excecao_30d)}</strong>`)
+        + linha('Recusados (30 dias):', `<strong>${numPessoas(acessos.recusados_30d)}</strong>`)
+        + lista);
+    }
+
     async function gerarDiagnosticoPonte() {
       const erroEl = document.getElementById('erro-ponte');
       const resultadoEl = document.getElementById('resultado-ponte');
@@ -772,6 +813,7 @@
           </div>
           ${secoes ? `<div class="grid-2" style="margin-bottom:14px;">${secoes}</div>` : ''}
           ${secaoPessoas(d.indicadores && d.indicadores.pessoas)}
+          ${secaoAcessos(d.indicadores && d.indicadores.acessos)}
           <strong>Achados</strong>
           <ul style="margin:8px 0 0; padding-left:18px; display:grid; gap:6px;">
             ${(d.achados || []).map(a => `<li style="color:${coresNivel[a.nivel] || 'inherit'};">${escHtml(a.texto)}${a.desconto ? ` <span style="color:var(--muted);">(−${a.desconto} no score)</span>` : ''}</li>`).join('')}

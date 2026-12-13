@@ -665,6 +665,92 @@ def achados_pessoas(pessoas):
 
 
 
+ACESSOS_SEM_DADOS = {
+    "sem_dados": True,
+    "total_30d": None,
+    "fora_horario_30d": None,
+    "liberados_por_codigo_30d": None,
+    "liberados_por_excecao_30d": None,
+    "recusados_30d": None,
+    "ultimos": [],
+}
+
+
+def sanitizar_acessos(bruto):
+    """Espelho de acessos fora do posto/horário, validado.
+
+    Contrato do ERP: acessos = {sem_dados, total_30d,
+    fora_horario_30d, liberados_por_codigo_30d,
+    liberados_por_excecao_30d, recusados_30d, ultimos[{nome,
+    matricula, em, fora_horario, liberado_por_codigo,
+    liberado_por_excecao, resultado}]}. Sem fonte ou tipo errado =
+    bloco sem dados (contagem nunca inventada). IP nunca entra:
+    campo fora do contrato é descartado. Não mexe em score nem
+    em nível de confiança.
+    """
+    if not isinstance(bruto, dict) or bruto.get("sem_dados") is not False:
+        return dict(ACESSOS_SEM_DADOS)
+    contagens = {}
+    for campo in ("total_30d", "fora_horario_30d",
+                  "liberados_por_codigo_30d",
+                  "liberados_por_excecao_30d", "recusados_30d"):
+        valor = _qtd(bruto.get(campo))
+        if valor is None:
+            return dict(ACESSOS_SEM_DADOS)
+        contagens[campo] = valor
+    ultimos_brutos = bruto.get("ultimos")
+    if not isinstance(ultimos_brutos, list):
+        return dict(ACESSOS_SEM_DADOS)
+    ultimos = []
+    for evento in ultimos_brutos[:10]:
+        if not isinstance(evento, dict):
+            continue
+        em = evento.get("em")
+        if not isinstance(em, str) or not em:
+            continue
+        ultimos.append({
+            "nome": evento.get("nome") if isinstance(
+                evento.get("nome"), str) else None,
+            "matricula": evento.get("matricula") if isinstance(
+                evento.get("matricula"), str) else None,
+            "em": em[:40],
+            "fora_horario": evento.get("fora_horario") is True,
+            "liberado_por_codigo":
+                evento.get("liberado_por_codigo") is True,
+            "liberado_por_excecao":
+                evento.get("liberado_por_excecao") is True,
+            "resultado": "recusado"
+                if evento.get("resultado") == "recusado" else "entrou",
+        })
+    return {"sem_dados": False, **contagens, "ultimos": ultimos}
+
+
+def achado_acessos(acessos):
+    """Achado do espelho de acessos, sempre desconto 0."""
+    if not acessos or acessos.get("sem_dados"):
+        return {"nivel": "observacao", "desconto": 0,
+                "texto": "Acessos fora do posto/horário: sem dados "
+                         "— nenhum login registrado no ERP ainda; "
+                         "índice não inventado."}
+    fora = acessos.get("fora_horario_30d") or 0
+    recusados = acessos.get("recusados_30d") or 0
+    liberados = acessos.get("liberados_por_codigo_30d") or 0
+    excecoes = acessos.get("liberados_por_excecao_30d") or 0
+    if fora or recusados:
+        return {"nivel": "atencao", "desconto": 0,
+                "texto": f"Acessos fora do posto/horário (30 dias): "
+                         f"{fora} fora do horário comercial, "
+                         f"{liberados} liberado(s) por código, "
+                         f"{excecoes} por exceção do ADM e "
+                         f"{recusados} recusado(s). Conferir quem "
+                         f"acessou longe do posto na seção de "
+                         f"acessos do relatório."}
+    return {"nivel": "positivo", "desconto": 0,
+            "texto": "Acessos fora do posto/horário (30 dias): "
+                     "nenhum acesso fora do horário comercial "
+                     "registrado."}
+
+
 def nivel_confianca_diagnostico(dados, sinais):
     """Nivel de confianca do cabecalho (Bronze/Prata/Ouro).
 
@@ -731,6 +817,7 @@ def montar_diagnostico(dados):
     # Pessoas acompanham o diagnóstico com desconto 0, sem virar
     # sinal financeiro (empresa vazia continua com score None).
     pessoas_achados = achados_pessoas(sanitizar_pessoas(dados.get("pessoas")))
+    acessos_achados = [achado_acessos(sanitizar_acessos(dados.get("acessos")))]
     faturamento = dados.get("faturamento") or {}
     resultado = dados.get("resultado") or {}
     contas = dados.get("contas") or {}
@@ -788,7 +875,7 @@ def montar_diagnostico(dados):
             "score": None,
             "achados": [{"nivel": "observacao", "desconto": 0,
                          "texto": "Sem dados suficientes para o diagnóstico: a empresa ainda não tem vendas, contas ou estoque no período."}]
-                       + pessoas_achados,
+                       + pessoas_achados + acessos_achados,
             "sinais_avaliados": 0,
             "nivel_confianca": nivel_confianca_diagnostico(dados, 0)[0],
             "confianca_motivo": nivel_confianca_diagnostico(dados, 0)[1],
@@ -876,7 +963,7 @@ def montar_diagnostico(dados):
             "score": None,
             "achados": [{"nivel": "observacao", "desconto": 0,
                          "texto": "Sem dados suficientes para o diagnóstico: o resumo do ERP veio vazio ou sem os indicadores esperados."}]
-                       + pessoas_achados,
+                       + pessoas_achados + acessos_achados,
             "sinais_avaliados": 0,
             "nivel_confianca": nivel_confianca_diagnostico(dados, 0)[0],
             "confianca_motivo": nivel_confianca_diagnostico(dados, 0)[1],
@@ -885,7 +972,7 @@ def montar_diagnostico(dados):
     nivel, motivo = nivel_confianca_diagnostico(dados, sinais)
     return {
         "score": round(max(0.0, min(100.0, 100.0 - penalidade)), 1),
-        "achados": achados + pessoas_achados,
+        "achados": achados + pessoas_achados + acessos_achados,
         "sinais_avaliados": sinais,
         "nivel_confianca": nivel,
         "confianca_motivo": motivo,
@@ -1032,6 +1119,9 @@ def diagnostico_ponte_erp():
             # Pessoas: só os campos do contrato, números validados
             # (null quando o ERP não tem fonte de pessoas).
             "pessoas": sanitizar_pessoas(dados.get("pessoas")),
+            # Acessos fora do posto/horário: só o contrato
+            # validado, sem IP (sem dados = contagem null).
+            "acessos": sanitizar_acessos(dados.get("acessos")),
         },
         "score": diagnostico["score"],
         "achados": diagnostico["achados"],
