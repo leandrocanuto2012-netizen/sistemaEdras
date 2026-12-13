@@ -56,6 +56,35 @@
     </div>
 
     <div class="card">
+      <h2 style="margin-top:0;">Visitas às páginas públicas</h2>
+      <p style="color:var(--muted); margin-top:0;">Contador simples e privado do site, do entrar, do contrato e do termo de adesão: sem IP, sem cookie de rastreio e sem identificar visitante ou usuário logado — só data/hora, página, domínio de origem e dispositivo (celular/computador). Bots e pings de monitoramento não contam. Guardamos os últimos 5.000 acessos.</p>
+      <p id="erro-visitas" style="display:none; color:#b91c1c;"></p>
+      <div style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:14px; font-size:0.95rem;">
+        <span>Hoje: <strong id="visitas-hoje">—</strong></span>
+        <span>Últimos 7 dias: <strong id="visitas-7d">—</strong></span>
+        <span>Últimos 30 dias: <strong id="visitas-30d">—</strong></span>
+        <button type="button" onclick="carregarVisitas()" style="background:#fff; color:var(--text); border:1px solid var(--border);">Atualizar</button>
+      </div>
+      <div class="grid-2">
+        <div>
+          <strong>Por página (30 dias)</strong>
+          <table><tbody id="visitas-por-pagina"></tbody></table>
+        </div>
+        <div>
+          <strong>Por origem (30 dias)</strong>
+          <table><tbody id="visitas-por-origem"></tbody></table>
+          <strong style="display:block; margin-top:14px;">Por dispositivo (30 dias)</strong>
+          <table><tbody id="visitas-por-dispositivo"></tbody></table>
+        </div>
+      </div>
+      <strong style="display:block; margin-top:14px;">Últimos acessos</strong>
+      <table>
+        <thead><tr><th>Data/hora</th><th>Página</th><th>Origem</th><th>Dispositivo</th></tr></thead>
+        <tbody id="visitas-ultimos"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
       <h2 style="margin-top:0;">Carteira de Empresas Clientes</h2>
       <p id="erro-carteira" style="display:none; color:#b91c1c;"></p>
       <div id="totais-carteira" style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:14px; font-size:0.95rem;">
@@ -721,11 +750,50 @@
       }
     }
 
+
+    // Visitas às páginas públicas (contador privado, só admin):
+    // totais hoje/7d/30d, por página/origem/dispositivo e últimos
+    // acessos agregados — nenhum dado pessoal vem do servidor.
+    function linhasVisitas(itens) {
+      if (!itens || !itens.length) return '<tr><td style="color:var(--muted);">Sem visitas no período.</td></tr>';
+      return itens.map(i => `<tr><td>${escHtml(i.rotulo)}</td><td style="text-align:right;"><strong>${Number(i.total) || 0}</strong></td></tr>`).join('');
+    }
+
+    async function carregarVisitas() {
+      const erroEl = document.getElementById('erro-visitas');
+      erroEl.style.display = 'none';
+      try {
+        const r = await fetch('/api/admin/visitas');
+        if (r.status === 401 || r.status === 403) {
+          erroEl.textContent = 'Acesso restrito ao administrador. Entre como ADM em /entrar.';
+          erroEl.style.display = 'block';
+          return;
+        }
+        const d = await r.json();
+        if (!r.ok || !d.visitas) throw new Error(d.erro || 'Não foi possível carregar as visitas.');
+        const v = d.visitas;
+        document.getElementById('visitas-hoje').textContent = v.hoje;
+        document.getElementById('visitas-7d').textContent = v.ultimos_7_dias;
+        document.getElementById('visitas-30d').textContent = v.ultimos_30_dias;
+        document.getElementById('visitas-por-pagina').innerHTML = linhasVisitas(v.por_pagina_30d);
+        document.getElementById('visitas-por-origem').innerHTML = linhasVisitas(v.por_origem_30d);
+        document.getElementById('visitas-por-dispositivo').innerHTML = linhasVisitas(v.por_dispositivo_30d);
+        const ult = v.ultimos_acessos || [];
+        document.getElementById('visitas-ultimos').innerHTML = ult.length
+          ? ult.map(u => `<tr><td>${escHtml(u.em)}</td><td>${escHtml(u.pagina)}</td><td>${escHtml(u.origem)}</td><td>${escHtml(u.dispositivo)}</td></tr>`).join('')
+          : '<tr><td colspan="4" style="color:var(--muted);">Nenhum acesso registrado ainda.</td></tr>';
+      } catch (e) {
+        erroEl.textContent = e.message;
+        erroEl.style.display = 'block';
+      }
+    }
+
     document.getElementById('vinculo-empresa-edras').addEventListener('change', mostrarVinculoAtual);
     atualizarSeloEcossistema();
     carregarCarteira();
     carregarRecuperacao();
     carregarConfiguracoes();
+    carregarVisitas();
   </script>
 <script src="/static/i18n.js" defer></script>
 <script src="/static/pwa.js" defer></script>

@@ -509,6 +509,17 @@ except Exception as e:
     app.logger.error(f"Falha ao registrar routes_configuracoes: {e}")
 
 try:
+    # Contador de visitas privado das páginas públicas (site, entrar,
+    # contrato e termo): sem IP, sem cookie e sem rastrear usuário —
+    # só data/hora, página, domínio de origem e dispositivo resumido,
+    # na tabela chave-valor existente, com cap. Leitura só no admin
+    # (GET /api/admin/visitas). Falha do contador nunca quebra a página.
+    from routes.routes_visitas import visitas_bp
+    app.register_blueprint(visitas_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_visitas: {e}")
+
+try:
     # Bot de WhatsApp Business (Cloud API da Meta): webhook de
     # verificação e recebimento de mensagens, roteiro de qualificação
     # (necessidade -> horário -> nome/empresa) e aviso ao admin por

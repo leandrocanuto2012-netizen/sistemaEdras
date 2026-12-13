@@ -91,6 +91,10 @@ Seletor de idioma no site público, nas telas de entrada, no portal, no console 
 
 No console do administrador, o card **"Dados da LcAdvisory"** salva CNPJ e links (Facebook, LinkedIn e FranQ) em `configuracoes_sistema` (`routes/routes_configuracoes.py`). O CNPJ preenchido aparece no contrato de adesão; os links preenchidos ativam os logos da faixa do site. A leitura pública (`GET /api/public/configuracoes`) devolve só esses campos.
 
+## Contador de visitas (privado)
+
+No console do administrador, o card **"Visitas às páginas públicas"** mostra os acessos ao site (`/`), ao entrar (`/entrar`), ao contrato de adesão e ao termo de adesão: total de hoje, últimos 7 e 30 dias, por página, por origem e por dispositivo, e os últimos acessos. É um contador simples e privado (`routes/routes_visitas.py`, leitura em `GET /api/admin/visitas`, só admin): **não guarda IP, cookie de rastreio, identificador de visitante/usuário nem o User-Agent completo** — só data/hora, página normalizada, domínio de origem do referer (ou "direto"/"interno") e dispositivo resumido (mobile/desktop/outro). Bots óbvios, pings de uptime (`/health`), assets, API e webhooks não contam. Sem SQL novo: os registros ficam na tabela chave-valor `configuracoes_sistema` (chave `visitas_publicas_v1`), limitados aos últimos 5.000 acessos. Teste: `python3 scripts/teste_visitas.py`.
+
 ## Ponte autorizada LcA-ERP → EDRAS 360°
 
 Com autorização explícita da empresa, o consultor gera o diagnóstico EDRAS a partir do resumo financeiro/estoque do LcA-ERP — sem digitar dados e sem misturar empresas:
