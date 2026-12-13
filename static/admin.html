@@ -197,58 +197,6 @@
       </table>
     </div>
 
-    <div class="card" id="card-ti">
-      <h2 style="margin-top:0;">Tecnologia e Informação (TI) — Suporte, dados, login, e-mail e acessos</h2>
-      <p style="color:var(--muted); margin-top:0;">Aba de suporte do EDRAS: onde conferir se está tudo no ar, quem pode acessar o quê e o que fazer quando um login trava — sem ficar tentando senha no chute.</p>
-      <div style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:14px; font-size:0.95rem;">
-        <span>Sessão atual: <strong id="ti-sessao">—</strong></span>
-        <span>Console admin: <strong id="ti-console">—</strong></span>
-        <span>Ecossistema LcA: <strong id="ti-ecossistema">—</strong></span>
-      </div>
-      <p id="erro-ti" style="display:none; color:#b91c1c;"></p>
-      <div style="margin-bottom:16px;">
-        <button type="button" onclick="testarConexaoTI()">Testar conexão e acessos</button>
-      </div>
-      <div class="grid-2">
-        <div>
-          <h3 style="margin:0 0 8px;">Login e e-mail</h3>
-          <ul style="margin:0; padding-left:18px; line-height:1.6;">
-            <li>O admin entra em <a href="/entrar">/entrar</a> com o e-mail cadastrado como administrador — não é qualquer e-mail da empresa.</li>
-            <li>Senha de administrador tem <strong>12 caracteres ou mais</strong>. Senha curta recusada quase sempre é senha de outro sistema.</li>
-            <li>Recusou 2 vezes? Para e confere o e-mail antes de tentar de novo, pra não bloquear o acesso.</li>
-            <li>Cliente que perdeu a senha pede em /entrar ("Esqueci a senha ou o e-mail") e o pedido cai no card <strong>Recuperação de senha</strong>, aqui em cima.</li>
-            <li>Quem ativou a verificação em 2 etapas confirma o código depois da senha; sem o código, a sessão não nasce.</li>
-          </ul>
-        </div>
-        <div>
-          <h3 style="margin:0 0 8px;">Acessos — quem pode o quê</h3>
-          <ul style="margin:0; padding-left:18px; line-height:1.6;">
-            <li><strong>SUPERADMIN / ADMIN / CONSULTOR:</strong> este console, carteira, ponte LcA-ERP e diagnósticos.</li>
-            <li><strong>Cliente:</strong> só o painel da própria empresa, sem console admin e sem diagnóstico de outra empresa.</li>
-            <li>Só o usuário master tem todos os acessos. Achou outro usuário com acesso total, revisa na hora.</li>
-            <li>Diagnóstico da ponte só sai com a empresa autorizando no LcA-ERP; revogou, para de sair na hora.</li>
-          </ul>
-        </div>
-        <div>
-          <h3 style="margin:0 0 8px;">Dados da empresa</h3>
-          <ul style="margin:0; padding-left:18px; line-height:1.6;">
-            <li>CNPJ e links oficiais da LcAdvisory ficam no card <strong>Dados da LcAdvisory</strong>, aqui embaixo.</li>
-            <li>Dados das empresas clientes ficam no banco (Supabase); o diagnóstico é montado na hora e o resumo não é gravado — só data, empresa e score.</li>
-            <li>Número de demonstração nunca é relatório: sem dado real, o EDRAS mostra "sem dados", não inventa.</li>
-          </ul>
-        </div>
-        <div>
-          <h3 style="margin:0 0 8px;">Suporte — travou, e agora?</h3>
-          <ul style="margin:0; padding-left:18px; line-height:1.6;">
-            <li>Login recusado: confere e-mail do admin e se a senha tem 12+ caracteres.</li>
-            <li>Esqueceu a senha do admin: redefine pelas variáveis de bootstrap no Render e reinicia o serviço; depois apaga a variável da senha.</li>
-            <li>Diagnóstico não gera: confere se a empresa autorizou a ponte no LcA-ERP e se o código da empresa está certo no card da ponte.</li>
-            <li>Tela de cliente com dado de exemplo: é demonstração, não é o relatório da empresa.</li>
-          </ul>
-        </div>
-      </div>
-    </div>
-
     <div class="card">
       <h2 style="margin-top:0;">Dados da LcAdvisory — CNPJ e links</h2>
       <p style="color:var(--muted); margin-top:0;">Preencha e confirme os dados da empresa. O CNPJ aparece no contrato de adesão no lugar de [PREENCHER]; os links viram os destinos das logos na faixa "Comece pelo diagnóstico" do site (abrem em nova aba). Link vazio deixa a logo sem link, como hoje.</p>
@@ -944,46 +892,6 @@
           ? ult.map(u => `<tr><td>${escHtml(u.em)}</td><td>${escHtml(u.pagina)}</td><td>${escHtml(u.origem)}</td><td>${escHtml(u.dispositivo)}</td></tr>`).join('')
           : '<tr><td colspan="4" style="color:var(--muted);">Nenhum acesso registrado ainda.</td></tr>';
       } catch (e) {
-        erroEl.textContent = e.message;
-        erroEl.style.display = 'block';
-      }
-    }
-
-    // TI / Suporte: testa sessão e acessos usando a rota do
-    // Administrador Geral (só ADMIN/SUPERADMIN/CONSULTOR).
-    // 401 = sem login; 403 = logado sem acesso de admin.
-    async function testarConexaoTI() {
-      const sessaoEl = document.getElementById('ti-sessao');
-      const consoleEl = document.getElementById('ti-console');
-      const ecoEl = document.getElementById('ti-ecossistema');
-      const erroEl = document.getElementById('erro-ti');
-      erroEl.style.display = 'none';
-      erroEl.textContent = '';
-      sessaoEl.textContent = 'testando…';
-      consoleEl.textContent = '—';
-      ecoEl.textContent = '—';
-      try {
-        const r = await fetch('/api/admin/ecossistema');
-        if (r.status === 401) {
-          sessaoEl.textContent = 'sem login';
-          consoleEl.textContent = 'restrito — entre como ADM em /entrar';
-          ecoEl.textContent = 'não confirmado';
-          return;
-        }
-        if (r.status === 403) {
-          sessaoEl.textContent = 'logado, sem acesso de admin';
-          consoleEl.textContent = 'restrito a ADMIN/SUPERADMIN/CONSULTOR';
-          ecoEl.textContent = 'não confirmado';
-          return;
-        }
-        if (!r.ok) throw new Error('O servidor respondeu ' + r.status + '. Tenta de novo em instantes.');
-        const d = await r.json().catch(() => ({}));
-        sessaoEl.textContent = 'logado como administrador';
-        consoleEl.textContent = 'liberado';
-        const ligadas = (d && d.resumo && typeof d.resumo.ponte_ligadas === 'number') ? d.resumo.ponte_ligadas : null;
-        ecoEl.textContent = ligadas === null ? 'respondendo' : (ligadas + ' ponte(s) ligada(s)');
-      } catch (e) {
-        sessaoEl.textContent = 'falha no teste';
         erroEl.textContent = e.message;
         erroEl.style.display = 'block';
       }
