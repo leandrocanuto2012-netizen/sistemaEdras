@@ -19,6 +19,7 @@ O EDRAS 360° é um produto original da **LcAdvisory**. Conheça também o **[Lc
 - **Console do Administrador** — acompanhamento da carteira, publicação de pareceres, gestão do plano de ação, revisão/conversão de leads e os campos configuráveis da LcAdvisory (abaixo).
 - **Contrato de adesão digital** — após o cadastro, o usuário lê e assina o contrato na página `/contrato-adesao` (desenhando, digitando o nome ou enviando foto da assinatura física), com protocolo e hash SHA-256 de integridade, e opção de imprimir a via. O documento (CPF/CNPJ) é validado no servidor, e a reassinatura preserva o histórico — não sobrescreve a anterior em silêncio.
 - **Bot de WhatsApp operacional** — implementado e publicado, aguardando a configuração na Meta para entrar no ar (ver seção própria abaixo).
+- **Notificações por e-mail e celular/WhatsApp** — cliente e admin escolhem canais, destinos e eventos na tela `/notificacoes`, com opt-in registrado e desligamento imediato (ver seção própria abaixo).
 - **Idiomas PT/EN/ES** — seletor de idioma no site e nas telas de entrada, com português como padrão (ver seção própria abaixo).
 - **Validação estrita nas superfícies públicas** — campo vazio, tipo errado, documento inválido ou consentimento LGPD que não seja o booleano `true` são recusados com mensagem clara em português, sem gravar nada.
 
@@ -46,6 +47,7 @@ O EDRAS 360° é um produto original da **LcAdvisory**. Conheça também o **[Lc
 | `GET /api/public/configuracoes` | CNPJ e links públicos configurados no admin (só esses campos) |
 | `POST /api/login` · `POST /api/logout` | Autenticação (sessão + token) |
 | `GET/POST /api/whatsapp/webhook` | Webhook do bot de WhatsApp (responde 503 enquanto a Meta não estiver configurada) |
+| `/notificacoes` | Tela de configuração de notificações (cliente e admin; APIs em `/api/notificacoes/*`, exigem login) |
 
 Os endpoints públicos (`/api/public/*`) não exigem login. O envio público **nunca cria cliente direto**: vira lead com status `NOVO` e só o administrador revisa e converte.
 
@@ -68,6 +70,12 @@ Dois planos, lado a lado no site público (`#plano`) e no portal de cadastro:
 Bot de atendimento no número WhatsApp Business da LcAdvisory, **implementado e publicado** (`routes/routes_whatsapp.py`, documentação completa em `docs/WHATSAPP_BOT.md`). Ele responde dúvidas sobre os planos, manda o link do site e **qualifica o lead**: saúda, pergunta qual é a necessidade do momento, qual o melhor horário para o consultor ligar e o nome/empresa. O lead cai na lista de leads do admin com origem WhatsApp, necessidade e horário anotados, e o bot avisa o celular do consultor por template aprovado na Meta (nome + necessidade + horário).
 
 O que falta para entrar no ar é a parte da Meta, feita na conta da LcAdvisory: criar o app WhatsApp, registrar o número, gerar o token permanente, apontar o webhook para `/api/whatsapp/webhook` e aprovar o template de aviso. Enquanto isso, o webhook responde 503 aguardando credenciais — comportamento esperado, não defeito. As variáveis necessárias estão listadas em "Variáveis de ambiente" (só os nomes).
+
+## Notificações (e-mail e celular/WhatsApp)
+
+Na tela `/notificacoes` (link **Notificações** no console do administrador e no aplicativo), cada usuário — cliente ou admin — ativa ou desativa os canais **e-mail** e **celular/WhatsApp**, cadastra o destino de cada canal (e-mail e celular brasileiro validados no servidor) e escolhe os eventos: **assinatura vencendo**, **assinatura vencida** e **diagnóstico pronto**; o admin também pode escolher **novo lead**. Ativar exige aceite explícito (opt-in), registrado com quem e quando; **Desligar tudo agora** corta os avisos na hora. Só os eventos escolhidos são enviados, com deduplicação no servidor para o mesmo aviso não sair duas vezes.
+
+O envio usa os canais do ambiente: e-mail por SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`) e WhatsApp pela mesma Cloud API do bot, com template aprovado próprio (`WHATSAPP_NOTIFICACAO_TEMPLATE`, parâmetros título e mensagem), porque aviso proativo fica fora da janela de 24h. Sem o canal configurado, a tentativa fica registrada no histórico da tela como **não enviada, com o motivo** — o sistema nunca finge que enviou. O botão de teste interno só registra a tentativa com destino fictício, sem enviar nada para ninguém. Preferências e registros (auditoria de preferência e de cada tentativa, com destino mascarado) ficam em tabelas próprias criadas sozinhas no primeiro uso (`sql/12-notificacoes.sql` tem o mesmo DDL), isoladas por usuário/empresa. Detalhes em `docs/NOTIFICACOES.md`.
 
 ## Idiomas (PT / EN / ES)
 
@@ -100,40 +108,6 @@ Selo pequeno no topo do portal do cliente (`/entrar`, logado) e no console do ad
 - **Vermelho "LcA EDRAS 360"** em qualquer outro caso: sem vínculo, não autorizado/revogado, assinatura cancelada, ponte não configurada, ERP fora do ar ou estado não confirmado. O selo nasce vermelho; verde nunca é presumido. O motivo aparece ao passar o mouse (PT/EN/ES onde há i18n).
 
 Como funciona: no card da ponte do console, o admin vincula a empresa do EDRAS ao código dela no LcA-ERP (`GET/POST /api/ponte-erp/vinculo`, só admin; tabela `public.ponte_erp_vinculos` criada sozinha, DDL em `sql/10-ponte-erp-vinculos.sql`; um código do ERP só pertence a uma empresa do EDRAS). O cliente logado consulta só o estado da própria empresa em `GET /api/ponte-erp/ecossistema` (admin também pode conferir um código com `?erp_empresa_id=`). A consulta ao ERP é servidor a servidor, com o mesmo `PONTE_EDRAS_SECRET` e finalidade só de estado — `GET {ERP_BASE_URL}/api/ponte-edras/estado?empresa_id=<id>` com header `X-Ponte-Secret`, esperando `200 {"autorizado": true|false}` (403 = não autorizado/revogado, 404 = não encontrado, 401/503 = ponte não configurada). Nenhum dado financeiro é pedido para o selo, o segredo nunca vai ao navegador e cada leitura de estado fica registrada no log do servidor (código + resultado). Cache de 30s por empresa: revogação no ERP aparece no selo em até 30s. Enquanto o ERP não expuser a rota de estado, a resposta é 404 e o selo fica vermelho (estado não confirmado).
-
-## Operação por voz
-
-Botão de microfone grande (canto inferior direito) no portal do cliente
-(`/portal`), na área do cliente/admin (`/entrar`) e no console do
-administrador (`/static/admin.html`), usando a Web Speech API do navegador
-em pt-BR, com estado "Ouvindo…" visível. Sem suporte do navegador ou sem
-permissão do microfone, o mesmo comando pode ser **digitado** no painel que
-abre junto — o uso sem voz nunca trava.
-
-Comandos (somente navegação e consulta):
-
-- **Abrir seção pelo nome:** "abrir visão geral", "abrir carteira de
-  empresas", "abrir portal", "abrir contrato" — ou só o nome da seção.
-- **Buscar:** "buscar <nome da empresa>" preenche a busca da tela quando ela
-  existe; senão localiza o texto na página e destaca.
-- **Ler em voz alta:** "ler o resumo", "ler o diagnóstico" (speechSynthesis
-  em pt-BR). "parar" interrompe a leitura e a escuta.
-- **Voltar / rolar:** "voltar", "descer", "subir". **"ajuda"** lista os
-  comandos. Comando não entendido responde explicando e sugere exemplos.
-
-Limites e segurança:
-
-- **Nenhuma escrita por voz:** salvar, excluir, aprovar, recusar, pagar,
-  revogar, vincular e assinar nunca são executados por comando de voz; a
-  tela explica e a ação continua manual, com a confirmação normal do sistema.
-- **Privacidade:** o áudio não é gravado nem enviado ao servidor do EDRAS;
-  quem reconhece a fala é o navegador, e o microfone só liga ao tocar no botão.
-- **Suporte:** reconhecimento de fala funciona no Chrome/Edge (computador e
-  Android) e no Safari recente; no Firefox e em alguns celulares não há
-  reconhecimento — nesses casos vale o comando digitado. A leitura em voz
-  alta depende das vozes instaladas no aparelho.
-- Teste local do interpretador de comandos: `node scripts/teste_voz.js`
-  (parser, bloqueio de escrita, ajuda/parar/voltar e comando desconhecido).
 
 ## Recuperação de senha
 
@@ -186,13 +160,15 @@ O `app.py` fica na raiz e o Render sobe com gunicorn. Os módulos Python ficam e
 │   ├── routes_saas.py        # Planos, registro, sessão e pagamento (Pix Automático e Antecipado)
 │   ├── routes_configuracoes.py # Dados da LcAdvisory configuráveis no admin (CNPJ e links)
 │   ├── routes_recuperacao.py # Recuperação de senha mediada pelo admin
-│   └── routes_whatsapp.py    # Bot de WhatsApp operacional (webhook e qualificação de lead)
+│   ├── routes_whatsapp.py    # Bot de WhatsApp operacional (webhook e qualificação de lead)
+│   └── routes_notificacoes.py # Configuração de notificações (tela e APIs, exigem login)
 ├── models/                   # Modelos SQLAlchemy legados (só scripts de manutenção)
 │   └── models.py             # Empresa, Usuario, Plano, Assinatura (scripts/init_db e create_superadmin)
 ├── services/                 # Serviços (pacote)
 │   ├── saas.py               # Catálogo de planos (EDRAS360, ANTECIPADO)
 │   ├── pix_automatico.py     # Pix Automático e pagamento Pix único via provedor de pagamento
 │   ├── validacao.py          # Validação estrita das superfícies públicas (tipos, documento, LGPD)
+│   └── notificacoes.py       # Preferências, opt-in, envio e auditoria de notificações
 ├── scripts/                  # Scripts de manutenção (pacote; rodar a partir da raiz: python -m scripts.*)
 │   ├── seed_cerebro_edras.py # Seed do "cérebro" EDRAS
 │   ├── init_db.py            # Criação inicial do banco
@@ -204,6 +180,7 @@ O `app.py` fica na raiz e o Render sobe com gunicorn. Os módulos Python ficam e
 ├── static/                   # Páginas e i18n.js (dicionário PT/EN/ES)
 └── docs/                     # Documentação
     ├── WHATSAPP_BOT.md           # Bot de WhatsApp: roteiro, webhook e checklist da Meta
+    ├── NOTIFICACOES.md           # Notificações: canais, eventos, opt-in e configuração de envio
     ├── DEPLOY_RENDER_SUPABASE.md
     ├── MIGRACAO_SUPABASE_PAGAMENTO.md
     ├── SECURITY.md
@@ -222,6 +199,8 @@ O `app.py` fica na raiz e o Render sobe com gunicorn. Os módulos Python ficam e
 7. `sql/07-configuracoes-sistema.sql` — tabela dos campos configuráveis da LcAdvisory.
 8. `sql/08-pagamentos-antecipado.sql` — pagamentos da Compra Antecipada.
 9. `sql/09-whatsapp-conversas.sql` — conversas do bot de WhatsApp.
+10. `sql/10-ponte-erp-vinculos.sql` — vínculos da ponte LcA-ERP → EDRAS.
+11. `sql/12-notificacoes.sql` — preferências e registros de notificações (também se criam sozinhos no primeiro uso).
 
 Várias tabelas também se criam sozinhas na primeira utilização (configurações, recuperação), tolerando a janela entre deploy e migração.
 
@@ -262,6 +241,8 @@ Só os **nomes** — os valores vivem no painel do Render (e no `.env` local, fo
 | `WHATSAPP_ADMIN_TEMPLATE` | Template aprovado do aviso de lead |
 | `WHATSAPP_ADMIN_TEMPLATE_LANG` | Idioma do template (pt_BR) |
 | `WHATSAPP_API_VERSION` | Versão da API da Meta (opcional) |
+| `SMTP_HOST` · `SMTP_PORT` · `SMTP_USER` · `SMTP_PASS` · `SMTP_FROM` | Envio de e-mail das notificações (sem eles, a tentativa fica registrada como não enviada) |
+| `WHATSAPP_NOTIFICACAO_TEMPLATE` · `WHATSAPP_NOTIFICACAO_TEMPLATE_LANG` | Template aprovado das notificações por WhatsApp (título e mensagem) |
 | `PONTE_EDRAS_SECRET` | Segredo da ponte LcA-ERP → EDRAS (mesmo valor nos dois sistemas) |
 | `ERP_BASE_URL` | Endereço do LcA-ERP para a ponte (opcional; padrão `https://assados.onrender.com`) |
 | `ADMIN_BOOTSTRAP_EMAIL` | E-mail do administrador criado/resetado na subida (só junto com a senha abaixo) |

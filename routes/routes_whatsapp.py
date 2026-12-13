@@ -531,6 +531,14 @@ def _concluir(cur, telefone, conversa, aguardando_humano=False,
         numero_bot=numero_bot,
     )
     dados["notificacao_admin"] = resultado
+    # Aviso de novo lead também pelas notificações configuradas
+    # (só admin que optou; best-effort, deduplicado por lead).
+    if lead_id:
+        try:
+            from services.notificacoes import notificar_admins_novo_lead
+            notificar_admins_novo_lead(lead_id, nome, empresa, "WhatsApp")
+        except Exception:
+            pass
     conversa["estado"] = estado
     return estado, lead_id
 

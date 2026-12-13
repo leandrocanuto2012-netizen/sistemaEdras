@@ -468,7 +468,31 @@
   ["Aguarde...","Please wait...","Espere..."],
   ["Salvo com sucesso!","Saved successfully!","¡Guardado con éxito!"],
   ["Erro ao salvar. Tente novamente.","Error saving. Please try again.","Error al guardar. Inténtelo de nuevo."],
-  ["Sessão expirada. Faça login novamente.","Session expired. Please sign in again.","Sesión expirada. Inicie sesión de nuevo."]
+  ["Sessão expirada. Faça login novamente.","Session expired. Please sign in again.","Sesión expirada. Inicie sesión de nuevo."],
+  /* ===== Notificações ===== */
+  ["Notificações", "Notifications", "Notificaciones"],
+  ["Notificações — EDRAS 360°", "Notifications — EDRAS 360°", "Notificaciones — EDRAS 360°"],
+  ["← Voltar ao EDRAS 360°", "← Back to EDRAS 360°", "← Volver a EDRAS 360°"],
+  ["Escolha como quer ser avisado: por e-mail e/ou no celular (WhatsApp). Só os eventos que você marcar são enviados — sem spam. Desligar vale na hora.", "Choose how you want to be notified: by email and/or on your phone (WhatsApp). Only the events you select are sent — no spam. Turning it off takes effect immediately.", "Elija cómo quiere recibir avisos: por correo electrónico y/o en el celular (WhatsApp). Solo se envían los eventos que marque — sin spam. Desactivar vale al instante."],
+  ["Canais", "Channels", "Canales"],
+  ["E-mail", "Email", "Correo electrónico"],
+  ["Receber os avisos no e-mail abaixo.", "Receive notifications at the email below.", "Recibir los avisos en el correo de abajo."],
+  ["E-mail de destino", "Destination email", "Correo de destino"],
+  ["Celular / WhatsApp", "Phone / WhatsApp", "Celular / WhatsApp"],
+  ["Receber os avisos no celular abaixo.", "Receive notifications on the phone below.", "Recibir los avisos en el celular de abajo."],
+  ["Celular com DDD", "Mobile phone with area code", "Celular con código de área"],
+  ["Eventos", "Events", "Eventos"],
+  ["Assinatura vencendo", "Subscription expiring", "Suscripción por vencer"],
+  ["Assinatura vencida", "Subscription expired", "Suscripción vencida"],
+  ["Diagnóstico pronto", "Diagnosis ready", "Diagnóstico listo"],
+  ["Novo lead (administrador)", "New lead (administrator)", "Nuevo lead (administrador)"],
+  ["Autorizo o envio das notificações escolhidas para os destinos acima (opt-in). Posso desligar quando quiser nesta tela.", "I authorize sending the selected notifications to the destinations above (opt-in). I can turn them off at any time on this screen.", "Autorizo el envío de las notificaciones elegidas a los destinos indicados (opt-in). Puedo desactivarlas cuando quiera en esta pantalla."],
+  ["Salvar notificações", "Save notifications", "Guardar notificaciones"],
+  ["Desligar tudo agora", "Turn everything off now", "Desactivar todo ahora"],
+  ["Teste interno (e-mail)", "Internal test (email)", "Prueba interna (correo)"],
+  ["Teste interno (WhatsApp)", "Internal test (WhatsApp)", "Prueba interna (WhatsApp)"],
+  ["O teste interno só registra a tentativa com destino fictício — nada é enviado para ninguém.", "The internal test only records the attempt with a fictitious destination — nothing is sent to anyone.", "La prueba interna solo registra el intento con un destino ficticio — no se envía nada a nadie."],
+  ["Histórico de avisos e tentativas", "Notification and attempt history", "Historial de avisos e intentos"]
   ];
 
   var DICT = { en: {}, es: {} }, REV = { en: {}, es: {} };

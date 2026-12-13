@@ -418,6 +418,12 @@ def lead_publico():
             )
             lead_id = cur.fetchone()["id"]
             conn.commit()
+        # Aviso de novo lead só para admin que optou (best-effort).
+        try:
+            from services.notificacoes import notificar_admins_novo_lead
+            notificar_admins_novo_lead(lead_id, nome, empresa, "site")
+        except Exception:
+            pass
         return jsonify({
             "ok": True,
             "lead_id": lead_id,
@@ -638,6 +644,12 @@ def lead_completo_publico():
             )
             lead_id = cur.fetchone()["id"]
             conn.commit()
+        # Aviso de novo lead só para admin que optou (best-effort).
+        try:
+            from services.notificacoes import notificar_admins_novo_lead
+            notificar_admins_novo_lead(lead_id, nome, empresa, "site")
+        except Exception:
+            pass
         return jsonify({
             "ok": True,
             "lead_id": lead_id,

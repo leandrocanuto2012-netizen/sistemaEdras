@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Notificações — EDRAS 360°</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#070a12">
+<style>
+:root{--bg:#070a12;--panel:#111827;--gold:#c7a66a;--text:#f4f1e9;--muted:#a7aab4;--line:#2a2f3d;--erro:#ff9d9d;--ok:#8fe3a8}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#1d2742 0%,var(--bg) 55%);font-family:Inter,Segoe UI,Arial,sans-serif;color:var(--text);min-height:100vh;padding:28px 16px 90px}
+.wrap{width:min(100%,720px);margin:0 auto}
+h1{font-size:26px;margin:0 0 6px;color:#e6d2a8}
+.sub{color:var(--muted);line-height:1.55;margin:0 0 20px}
+.card{background:rgba(17,24,39,.94);border:1px solid var(--line);border-radius:18px;padding:22px;margin:16px 0}
+.card h2{font-size:17px;margin:0 0 12px}
+label.campo{display:block;font-size:13px;color:#c9cbd2;margin:14px 0 6px}
+input[type=email],input[type=tel]{width:100%;padding:12px 14px;border:1px solid #394052;border-radius:10px;background:#0b1020;color:#fff;outline:none}
+input:focus{border-color:var(--gold)}
+.check{display:flex;gap:10px;align-items:flex-start;margin:10px 0;cursor:pointer;line-height:1.45}
+.check input{margin-top:3px;accent-color:var(--gold);width:17px;height:17px;flex-shrink:0}
+.check small{display:block;color:var(--muted)}
+button{border:0;border-radius:10px;padding:13px 18px;font-weight:800;cursor:pointer;font-size:14px}
+.primary{background:linear-gradient(100deg,#9a743c,#d8bd85);color:#16120a;width:100%}
+.secundario{background:transparent;border:1px solid var(--line);color:var(--text)}
+.perigo{background:transparent;border:1px solid #7f2d2d;color:#ffb4b4}
+.acoes{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.aviso{border:1px dashed var(--gold);border-radius:12px;padding:12px 14px;color:#e9d5ad;font-size:13px;line-height:1.55;display:none;margin-top:14px}
+#msg{font-size:14px;min-height:20px;margin:12px 0}
+#msg.erro{color:var(--erro)}#msg.ok{color:var(--ok)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600}
+.voltar{color:var(--gold);text-decoration:none;font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="voltar" href="/entrar">← Voltar ao EDRAS 360°</a>
+  <h1>Notificações</h1>
+  <p class="sub">Escolha como quer ser avisado: por e-mail e/ou no celular (WhatsApp). Só os eventos que você marcar são enviados — sem spam. Desligar vale na hora.</p>
+  <div id="msg" role="status"></div>
+
+  <div class="card">
+    <h2>Canais</h2>
+    <label class="check"><input type="checkbox" id="canal-email">
+      <span>E-mail<small>Receber os avisos no e-mail abaixo.</small></span></label>
+    <label class="campo" for="email-destino">E-mail de destino</label>
+    <input type="email" id="email-destino" placeholder="nome@empresa.com.br" autocomplete="email">
+
+    <label class="check" style="margin-top:20px"><input type="checkbox" id="canal-whatsapp">
+      <span>Celular / WhatsApp<small>Receber os avisos no celular abaixo.</small></span></label>
+    <label class="campo" for="celular-destino">Celular com DDD</label>
+    <input type="tel" id="celular-destino" placeholder="(41) 98486-5913" autocomplete="tel">
+    <div class="aviso" id="aviso-canal"></div>
+  </div>
+
+  <div class="card">
+    <h2>Eventos</h2>
+    <div id="eventos"></div>
+    <label class="check" style="margin-top:18px"><input type="checkbox" id="aceite">
+      <span>Autorizo o envio das notificações escolhidas para os destinos acima (opt-in). Posso desligar quando quiser nesta tela.</span></label>
+    <p class="sub" id="optin-info" style="font-size:13px;margin:8px 0 0"></p>
+    <div class="acoes">
+      <button class="primary" id="salvar" type="button">Salvar notificações</button>
+    </div>
+    <div class="acoes">
+      <button class="perigo" id="desligar" type="button">Desligar tudo agora</button>
+      <button class="secundario" id="teste-email" type="button">Teste interno (e-mail)</button>
+      <button class="secundario" id="teste-whatsapp" type="button">Teste interno (WhatsApp)</button>
+    </div>
+    <p class="sub" style="font-size:13px;margin:12px 0 0">O teste interno só registra a tentativa com destino fictício — nada é enviado para ninguém.</p>
+  </div>
+
+  <div class="card">
+    <h2>Histórico de avisos e tentativas</h2>
+    <div id="historico"><p class="sub">Carregando…</p></div>
+  </div>
+</div>
+
+<script src="/static/i18n.js"></script>
+<script>
+(function () {
+  'use strict';
+  var msg = document.getElementById('msg');
+  function mostrar(texto, tipo) {
+    msg.textContent = texto || '';
+    msg.className = tipo || '';
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+  async function api(url, opcoes) {
+    var r = await fetch(url, Object.assign({headers: {'Content-Type': 'application/json'}}, opcoes || {}));
+    var d = await r.json().catch(function () { return {}; });
+    if (r.status === 401) {
+      mostrar('Entre no EDRAS 360° para configurar as notificações.', 'erro');
+      throw new Error('nao-autenticado');
+    }
+    if (!r.ok) throw new Error(d.erro || 'Não foi possível concluir. Tente de novo.');
+    return d;
+  }
+  function preencher(p, canais) {
+    document.getElementById('canal-email').checked = !!p.canal_email;
+    document.getElementById('canal-whatsapp').checked = !!p.canal_whatsapp;
+    document.getElementById('email-destino').value = p.email_destino || '';
+    document.getElementById('celular-destino').value = p.celular_formatado || p.celular_destino || '';
+    document.querySelectorAll('#eventos input').forEach(function (i) {
+      i.checked = (p.eventos || []).indexOf(i.value) >= 0;
+    });
+    document.getElementById('aceite').checked = !!(p.canal_email || p.canal_whatsapp);
+    document.getElementById('optin-info').textContent = p.optin_em
+      ? 'Aceite registrado em ' + new Date(p.optin_em).toLocaleString('pt-BR') +
+        (p.optin_por ? ' por ' + p.optin_por : '') + '.'
+      : '';
+    var faltando = [];
+    if (canais && !canais.email) faltando.push('e-mail (servidor SMTP)');
+    if (canais && !canais.whatsapp) faltando.push('WhatsApp (template aprovado)');
+    var aviso = document.getElementById('aviso-canal');
+    if (faltando.length) {
+      aviso.style.display = 'block';
+      aviso.textContent = 'Você já pode deixar tudo configurado. O envio real de ' +
+        faltando.join(' e ') + ' ainda depende de configuração no servidor; ' +
+        'enquanto isso, cada tentativa fica registrada no histórico como não enviada, com o motivo.';
+    } else {
+      aviso.style.display = 'none';
+    }
+  }
+  async function carregarHistorico() {
+    try {
+      var d = await api('/api/notificacoes/historico');
+      var el = document.getElementById('historico');
+      if (!d.historico.length) {
+        el.innerHTML = '<p class="sub">Nenhum registro ainda.</p>';
+        return;
+      }
+      el.innerHTML = '<table><tr><th>Quando</th><th>Evento</th><th>Canal</th><th>Status</th><th>Motivo</th></tr>' +
+        d.historico.map(function (h) {
+          return '<tr><td>' + esc(h.criado_em ? new Date(h.criado_em).toLocaleString('pt-BR') : '') +
+            '</td><td>' + esc(h.evento || h.tipo) + '</td><td>' + esc(h.canal || '—') +
+            '</td><td>' + esc(h.status) + '</td><td>' + esc(h.motivo || '') + '</td></tr>';
+        }).join('') + '</table>';
+    } catch (e) { /* mensagem já mostrada */ }
+  }
+  async function carregar() {
+    try {
+      var d = await api('/api/notificacoes/preferencias');
+      document.getElementById('eventos').innerHTML = d.eventos_disponiveis.map(function (e) {
+        return '<label class="check"><input type="checkbox" value="' + esc(e.codigo) +
+          '"><span>' + esc(e.rotulo) + '</span></label>';
+      }).join('');
+      preencher(d.preferencias, d.canais_configurados);
+      carregarHistorico();
+      // Confere vencimento da própria assinatura (deduplicado no servidor).
+      api('/api/notificacoes/verificar-assinatura', {method: 'POST', body: '{}'})
+        .then(function () { carregarHistorico(); }).catch(function () {});
+    } catch (e) { /* mensagem já mostrada */ }
+  }
+  document.getElementById('salvar').addEventListener('click', async function () {
+    mostrar('');
+    var eventos = [];
+    document.querySelectorAll('#eventos input:checked').forEach(function (i) { eventos.push(i.value); });
+    try {
+      var d = await api('/api/notificacoes/preferencias', {
+        method: 'POST',
+        body: JSON.stringify({
+          canal_email: document.getElementById('canal-email').checked,
+          canal_whatsapp: document.getElementById('canal-whatsapp').checked,
+          email_destino: document.getElementById('email-destino').value,
+          celular_destino: document.getElementById('celular-destino').value,
+          eventos: eventos,
+          aceite: document.getElementById('aceite').checked
+        })
+      });
+      preencher(d.preferencias, d.canais_configurados);
+      mostrar(d.mensagem, 'ok');
+      carregarHistorico();
+    } catch (e) { if (e.message !== 'nao-autenticado') mostrar(e.message, 'erro'); }
+  });
+  document.getElementById('desligar').addEventListener('click', async function () {
+    try {
+      var d = await api('/api/notificacoes/desligar', {method: 'POST', body: '{}'});
+      preencher(d.preferencias, null);
+      document.getElementById('aceite').checked = false;
+      mostrar(d.mensagem, 'ok');
+      carregarHistorico();
+    } catch (e) { if (e.message !== 'nao-autenticado') mostrar(e.message, 'erro'); }
+  });
+  function teste(canal) {
+    return async function () {
+      try {
+        var d = await api('/api/notificacoes/teste', {
+          method: 'POST', body: JSON.stringify({canal: canal})
+        });
+        mostrar(d.motivo, 'ok');
+        carregarHistorico();
+      } catch (e) { if (e.message !== 'nao-autenticado') mostrar(e.message, 'erro'); }
+    };
+  }
+  document.getElementById('teste-email').addEventListener('click', teste('email'));
+  document.getElementById('teste-whatsapp').addEventListener('click', teste('whatsapp'));
+  carregar();
+})();
+</script>
+</body>
+</html>

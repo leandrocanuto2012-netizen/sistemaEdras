@@ -427,7 +427,20 @@ def recalcular_360():
                 empresa_id = _resolver_empresa_id(cur)
             engine = DiagnosticoEngine(conn, empresa_id, data_inicio, data_fim)
             resultado = engine.executar_diagnostico_360()
-            return jsonify(resultado), 200
+        # Aviso de diagnóstico pronto só para quem optou (best-effort,
+        # no máximo um por dia e empresa — anti-spam no servidor).
+        try:
+            from datetime import date as _date
+            from services.notificacoes import notificar_empresa
+            notificar_empresa(
+                empresa_id, "diagnostico_pronto",
+                "EDRAS 360° — diagnóstico pronto",
+                "O diagnóstico da sua empresa foi atualizado e já está "
+                "disponível no EDRAS 360°.",
+                f"diagnostico_pronto:{empresa_id}:{_date.today().isoformat()}")
+        except Exception:
+            pass
+        return jsonify(resultado), 200
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
 

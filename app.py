@@ -451,6 +451,16 @@ except Exception as e:
 
 
 try:
+    # Configuração de notificações (e-mail e celular/WhatsApp):
+    # preferência por usuário/empresa com opt-in, eventos escolhidos
+    # e tentativa registrada com motivo quando o canal não está
+    # configurado — nunca finge envio.
+    from routes.routes_notificacoes import notificacoes_bp
+    app.register_blueprint(notificacoes_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_notificacoes: {e}")
+
+try:
     # Bootstrap seguro do administrador: só age se ADMIN_BOOTSTRAP_EMAIL
     # e ADMIN_BOOTSTRAP_SENHA estiverem no ambiente (senha 12+); cria ou
     # reseta o SUPERADMIN na subida, idempotente, sem logar a senha.
