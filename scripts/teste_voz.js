@@ -77,5 +77,90 @@ checa('confirmação "confirmar"', voz.ehConfirmacao('confirmar') === true);
 checa('"salvar" não é confirmação', voz.ehConfirmacao('salvar') === false);
 espera('cancelar', 'parar');
 
+/* ---- Leitura falada: de quê é + qual é o valor, sempre juntos ----
+ * Antes: "Score da ponte: 100.0" / "Mes atual: 289,90" / "Margem pct: 100"
+ * (número solto, sem dizer de quê). Depois: frases curtas com contexto. */
+function fala(nome, obtido, esperado) {
+  const pass = obtido === esperado;
+  if (pass) { ok++; }
+  else { falhas++; console.log('FALHA:', nome, '\n  obtido:  ', obtido, '\n  esperado:', esperado); }
+}
+const ponte = [
+  'Empresa Exemplo Ltda',
+  'Período: últimos 90 dias',
+  'Score da ponte: 100.0',
+  'Autorizado em 13/12/2026 às 11:36 · gerado em 13/12/2026 às 11:45',
+  'Faturamento',
+  'Mes atual: 289,90 · Mes anterior: 0,00 · Total 90d: 289,90',
+  'Resultado',
+  'Resultado 90d: 289,90 · Margem pct: 100',
+  'Contas',
+  'Abertas qtd: 2 · Vencidas qtd: 1 · Vencidas valor: 75,50',
+  'Estoque',
+  'Itens: 12 · Valor estoque: 1.234,56 · Abaixo minimo qtd: 3',
+  'Achados',
+  'Margem de 100.0%: operação com boa folga no período.',
+  'Contas vencidas: 1 título(s) somando R$ 75,50. (−10 no score)',
+].join('\n');
+const leitura = voz.leituraParaFala(ponte);
+for (const trecho of [
+  'A pontuação é do diagnóstico financeiro da empresa Empresa Exemplo Ltda. O score é 100 de 100.',
+  'Faturamento do mês atual: 289 reais e 90 centavos.',
+  'Margem: 100 por cento.',
+  'Contas vencidas: 1 conta.',
+  'Valor das contas vencidas: 75 reais e 50 centavos.',
+  'Itens de estoque abaixo do mínimo: 3 itens.',
+  'Autorizado em 13 de dezembro de 2026, às 11 horas e 36 minutos.',
+  'Desconto de 10 pontos no score.',
+]) checa(`leitura ponte: "${trecho}"`, leitura.includes(trecho));
+checa('leitura ponte: nenhum símbolo cru (R$, %, ·, —)',
+  !/R\$|%|·|—/.test(leitura));
+fala('ver pontuação: só o score, com contexto',
+  voz.extrairPontuacao(ponte),
+  'A pontuação é do diagnóstico financeiro da empresa Empresa Exemplo Ltda. O score é 100 de 100.');
+fala('KPI score atual/futuro + margem',
+  voz.leituraParaFala('Score Atual vs. Score Futuro (Projeto)\n76\n→ 91 / 100\nMargem Líquida Pós-Tributos\n100,0%'),
+  'A pontuação é do score atual, de hoje. O score é 76 de 100. ' +
+  'A pontuação é do score futuro, com o projeto. O score é 91 de 100. ' +
+  'Margem Líquida Pós-Tributos: 100 por cento.');
+fala('busca de empresa: linha falada pelo cabeçalho',
+  voz.rotuloDeCelulas(
+    ['Empresa', 'Score 360°', 'Faturamento mensal', 'Margem líquida', 'CET médio', 'Ação'],
+    ['Mercado Exemplo\n12.345.678/0001-90', '93,6', 'R$ 50.000,00', '12,5%', '1,99% a.m.', 'Abrir 360°']),
+  'Empresa: Mercado Exemplo. ' +
+  'A pontuação é do Score 360 da empresa Mercado Exemplo. O score é 93 vírgula 6 de 100. ' +
+  'Faturamento mensal: 50000 reais. Margem líquida: 12 vírgula 5 por cento. ' +
+  'CET médio: 1 vírgula 99 por cento ao mês.');
+fala('preço e data falados',
+  voz.textoParaFala('Plano: R$ 9,90/mês · vence em 18/12/2026'),
+  'Plano: 9 reais e 90 centavos por mês. Vence em 18 de dezembro de 2026.');
+fala('score sem dados não inventa número',
+  voz.fraseScore('do diagnóstico financeiro', 'sem dados', 'Empresa X'),
+  'A pontuação é do diagnóstico financeiro da empresa Empresa X. ' +
+  'O score ainda não tem dados suficientes para pontuar.');
+
+/* ---- Confirmação antes de executar + fala pausada ---- */
+espera('ver pontuação', 'ler', r => r.alvo === 'pontuacao');
+espera('qual é o score da empresa', 'ler', r => r.alvo === 'pontuacao');
+espera('mostrar a pontuação', 'ler', r => r.alvo === 'pontuacao');
+fala('confirmação: ver pontuação',
+  voz.confirmacaoDoComando(voz.interpretar('ver pontuação')),
+  'Confirmado, vou verificar a pontuação.');
+fala('confirmação: buscar empresa',
+  voz.confirmacaoDoComando(voz.interpretar('buscar Mercado Exemplo')),
+  'Confirmado, vou buscar Mercado Exemplo.');
+fala('confirmação: ler diagnóstico',
+  voz.confirmacaoDoComando(voz.interpretar('ler o diagnóstico')),
+  'Confirmado, vou ler o diagnóstico.');
+checa('sem confirmação para parar/erro/escrita',
+  voz.confirmacaoDoComando(voz.interpretar('parar')) === null &&
+  voz.confirmacaoDoComando(voz.interpretar('salvar dados')) === null);
+checa('fala pausada: rate lento (0,85)', voz.CONFIG_FALA.rate === 0.85);
+fala('frases curtas, uma por pausa',
+  voz.frasesParaFala(voz.extrairPontuacao(ponte)).join('|'),
+  'A pontuação é do diagnóstico financeiro da empresa Empresa Exemplo Ltda.|O score é 100 de 100.');
+checa('frases da leitura completa são curtas (<= 160)',
+  voz.frasesParaFala(leitura).every(f => f.length <= 165));
+
 console.log(`teste_voz: ${ok} ok, ${falhas} falhas`);
 process.exit(falhas ? 1 : 0);

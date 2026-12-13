@@ -19,6 +19,7 @@
     'buscar <nome da empresa>',
     'ler o resumo',
     'ler o diagnóstico',
+    'ver pontuação',
     'voltar',
     'parar',
     'ajuda'
@@ -59,8 +60,12 @@
       return { tipo: 'rolar', direcao: 'baixo' };
     if (/^(subir|rola para cima|rolar para cima|topo|inicio da pagina)$/.test(c))
       return { tipo: 'rolar', direcao: 'cima' };
-    var m = c.match(/^(ler|leia|le|falar|fale|ouvir)\s+(o\s+|a\s+)?(resumo|diagnostico|pagina|tela|relatorio|score|resultado).*$/);
-    if (m) return { tipo: 'ler', alvo: m[3] };
+    /* "ver pontuação", "qual é o score": consulta da pontuação. */
+    if (/^(ver|mostrar|mostre|qual|quanto|ler|leia|le|falar|fale|ouvir)\b.*\b(pontuacao|score)\b/.test(c) ||
+        /^(pontuacao|score)$/.test(c))
+      return { tipo: 'ler', alvo: 'pontuacao' };
+    var m = c.match(/^(ler|leia|le|falar|fale|ouvir)\s+(o\s+|a\s+)?(resumo|diagnostico|pagina|tela|relatorio|score|pontuacao|resultado).*$/);
+    if (m) return { tipo: 'ler', alvo: m[3] === 'score' ? 'pontuacao' : m[3] };
     m = bruto.match(/^(?:buscar|busca|procurar|procure|pesquisar|encontrar)\s+(.+)$/i);
     if (m) return { tipo: 'buscar', termo: m[1].trim() };
     m = bruto.match(/^(?:abrir|abra|ir para|vai para|mostrar|mostre|acessar|entrar em|ver)\s+(?:a\s+|o\s+|na\s+|no\s+)?(.+)$/i);
@@ -131,6 +136,414 @@
     return !(typeof confianca === 'number' && confianca > 0 && confianca < 0.4);
   }
 
+  /* ---------- texto falado (TTS): nunca número solto ----------
+   * A tela mantém o formato visual; o que vai para a voz é reescrito com
+   * contexto completo e natural: de quê é cada número, unidade (reais e
+   * centavos, por cento, pontos, de 100), datas por extenso e símbolos
+   * (R$, %, /, ·, —, →) traduzidos. Fala pausada: rate lento e frases
+   * curtas, uma por utterance (pausa natural entre elas). */
+  var CONFIG_FALA = { rate: 0.85, pitch: 1, lang: 'pt-BR' };
+  var MESES_FALA = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+    'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+  /* "93,6"/"93.6" -> "93 vírgula 6"; "100.0"/"100,0" -> "100";
+   * "1.234" (milhar pt-BR) -> "1234". */
+  function numeroFalado(bruto) {
+    var s = String(bruto).trim().replace(/\s/g, '');
+    var neg = /^-/.test(s) || /^−/.test(s);
+    s = s.replace(/^[-−+]/, '');
+    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '');
+    var partes = s.split(/[.,]/);
+    var inteiro = partes[0].replace(/^0+(?=\d)/, '') || '0';
+    var frac = (partes[1] || '').replace(/0+$/, '');
+    var txt = frac ? inteiro + ' vírgula ' + frac : inteiro;
+    return (neg && txt !== '0' ? 'menos ' : '') + txt;
+  }
+
+  /* Valor monetário falado: "289,90" -> "289 reais e 90 centavos". */
+  function dinheiroFalado(bruto) {
+    var s = String(bruto).trim().replace(/R\$\s*/gi, '').replace(/\s/g, '');
+    var neg = /^-/.test(s) || /^−/.test(s);
+    s = s.replace(/^[-−+]/, '');
+    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '');
+    var partes = s.split(/[.,]/);
+    var reais = parseInt(partes[0] || '0', 10);
+    var cent = parseInt(((partes[1] || '') + '00').slice(0, 2), 10);
+    var txt;
+    if (reais && cent)
+      txt = reais + (reais === 1 ? ' real e ' : ' reais e ') +
+        cent + (cent === 1 ? ' centavo' : ' centavos');
+    else if (reais) txt = reais + (reais === 1 ? ' real' : ' reais');
+    else if (cent) txt = cent + (cent === 1 ? ' centavo' : ' centavos');
+    else txt = 'zero reais';
+    return (neg && (reais || cent) ? 'menos ' : '') + txt;
+  }
+
+  function dataFalada(dia, mes, ano) {
+    var m = MESES_FALA[parseInt(mes, 10) - 1];
+    if (!m) return dia + ' do ' + mes;
+    return parseInt(dia, 10) + ' de ' + m + (ano ? ' de ' + ano : '');
+  }
+
+  /* Normalização genérica de qualquer texto que será falado. */
+  function textoParaFala(texto) {
+    var t = String(texto || '');
+    t = t.replace(/[\u2605\u2713\u2714\u26A0\uFE0F\uD83C-\uD83E][\uDC00-\uDFFF]?/g, ' ');
+    t = t.replace(/(\d+)\s*item\(ns\)/gi, function (_, n) {
+          return n + (n === '1' ? ' item' : ' itens'); })
+         .replace(/(\d+)\s*t[íi]tulo\(s\)/gi, function (_, n) {
+          return n + (n === '1' ? ' título' : ' títulos'); })
+         .replace(/\bitem\(ns\)/gi, 'itens')
+         .replace(/\bt[íi]tulo\(s\)/gi, 'títulos')
+         .replace(/(\w)\(s\)/g, '$1s');
+    /* CNPJ: dígitos um a um, com o rótulo. */
+    t = t.replace(/\b(\d{2})\.(\d{3})\.(\d{3})\/(\d{4})-(\d{2})\b/g,
+      function (_, a, b, c, d, e) {
+        return 'CNPJ ' + (a + b + c + d + e).split('').join(' ');
+      });
+    /* Datas e horas por extenso. */
+    t = t.replace(/\b(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::\d{2})?)?\b/g,
+      function (_, ano, mes, dia, hh, mm) {
+        var s = dataFalada(dia, mes, ano);
+        if (hh !== undefined)
+          s += ', às ' + parseInt(hh, 10) + ' horas' +
+            (parseInt(mm, 10) ? ' e ' + parseInt(mm, 10) + ' minutos' : '');
+        return s;
+      });
+    t = t.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(?:às\s+)?(\d{1,2}):(\d{2}))?\b/g,
+      function (_, dia, mes, ano, hh, mm) {
+        var s = dataFalada(dia, mes, ano);
+        if (hh !== undefined)
+          s += ', às ' + parseInt(hh, 10) + ' horas' +
+            (parseInt(mm, 10) ? ' e ' + parseInt(mm, 10) + ' minutos' : '');
+        return s;
+      });
+    t = t.replace(/\b(\d{1,2})\/(\d{4})\b/g, function (_, mes, ano) {
+      return (MESES_FALA[parseInt(mes, 10) - 1] || mes) + ' de ' + ano;
+    });
+    t = t.replace(/(^|\s)(\d{1,2}):(\d{2})(?::\d{2})?\b/g,
+      function (_, pre, hh, mm) {
+        return pre + parseInt(hh, 10) + ' horas' +
+          (parseInt(mm, 10) ? ' e ' + parseInt(mm, 10) + ' minutos' : '');
+      });
+    /* Dinheiro: R$ 1.234,56 -> 1234 reais e 56 centavos. */
+    t = t.replace(/(^|[\s(])(-|−)?\s*R\$\s*(-|−)?\s*([\d.]+(?:,\d{1,2})?)/gi,
+      function (_, pre, n1, n2, valor) {
+        return pre + dinheiroFalado((n1 || n2 ? '-' : '') + valor);
+      });
+    /* Percentual, com período quando houver. */
+    t = t.replace(/(^|[\s(])(-|−)?\s*([\d]+(?:[.,]\d+)?)\s*%\s*a\.m\./gi,
+      function (_, pre, neg, n) {
+        return pre + numeroFalado((neg ? '-' : '') + n) + ' por cento ao mês'; });
+    t = t.replace(/(^|[\s(])(-|−)?\s*([\d]+(?:[.,]\d+)?)\s*%\s*a\.a\./gi,
+      function (_, pre, neg, n) {
+        return pre + numeroFalado((neg ? '-' : '') + n) + ' por cento ao ano'; });
+    t = t.replace(/(^|[\s(])(-|−)?\s*([\d]+(?:[.,]\d+)?)\s*%/g,
+      function (_, pre, neg, n) {
+        return pre + numeroFalado((neg ? '-' : '') + n) + ' por cento'; });
+    /* Score e frações: "76 / 100" -> "76 de 100"; "76 → 91" -> "76 para 91". */
+    t = t.replace(/([\d]+(?:[.,]\d+)?)\s*→\s*([\d]+(?:[.,]\d+)?)\s*\/\s*100\b/g,
+      function (_, a, b) {
+        return numeroFalado(a) + ' de 100, subindo para ' + numeroFalado(b) + ' de 100';
+      });
+    t = t.replace(/([\d]+(?:[.,]\d+)?)\s*→\s*([\d]+(?:[.,]\d+)?)/g,
+      function (_, a, b) { return numeroFalado(a) + ' para ' + numeroFalado(b); });
+    t = t.replace(/([\d]+(?:[.,]\d+)?)\s*\/\s*100\b/g,
+      function (_, n) { return numeroFalado(n) + ' de 100'; });
+    /* Pontos e sinais. */
+    t = t.replace(/\(\s*[-−]\s*([\d]+(?:[.,]\d+)?)\s+no score\s*\)/gi,
+      function (_, n) { return '. Desconto de ' + numeroFalado(n) + ' pontos no score'; });
+    t = t.replace(/\bpts\b/gi, 'pontos');
+    t = t.replace(/(^|[\s(])\+\s*([\d]+(?:[.,]\d+)?)/g,
+      function (_, pre, n) { return pre + 'mais ' + numeroFalado(n); });
+    t = t.replace(/(^|[\s(])[-−]\s*([\d]+(?:[.,]\d+)?)/g,
+      function (_, pre, n) { return pre + 'menos ' + numeroFalado(n); });
+    /* Decimais restantes e milhares. */
+    t = t.replace(/\b\d{1,3}(?:\.\d{3})+(?:,\d+)?\b/g,
+      function (n) { return numeroFalado(n); });
+    t = t.replace(/\b\d+[.,]\d+\b/g, function (n) { return numeroFalado(n); });
+    /* Símbolos e separadores visuais. */
+    t = t.replace(/\b360°/g, '360').replace(/°/g, ' graus');
+    t = t.replace(/(\d)\s*×\s*(\d)/g, '$1 vezes $2').replace(/\s*×\s*/g, ' e ');
+    t = t.replace(/\s*&\s*/g, ' e ');
+    t = t.replace(/\/m[êe]s\b/gi, ' por mês').replace(/\/ano\b/gi, ' por ano')
+         .replace(/\/dia\b/gi, ' por dia');
+    t = t.replace(/\be\/ou\b/gi, 'ou')
+         .replace(/([A-Za-zÀ-ÿ])\s*\/\s*([A-Za-zÀ-ÿ])/g, '$1 e $2');
+    t = t.replace(/\s*[·•|]\s*/g, '. ').replace(/\s*[—–]\s*/g, ', ')
+         .replace(/\s*→\s*/g, ' para ').replace(/…/g, '.')
+         .replace(/\s--\s/g, ' ').replace(/^--$/, '');
+    t = t.replace(/^\s*(\d+)\)\s*/gm, 'Opção $1: ');
+    t = t.replace(/\(([^)]{1,80})\)/g, ', $1,');
+    t = t.replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1')
+         .replace(/,\s*,/g, ',').replace(/\.\s*\./g, '.').trim();
+    t = t.replace(/^[,.\s]+/, '');
+    t = t.replace(/(^|[.!?]\s+)([a-zà-ÿ])/g, function (_, pre, letra) {
+      return pre + letra.toUpperCase();
+    });
+    if (t && !/[.!?]$/.test(t)) t += '.';
+    return t;
+  }
+
+  /* Frases curtas para fala pausada (uma utterance por frase). */
+  function frasesParaFala(texto) {
+    var t = textoParaFala(texto);
+    if (!t) return [];
+    var frases = [];
+    t.split(/(?<=[.!?])\s+/).forEach(function (frase) {
+      var f = frase.trim();
+      while (f.length > 160) {
+        var corte = f.lastIndexOf(',', 160);
+        if (corte < 60) corte = f.lastIndexOf(' ', 160);
+        if (corte < 60) break;
+        frases.push(f.slice(0, corte).trim() + '.');
+        f = f.slice(corte + 1).trim();
+      }
+      if (f) frases.push(f);
+    });
+    return frases;
+  }
+
+  /* Confirmação falada curta antes de executar (null = sem confirmação:
+   * erro, parar e escrita bloqueada falam direto o retorno). */
+  function confirmacaoDoComando(cmd) {
+    if (!cmd) return null;
+    switch (cmd.tipo) {
+      case 'ler':
+        if (cmd.alvo === 'pontuacao') return 'Confirmado, vou verificar a pontuação.';
+        if (cmd.alvo === 'diagnostico') return 'Confirmado, vou ler o diagnóstico.';
+        if (cmd.alvo === 'pagina' || cmd.alvo === 'tela')
+          return 'Confirmado, vou ler a tela.';
+        return 'Confirmado, vou ler o resumo.';
+      case 'buscar': return 'Confirmado, vou buscar ' + cmd.termo + '.';
+      case 'abrir': return 'Confirmado, vou abrir ' + cmd.alvo + '.';
+      case 'voltar': return 'Confirmado, voltando para a tela anterior.';
+      case 'rolar':
+        return 'Confirmado, vou rolar a página para ' +
+          (cmd.direcao === 'baixo' ? 'baixo.' : 'cima.');
+      case 'ajuda': return 'Confirmado, vou listar os comandos por voz.';
+      default: return null;
+    }
+  }
+
+  /* Padrão de toda leitura com número: dizer DE QUE É e QUAL É o valor,
+   * sempre os dois juntos, em frases curtas. Score:
+   * "A pontuação é do diagnóstico financeiro da empresa X.
+   *  O score é 100 de 100." Nunca só o número, nunca só o rótulo. */
+  function fraseScore(deQue, valor, empresa) {
+    var sujeito = deQue + (empresa ? ' da empresa ' + empresa : '');
+    if (/sem dados/i.test(String(valor)))
+      return 'A pontuação é ' + sujeito +
+        '. O score ainda não tem dados suficientes para pontuar.';
+    return 'A pontuação é ' + sujeito + '. O score é ' +
+      numeroFalado(valor) + ' de 100.';
+  }
+
+  /* Rótulo natural de um indicador da ponte/resumo + unidade do valor. */
+  function fraseIndicador(secao, rotulo, valorBruto) {
+    var r = normalizar(rotulo);
+    var valor = String(valorBruto).trim();
+    if (!valor || valor === '—' || valor === '--') return null;
+    var contexto = null, unidade = null;
+    var ehNumero = /^[-−+]?[\d.]+(?:,\d+)?%?$/.test(valor.replace(/\s/g, ''));
+    if (/score/.test(r)) {
+      var deQue = /atual/.test(r) ? 'do score atual, de hoje'
+        : /futuro/.test(r) ? 'do score futuro, com o projeto'
+        : /360/.test(r) ? 'do Score 360'
+        : 'do diagnóstico financeiro';
+      return fraseScore(deQue, valor.replace(/\s*\/\s*100$/, ''), null);
+    } else if (/margem/.test(r)) {
+      contexto = /pct/.test(r) ? 'Margem' : rotulo.trim(); unidade = 'pct';
+    }
+    else if (/variacao|tendencia|crescimento/.test(r)) {
+      contexto = 'Variação do faturamento frente ao período anterior';
+      unidade = 'pct';
+    } else if (/mes atual/.test(r)) {
+      contexto = 'Faturamento do mês atual'; unidade = 'reais';
+    } else if (/mes anterior/.test(r)) {
+      contexto = 'Faturamento do mês anterior'; unidade = 'reais';
+    } else if (/total 90d|total dos ultimos/.test(r)) {
+      contexto = 'Faturamento total dos últimos 90 dias'; unidade = 'reais';
+    } else if (/resultado 90d/.test(r)) {
+      contexto = 'Resultado dos últimos 90 dias'; unidade = 'reais';
+    } else if (/vencidas qtd|vencidos qtd/.test(r)) {
+      contexto = 'Contas vencidas'; unidade = 'contas';
+    } else if (/vencidas valor|vencidos valor/.test(r)) {
+      contexto = 'Valor das contas vencidas'; unidade = 'reais';
+    } else if (/abertas qtd/.test(r)) {
+      contexto = 'Contas abertas'; unidade = 'contas';
+    } else if (/abertas valor/.test(r)) {
+      contexto = 'Valor das contas abertas'; unidade = 'reais';
+    } else if (/receber/.test(r)) {
+      contexto = 'Contas a receber'; unidade = /qtd/.test(r) ? 'contas' : 'reais';
+    } else if (/pagar/.test(r)) {
+      contexto = 'Contas a pagar'; unidade = /qtd/.test(r) ? 'contas' : 'reais';
+    } else if (/abaixo minimo|abaixo do minimo/.test(r)) {
+      contexto = 'Itens de estoque abaixo do mínimo'; unidade = 'itens';
+    } else if (/valor estoque|valor do estoque/.test(r)) {
+      contexto = 'Valor do estoque'; unidade = 'reais';
+    } else if (/^itens$/.test(r) && /estoque/.test(normalizar(secao || ''))) {
+      contexto = 'Itens em estoque'; unidade = 'itens';
+    } else if (/faturamento|receita|resultado|lucro|saldo|caixa|valor|potencial|despesa|custo|ticket/.test(r)) {
+      contexto = rotulo.trim(); unidade = 'reais';
+    } else if (/risco|cet|aliquota|taxa|percentual|pct/.test(r)) {
+      contexto = rotulo.trim().replace(/\s*pct$/i, ''); unidade = 'pct';
+    } else if (/qtd|quantidade|contas|vendas|clientes|itens/.test(r)) {
+      contexto = rotulo.trim().replace(/\s*qtd$/i, ''); unidade = 'contagem';
+    } else {
+      contexto = (secao && r.length <= 18 ? secao + ' — ' : '') + rotulo.trim();
+    }
+    if (!ehNumero && !/R\$/i.test(valor))
+      return textoParaFala(contexto + ': ' + valor);
+    var falado;
+    if (unidade === 'score') falado = numeroFalado(valor) + ' de 100';
+    else if (unidade === 'pct')
+      falado = numeroFalado(valor.replace('%', '')) + ' por cento';
+    else if (unidade === 'reais') falado = dinheiroFalado(valor);
+    else if (unidade === 'contas')
+      falado = numeroFalado(valor) + (numeroFalado(valor) === '1' ? ' conta' : ' contas');
+    else if (unidade === 'itens')
+      falado = numeroFalado(valor) + (numeroFalado(valor) === '1' ? ' item' : ' itens');
+    else falado = textoParaFala(valor).replace(/\.$/, '');
+    return textoParaFala(contexto + ': ' + falado);
+  }
+
+  /* Leitura de um bloco da tela (resumo/diagnóstico) com contexto:
+   * linhas de rótulo + valor viram frases completas; seções da ponte
+   * (Faturamento/Resultado/Contas/Estoque/Vendas/Clientes) dão a
+   * unidade de cada número. */
+  var SECOES_LEITURA = ['faturamento', 'resultado', 'contas', 'estoque',
+    'vendas', 'clientes', 'achados'];
+  function leituraParaFala(textoBruto) {
+    var linhas = String(textoBruto || '').split('\n')
+      .map(function (l) { return l.replace(/\s+/g, ' ').trim(); })
+      .filter(Boolean);
+    var frases = [], secao = null, rotuloPendente = null, empresa = null;
+    /* Diagnóstico da ponte: 1ª linha é a empresa, depois vem o score. */
+    var temScorePonte = linhas.some(function (l) { return /score da ponte/i.test(l); });
+    if (temScorePonte && linhas.length && linhas[0].indexOf(':') < 0 &&
+        linhas[0].length <= 80) {
+      empresa = linhas[0];
+      frases.push('Diagnóstico da empresa ' + empresa + '.');
+      linhas = linhas.slice(1);
+    }
+    function empurrar(f) { if (f) frases.push(f); }
+    linhas.forEach(function (linha) {
+      var ln = normalizar(linha);
+      if (SECOES_LEITURA.indexOf(ln) >= 0) {
+        secao = linha; rotuloPendente = null;
+        if (ln === 'achados') empurrar('Achados do diagnóstico:');
+        return;
+      }
+      var mScore = linha.match(/score(?:\s+da\s+ponte)?\s*:\s*(sem dados|[-−+]?[\d.,]+)/i);
+      if (mScore) {
+        rotuloPendente = null;
+        empurrar(fraseScore('do diagnóstico financeiro', mScore[1], empresa));
+        return;
+      }
+      /* Linha com data/hora é frase corrida, não indicador. */
+      if (/\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d{2}-\d{2}/.test(linha)) {
+        if (rotuloPendente) { empurrar(textoParaFala(rotuloPendente)); rotuloPendente = null; }
+        empurrar(textoParaFala(linha.replace(/\s*·\s*/g, '. ')));
+        return;
+      }
+      /* Linha de indicadores separados por · : "Mes atual: 289,90 · ..." */
+      if (linha.indexOf('·') >= 0 && linha.indexOf(':') >= 0) {
+        rotuloPendente = null;
+        linha.split('·').forEach(function (parte) {
+          var p = parte.trim().match(/^([^:]{2,60}):\s*(.+)$/);
+          if (p) empurrar(fraseIndicador(secao, p[1], p[2]));
+          else if (parte.trim()) empurrar(textoParaFala(parte.trim()));
+        });
+        return;
+      }
+      var par = linha.match(/^([^:]{2,60}):\s*(.+)$/);
+      if (par && par[2].length <= 60 && !/[.!?]$/.test(par[2])) {
+        rotuloPendente = null;
+        empurrar(fraseIndicador(secao, par[1], par[2]));
+        return;
+      }
+      var soValor = /^[-−+]?R?\$?\s*[\d.,]+%?$/.test(linha) ||
+        /^→?\s*[\d.,]+\s*\/\s*100$/.test(linha) || linha === '--' || linha === '—';
+      if (soValor && !rotuloPendente && linha.indexOf('→') >= 0) {
+        var setaSolta = linha.match(/([\d.,]+)\s*\/\s*100/);
+        if (setaSolta) {
+          empurrar(fraseScore('do score futuro, com o projeto', setaSolta[1], null));
+          return;
+        }
+      }
+      if (soValor && rotuloPendente) {
+        var rot = rotuloPendente; rotuloPendente = null;
+        if (linha === '--' || linha === '—') {
+          empurrar(textoParaFala(rot + ': sem dados'));
+          return;
+        }
+        var seta = linha.match(/([\d.,]+)\s*\/\s*100/);
+        if (/score/i.test(rot) && seta && linha.indexOf('→') >= 0) {
+          empurrar(fraseScore('do score futuro, com o projeto', seta[1], null));
+          return;
+        }
+        empurrar(fraseIndicador(secao, rot, linha.replace(/^→\s*/, '')));
+        return;
+      }
+      if (linha.length <= 70 && !/[.!?]$/.test(linha) &&
+          !/^[-−+]?[\d.,]+%?$/.test(linha)) {
+        /* Rótulo aguardando o valor da próxima linha (card de KPI). */
+        if (rotuloPendente) empurrar(textoParaFala(rotuloPendente));
+        rotuloPendente = linha;
+        return;
+      }
+      if (rotuloPendente) { empurrar(textoParaFala(rotuloPendente)); rotuloPendente = null; }
+      empurrar(textoParaFala(linha));
+    });
+    if (rotuloPendente) empurrar(textoParaFala(rotuloPendente));
+    return frases.join(' ');
+  }
+
+  /* Só a pontuação, com contexto, a partir do bloco visível. */
+  function extrairPontuacao(textoBruto) {
+    var leitura = leituraParaFala(textoBruto);
+    var frases = leitura.split(/(?<=[.!?])\s+/).filter(function (f) {
+      return /a pontua[çc][ãa]o [ée]|o score [ée]|score atual|score futuro/i.test(f);
+    });
+    if (!frases.length) return null;
+    return frases.join(' ');
+  }
+
+  /* Linha de tabela (busca de empresa) falada com o cabeçalho de cada
+   * célula: nenhum número sem dizer de quê é. */
+  function rotuloDeCelulas(cabecalhos, celulas) {
+    var frases = [], nomeEmpresa = null;
+    for (var j = 0; j < celulas.length; j++) {
+      if (/empresa|cliente|nome/i.test(String(cabecalhos[j] || ''))) {
+        nomeEmpresa = String(celulas[j] || '').split('\n')[0].trim() || null;
+        break;
+      }
+    }
+    for (var i = 0; i < celulas.length && frases.length < 7; i++) {
+      var cab = String(cabecalhos[i] || '').trim();
+      var cel = String(celulas[i] || '').split('\n')
+        .map(function (s) { return s.trim(); }).filter(Boolean);
+      if (!cab || !cel.length || /a[çc][ãa]o/i.test(cab)) continue;
+      var valor = cel[0];
+      if (valor === '—' || valor === '--') {
+        frases.push(textoParaFala(cab + ': sem dados'));
+        continue;
+      }
+      if (/score/i.test(cab) && /^[\d.,]+$/.test(valor)) {
+        frases.push(fraseScore('do Score 360', valor, nomeEmpresa));
+        continue;
+      }
+      if (/empresa|cliente|nome/i.test(cab)) {
+        frases.push(textoParaFala('Empresa: ' + valor));
+        continue;
+      }
+      frases.push(fraseIndicador(null, cab, valor) ||
+        textoParaFala(cab + ': ' + valor));
+    }
+    return frases.filter(Boolean).join(' ');
+  }
+
   /* ---------- navegador ---------- */
   if (typeof document === 'undefined') {
     if (typeof module !== 'undefined' && module.exports)
@@ -138,7 +551,11 @@
         EXEMPLOS: EXEMPLOS, ehConfirmacao: ehConfirmacao, ehNegacao: ehNegacao,
         escolherOpcao: escolherOpcao,
         retornoErroReconhecimento: retornoErroReconhecimento,
-        falaConfiavel: falaConfiavel };
+        falaConfiavel: falaConfiavel, CONFIG_FALA: CONFIG_FALA,
+        textoParaFala: textoParaFala, frasesParaFala: frasesParaFala,
+        leituraParaFala: leituraParaFala, extrairPontuacao: extrairPontuacao,
+        rotuloDeCelulas: rotuloDeCelulas, fraseScore: fraseScore,
+        confirmacaoDoComando: confirmacaoDoComando };
     return;
   }
 
@@ -201,25 +618,39 @@
     confirmaEl.style.display = p && p.tipo === 'confirmacao' ? 'flex' : 'none';
   }
 
-  function dizer(msg, falarTambem) {
+  /* A tela mantém o formato visual; a fala pode ser outra versão, com
+   * contexto completo (de quê é e qual é cada valor). */
+  function dizer(msg, falarTambem, msgFalada) {
     msgEl.textContent = msg;
-    if (falarTambem) falar(msg);
+    if (falarTambem) falar(msgFalada || msg);
   }
   /* Erro: sempre na tela E falado, sem executar nada. */
-  function erro(titulo, msg) {
+  function erro(titulo, msg, msgFalada) {
     statusEl.textContent = titulo;
-    dizer(msg, true);
+    dizer(msg, true, msgFalada);
   }
+  /* Depois da confirmação falada, o retorno entra na fila (não corta a
+   * confirmação): confirma -> executa -> retorna, tudo pausado. */
+  var enfileirarProximaFala = false;
   function falar(texto) {
     try {
       if (!window.speechSynthesis) return;
-      window.speechSynthesis.cancel();
-      var u = new SpeechSynthesisUtterance(String(texto).slice(0, 1500));
-      u.lang = 'pt-BR';
+      if (!enfileirarProximaFala) window.speechSynthesis.cancel();
+      enfileirarProximaFala = false;
       var vozes = window.speechSynthesis.getVoices() || [];
+      var vozPt = null;
       for (var i = 0; i < vozes.length; i++)
-        if (/pt[-_]BR/i.test(vozes[i].lang)) { u.voice = vozes[i]; break; }
-      window.speechSynthesis.speak(u);
+        if (/pt[-_]BR/i.test(vozes[i].lang)) { vozPt = vozes[i]; break; }
+      /* Frases curtas, rate lento: uma utterance por frase, com a
+       * pausa natural entre elas. */
+      frasesParaFala(String(texto).slice(0, 4000)).forEach(function (frase) {
+        var u = new SpeechSynthesisUtterance(frase);
+        u.lang = CONFIG_FALA.lang;
+        u.rate = CONFIG_FALA.rate;
+        u.pitch = CONFIG_FALA.pitch;
+        if (vozPt) u.voice = vozPt;
+        window.speechSynthesis.speak(u);
+      });
     } catch (e) { /* leitura é opcional */ }
   }
   function pararTudo() {
@@ -263,13 +694,18 @@
     if (notas.length > 1 && notas[0].nota === notas[1].nota && notas[0].nota < 3) {
       var opcoes = notas.slice(0, 5);
       definirPendente({ tipo: 'escolha', opcoes: opcoes.map(function (o) {
-        return { rotulo: textoDe(o.el).slice(0, 60), el: o.el };
+        return { rotulo: textoDe(o.el).slice(0, 60), el: o.el,
+                 rotuloFalado: textoParaFala(textoDe(o.el).slice(0, 80)) };
       }) });
       erro('Várias correspondências',
         'Achei mais de uma opção para "' + alvo + '". Diga ou digite o ' +
         'número (ou "cancelar"):\n' + pendente.opcoes.map(function (o, i) {
           return (i + 1) + ') ' + o.rotulo;
-        }).join('\n'));
+        }).join('\n'),
+        'Achei mais de uma opção para ' + alvo + '. Diga o número da ' +
+        'opção, ou cancelar. ' + pendente.opcoes.map(function (o, i) {
+          return 'Opção ' + (i + 1) + ': ' + o.rotuloFalado;
+        }).join(' '));
       return;
     }
     if (notas.length) {
@@ -293,11 +729,28 @@
     for (var j = 0; j < ROTAS.length; j++) {
       if (ROTAS[j].nomes.indexOf(alvoNorm) >= 0) {
         dizer('Abrindo ' + alvo + '…');
-        window.location.href = ROTAS[j].url;
+        /* Espera a confirmação falada terminar antes de trocar de página. */
+        var url = ROTAS[j].url;
+        setTimeout(function () { window.location.href = url; }, 1400);
         return;
       }
     }
     naoEntendi('abrir ' + alvo);
+  }
+
+  function rotuloFaladoDoElemento(el) {
+    if (el.tagName === 'TR') {
+      var tabela = el.closest ? el.closest('table') : null;
+      var cabecalhos = tabela ? Array.prototype.map.call(
+        tabela.querySelectorAll('thead th'), textoDe) : [];
+      var celulas = Array.prototype.map.call(
+        el.querySelectorAll('td, th'), function (td) {
+          return (td.innerText || td.textContent || '').trim();
+        });
+      var falado = rotuloDeCelulas(cabecalhos, celulas);
+      if (falado) return falado;
+    }
+    return leituraParaFala(textoDe(el));
   }
 
   function buscar(termo) {
@@ -320,20 +773,28 @@
       });
     if (linhas.length > 1) {
       definirPendente({ tipo: 'escolha', opcoes: linhas.slice(0, 5).map(function (el) {
-        return { rotulo: textoDe(el).replace(/\s+/g, ' ').slice(0, 60), el: el, soDestacar: true };
+        return { rotulo: textoDe(el).replace(/\s+/g, ' ').slice(0, 60), el: el,
+                 soDestacar: true, rotuloFalado: rotuloFaladoDoElemento(el) };
       }) });
       erro('Várias correspondências',
         'Achei ' + linhas.length + ' resultados para "' + termo + '". Diga ' +
         'ou digite o número (ou "cancelar"):\n' + pendente.opcoes.map(function (o, i) {
           return (i + 1) + ') ' + o.rotulo;
-        }).join('\n'));
+        }).join('\n'),
+        'Achei ' + linhas.length + ' resultados para ' + termo + '. ' +
+        'Diga o número da opção, ou cancelar. ' +
+        pendente.opcoes.map(function (o, i) {
+          return 'Opção ' + (i + 1) + '. ' + o.rotuloFalado;
+        }).join(' '));
       return;
     }
     if (linhas.length === 1) {
       linhas[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
       linhas[0].style.outline = '3px solid #c7a66a';
       setTimeout((function (el) { return function () { el.style.outline = ''; }; })(linhas[0]), 4000);
-      dizer('Encontrei "' + termo + '" nesta tela.', true);
+      dizer('Encontrei "' + termo + '" nesta tela.', true,
+        'Encontrei ' + termo + ' nesta tela. ' +
+        rotuloFaladoDoElemento(linhas[0]));
       return;
     }
     erro('Não encontrei',
@@ -344,13 +805,13 @@
 
   function ler(alvo) {
     var chaves = { resumo: ['resumo'], diagnostico: ['diagnostico', 'score'],
-      relatorio: ['relatorio', 'resumo'], score: ['score'],
+      relatorio: ['relatorio', 'resumo'], pontuacao: ['score', 'pontuacao'],
       pagina: [], tela: [], resultado: ['resultado', 'resumo'] }[alvo] || [];
     var blocos = Array.prototype.slice.call(
       document.querySelectorAll('section, .card, .box, article, main, body')).filter(visivel);
     var escolhido = null;
     for (var i = 0; i < blocos.length && !escolhido; i++) {
-      var t = textoDe(blocos[i]);
+      var t = (blocos[i].innerText || blocos[i].textContent || '').trim();
       if (t.length < 40) continue;
       var tn = normalizar(t.slice(0, 400));
       if (!chaves.length || chaves.some(function (k) { return tn.indexOf(k) >= 0; }))
@@ -358,13 +819,20 @@
     }
     if (!escolhido) {
       erro('Nada para ler',
-        'Não achei um resumo visível nesta tela para ler. Abra a seção do ' +
-        'diagnóstico e peça "ler o diagnóstico" de novo.');
+        alvo === 'pontuacao'
+          ? 'Não achei a pontuação visível nesta tela. Abra o diagnóstico ' +
+            'da empresa e peça "ver pontuação" de novo. Nada foi alterado.'
+          : 'Não achei um resumo visível nesta tela para ler. Abra a seção do ' +
+            'diagnóstico e peça "ler o diagnóstico" de novo.');
       return;
     }
-    var texto = escolhido.replace(/\s+/g, ' ').slice(0, 1200);
-    dizer('Lendo em voz alta (diga ou digite "parar" para interromper):\n' + texto.slice(0, 300) + '…');
-    falar(texto);
+    /* Tela: formato visual. Voz: de quê é e qual é cada valor, pausado. */
+    var textoTela = escolhido.replace(/\s+/g, ' ').slice(0, 300);
+    var textoFalado = alvo === 'pontuacao'
+      ? (extrairPontuacao(escolhido) || leituraParaFala(escolhido))
+      : leituraParaFala(escolhido);
+    dizer('Lendo em voz alta (diga ou digite "parar" para interromper):\n' +
+      textoTela + '…', true, textoFalado.slice(0, 4000));
   }
 
   function naoEntendi(texto) {
@@ -420,14 +888,18 @@
     }
     var op = p.opcoes[idx];
     definirPendente(null);
+    falar('Confirmado, opção ' + (idx + 1) + '.');
+    enfileirarProximaFala = true;
     op.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     if (op.soDestacar) {
       op.el.style.outline = '3px solid #c7a66a';
       setTimeout((function (el) { return function () { el.style.outline = ''; }; })(op.el), 4000);
-      dizer('Mostrando: ' + op.rotulo, true);
+      dizer('Mostrando: ' + op.rotulo, true,
+        'Mostrando a opção ' + (idx + 1) + '. ' + (op.rotuloFalado || op.rotulo));
     } else {
       op.el.click();
-      dizer('Abrindo: ' + op.rotulo, true);
+      dizer('Abrindo: ' + op.rotulo, true,
+        'Abrindo a opção ' + (idx + 1) + ': ' + (op.rotuloFalado || op.rotulo));
     }
     return true;
   }
@@ -436,6 +908,11 @@
     painel.classList.add('aberto');
     if (pendente) { resolverPendente(texto); return; }
     var cmd = interpretar(texto);
+    var confirmacao = confirmacaoDoComando(cmd);
+    if (confirmacao) {
+      falar(confirmacao);
+      enfileirarProximaFala = true;
+    }
     switch (cmd.tipo) {
       case 'vazio':
         erro('Comando vazio',
@@ -451,7 +928,10 @@
         statusEl.textContent = 'Parado';
         dizer('Leitura e escuta paradas. Nada foi executado.', true);
         break;
-      case 'voltar': dizer('Voltando…'); window.history.back(); break;
+      case 'voltar':
+        dizer('Voltando…');
+        setTimeout(function () { window.history.back(); }, 1400);
+        break;
       case 'rolar':
         window.scrollBy({ top: cmd.direcao === 'baixo' ? window.innerHeight * 0.8 : -window.innerHeight * 0.8, behavior: 'smooth' });
         dizer(cmd.direcao === 'baixo' ? 'Descendo a página.' : 'Subindo a página.');

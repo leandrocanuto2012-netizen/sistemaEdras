@@ -125,8 +125,16 @@ Comandos (somente navegação e consulta):
   empresas", "abrir portal", "abrir contrato" — ou só o nome da seção.
 - **Buscar:** "buscar <nome da empresa>" preenche a busca da tela quando ela
   existe; senão localiza o texto na página e destaca.
-- **Ler em voz alta:** "ler o resumo", "ler o diagnóstico" (speechSynthesis
-  em pt-BR). "parar" interrompe a leitura e a escuta.
+- **Ler em voz alta:** "ler o resumo", "ler o diagnóstico", "ver pontuação"
+  (speechSynthesis em pt-BR). "parar" interrompe a leitura e a escuta.
+  Antes de executar, a voz confirma o comando ("Confirmado, vou verificar
+  a pontuação.") e depois retorna o resultado falando pausadamente
+  (rate lento, frases curtas). Toda leitura com número diz **de quê é e
+  qual é o valor**, sempre os dois juntos — ex.: "A pontuação é do
+  diagnóstico financeiro da empresa X. O score é 100 de 100.",
+  "Faturamento do mês atual: 289 reais e 90 centavos.", "Margem: 100 por
+  cento." Nunca número solto: R$, %, /, ·, — e datas são traduzidos para
+  a fala (a tela mantém o formato visual).
 - **Voltar / rolar:** "voltar", "descer", "subir". **"ajuda"** lista os
   comandos. Comando não entendido responde explicando e sugere exemplos.
 
