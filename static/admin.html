@@ -36,6 +36,7 @@
     </div>
     <div style="display:flex; align-items:center; gap:14px;">
       <span id="badge-ecossistema" title="Ecossistema não confirmado: informe o código da empresa no LcA-ERP no card da ponte." style="display:inline-block; padding:4px 12px; border-radius:999px; font-size:12px; font-weight:700; background:#fee2e2; color:#991b1b; border:1px solid #fca5a5;">LcA EDRAS 360</span>
+      <span id="badge-plano" title="Plano do EDRAS 360°" style="display:inline-block; padding:4px 12px; border-radius:999px; font-size:12px; font-weight:700; background:#dbeafe; color:#1e40af; border:1px solid #93c5fd;">Sem plano</span>
       <a href="/entrar" style="color:#fff;">Entrar no EDRAS 360°</a>
     </div>
   </header>
@@ -449,6 +450,12 @@
       if (titulo) selo.title = titulo;
     }
 
+    function pintarPlanoEcossistema(plano) {
+      const el = document.getElementById('badge-plano');
+      if (!el) return;
+      el.textContent = (plano && plano.texto) ? plano.texto : 'Sem plano';
+    }
+
     async function atualizarSeloEcossistema(erpEmpresaId) {
       try {
         const url = erpEmpresaId
@@ -458,6 +465,7 @@
         if (!r.ok) { pintarSeloEcossistema(false, 'Estado do ecossistema não confirmado.'); return null; }
         const d = await r.json();
         pintarSeloEcossistema(d.ligado === true, d.mensagem);
+        pintarPlanoEcossistema(d.plano);
         return d;
       } catch (e) {
         pintarSeloEcossistema(false, 'Não foi possível falar com o servidor para confirmar o estado.');

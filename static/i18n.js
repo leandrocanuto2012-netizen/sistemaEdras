@@ -427,6 +427,8 @@
   ["LGPD Revogado","LGPD Revoked","LGPD Revocado"],
   /* Selo do ecossistema: verde só com a ponte autorizada no LcA-ERP */
   ["LcA Dash AI — ecossistema ligado","LcA Dash AI — ecosystem connected","LcA Dash AI — ecosistema conectado"],
+  ["Sem plano","No plan","Sin plan"],
+  ["EDRAS 360° — 6 meses grátis, depois R$ 9,90/mês","EDRAS 360° — 6 months free, then R$ 9.90/month","EDRAS 360° — 6 meses gratis, luego R$ 9,90/mes"],
   ["LcA EDRAS 360","LcA EDRAS 360","LcA EDRAS 360"],
   ["Ecossistema ligado: LcA-ERP e EDRAS 360° conectados e autorizados.","Ecosystem connected: LcA-ERP and EDRAS 360° are linked and authorized.","Ecosistema conectado: LcA-ERP y EDRAS 360° están vinculados y autorizados."],
   ["A empresa ainda não autorizou (ou revogou) a ponte no painel do LcA-ERP.","The company has not authorized (or has revoked) the bridge in the LcA-ERP panel.","La empresa aún no autorizó (o revocó) el puente en el panel de LcA-ERP."],

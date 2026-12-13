@@ -561,6 +561,89 @@ def _vinculo_da_empresa(cur, empresa_id):
     return int(row["erp_empresa_id"]) if row else None
 
 
+# --- Plano junto ao selo -------------------------------------------------
+# Textos por situação (o front traduz os rótulos via i18n; a data vem
+# real da tabela assinaturas — sem assinatura, "Sem plano", nunca
+# data inventada).
+ROTULOS_PLANO = {
+    "EDRAS360": "EDRAS 360° — 6 meses grátis, depois R$ 9,90/mês",
+    "ANTECIPADO": "Antecipado",
+}
+
+
+def montar_plano(row, hoje=None):
+    """Bloco `plano` do selo a partir da assinatura mais recente.
+
+    Função pura para teste. row: dict com plano_codigo, status,
+    trial_ate, pago_ate (ou None). Situações: sem_plano, trial,
+    ativo, aguardando_pagamento, cancelado, vencido, isento.
+    """
+    if not row:
+        return {"situacao": "sem_plano", "rotulo": "Sem plano",
+                "expira_em": None, "texto": "Sem plano"}
+    codigo = (row.get("plano_codigo") or "EDRAS360").upper()
+    rotulo = ROTULOS_PLANO.get(codigo, codigo)
+    status = (row.get("status") or "").upper()
+    trial_ate, pago_ate = row.get("trial_ate"), row.get("pago_ate")
+    def _data(v):
+        return v.date() if hasattr(v, "date") else v
+    def _fmt(v):
+        d = _data(v)
+        return d.strftime("%d/%m/%Y") if d else None
+    def _iso(v):
+        d = _data(v)
+        return d.isoformat() if d else None
+    if status == "CANCELADA":
+        return {"situacao": "cancelado", "rotulo": rotulo,
+                "expira_em": _iso(pago_ate or trial_ate),
+                "texto": f"{rotulo} · cancelado"}
+    if status == "ISENTO":
+        return {"situacao": "isento", "rotulo": rotulo,
+                "expira_em": None,
+                "texto": f"{rotulo} · isento · sem vencimento"}
+    if status == "AGUARDANDO_PAGAMENTO":
+        return {"situacao": "aguardando_pagamento", "rotulo": rotulo,
+                "expira_em": _iso(trial_ate),
+                "texto": f"{rotulo} · aguardando pagamento"
+                         + (f" · expira {_fmt(trial_ate)}" if trial_ate else "")}
+    from datetime import date as _date
+    hoje = hoje or _date.today()
+    if status == "TRIAL" or (trial_ate and not pago_ate):
+        if trial_ate and _data(trial_ate) < hoje:
+            return {"situacao": "vencido", "rotulo": rotulo,
+                    "expira_em": _iso(trial_ate),
+                    "texto": f"{rotulo} · vencido · venceu {_fmt(trial_ate)}"}
+        return {"situacao": "trial", "rotulo": rotulo,
+                "expira_em": _iso(trial_ate),
+                "texto": f"{rotulo} · trial"
+                         + (f" · expira {_fmt(trial_ate)}" if trial_ate
+                            else " · sem vencimento")}
+    # ATIVA ou outro status com pagamento registrado
+    if pago_ate and _data(pago_ate) < hoje:
+        return {"situacao": "vencido", "rotulo": rotulo,
+                "expira_em": _iso(pago_ate),
+                "texto": f"{rotulo} · vencido · venceu {_fmt(pago_ate)}"}
+    return {"situacao": "ativo", "rotulo": rotulo,
+            "expira_em": _iso(pago_ate),
+            "texto": f"{rotulo} · ativo"
+                     + (f" · vence {_fmt(pago_ate)}" if pago_ate
+                        else " · sem vencimento")}
+
+
+def _plano_da_empresa(cur, empresa_id):
+    """Assinatura mais recente -> bloco plano (sem tabela = sem plano)."""
+    cur.execute("SELECT to_regclass('public.assinaturas') AS reg")
+    if not cur.fetchone()["reg"]:
+        return montar_plano(None)
+    cur.execute(
+        "SELECT plano_codigo, status, trial_ate, pago_ate "
+        "FROM public.assinaturas WHERE empresa_id = %s "
+        "ORDER BY atualizada_em DESC LIMIT 1",
+        (str(empresa_id),),
+    )
+    return montar_plano(cur.fetchone())
+
+
 def _assinatura_cancelada(cur, empresa_id):
     """True só se a assinatura mais recente da empresa é CANCELADA.
 
@@ -605,19 +688,25 @@ def ecossistema_ponte_erp():
 
     empresa_id = str(ctx.get("empresa_id") or "").strip()
     if not empresa_id:
-        return jsonify(_estado(False, "sem_vinculo")), 200
+        return jsonify(_estado(False, "sem_vinculo",
+                               plano=montar_plano(None))), 200
     try:
         with _get_db() as conn, conn.cursor() as cur:
+            plano = _plano_da_empresa(cur, empresa_id)
             if _assinatura_cancelada(cur, empresa_id):
-                return jsonify(_estado(False, "assinatura_cancelada")), 200
+                return jsonify(_estado(False, "assinatura_cancelada",
+                                       plano=plano)), 200
             erp_empresa_id = _vinculo_da_empresa(cur, empresa_id)
             conn.commit()  # persiste a criação da tabela, se foi agora
     except Exception as e:
         current_app.logger.warning(f"ponte-erp ecossistema: banco: {e}")
-        return jsonify(_estado(False, "estado_indisponivel")), 200
+        return jsonify(_estado(False, "estado_indisponivel",
+                               plano=montar_plano(None))), 200
     if not erp_empresa_id:
-        return jsonify(_estado(False, "sem_vinculo")), 200
-    return jsonify(consultar_estado_erp(erp_empresa_id)), 200
+        return jsonify(_estado(False, "sem_vinculo", plano=plano)), 200
+    estado = consultar_estado_erp(erp_empresa_id)
+    estado["plano"] = plano
+    return jsonify(estado), 200
 
 
 @ponte_erp_bp.route("/api/ponte-erp/vinculo", methods=["GET", "POST", "OPTIONS"])

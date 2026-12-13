@@ -484,6 +484,7 @@
         <button class="btn-outline" id="btn-atalho-config" onclick="abrirFichario(5)">Configurações & BACEN</button>
         <span id="badge-lgpd-topo" class="badge badge-green" title="Conformidade Lei 13.709/2018">LGPD Ativo</span>
         <span id="badge-ecossistema" class="badge badge-red" title="Ecossistema não confirmado: LcA-ERP e EDRAS 360° ainda não estão ligados para esta empresa.">LcA EDRAS 360</span>
+        <span id="badge-plano" class="badge badge-blue" title="Plano do EDRAS 360°">Sem plano</span>
         <span id="badge-perfil-logado" class="badge badge-blue">Cliente</span>
         <button class="btn-outline" onclick="sairDoSistema()">Sair</button>
       </div>
@@ -1556,12 +1557,19 @@
         || 'Ecossistema não confirmado: LcA-ERP e EDRAS 360° ainda não estão ligados para esta empresa.';
     }
 
+    function pintarPlanoEcossistema(plano) {
+      const el = document.getElementById('badge-plano');
+      if (!el) return;
+      el.innerText = (plano && plano.texto) ? plano.texto : 'Sem plano';
+    }
+
     async function atualizarSeloEcossistema() {
       try {
         const r = await fetch('/api/ponte-erp/ecossistema', { credentials: 'include' });
         if (!r.ok) { pintarSeloEcossistema(false, 'estado_indisponivel'); return; }
         const d = await r.json();
         pintarSeloEcossistema(d.ligado === true, d.motivo);
+        pintarPlanoEcossistema(d.plano);
       } catch (e) {
         pintarSeloEcossistema(false, 'erp_inacessivel');
       }
