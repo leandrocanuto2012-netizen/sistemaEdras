@@ -53,6 +53,13 @@ Regras da rota de diagnóstico (GET /api/ponte-erp/diagnostico):
     recebido (margem, contas vencidas, estoque abaixo do mínimo e
     tendência de faturamento). Sem dados, score nulo e achado próprio
     — nunca um número inventado.
+  - Indicadores de pessoas (dados.pessoas, quando o ERP manda):
+    vagas, candidatos, banco de talentos, contratações e o índice
+    "melhor empresa para se trabalhar" (clima/eNPS). Entram como
+    achados com desconto 0 — nunca distorcem o score financeiro nem
+    contam como sinal financeiro. Sem fonte (pessoas null/ausente) ou
+    sem pesquisa de clima, o achado diz "sem dados" e nenhum índice
+    é inventado.
 """
 
 import math
@@ -167,6 +174,146 @@ def _primeiro(*valores):
     return None
 
 
+CAMPOS_PESSOAS_QTD = (
+    "vagas_publicadas_qtd", "vagas_abertas_qtd",
+    "vagas_nao_preenchidas_qtd", "candidatos_em_processo_qtd",
+    "banco_talentos_qtd", "contratacoes_qtd",
+)
+
+
+def _qtd(valor):
+    """Quantidade válida: número finito >= 0 vira int; resto = None."""
+    numero = _num(valor)
+    if numero is None or numero < 0:
+        return None
+    return int(numero)
+
+
+def sanitizar_pessoas(bruto):
+    """Só os campos do contrato de pessoas, com números validados.
+
+    Contrato do ERP: dados.pessoas = null (sem fonte) ou dict com
+    vagas_publicadas_qtd, vagas_abertas_qtd, vagas_nao_preenchidas_qtd,
+    candidatos_em_processo_qtd, candidatos_por_etapa {etapa: qtd},
+    banco_talentos_qtd, contratacoes_qtd e
+    melhor_empresa_para_trabalhar {enps (-100..100 ou null),
+    respostas_qtd, fonte, sem_dados}. Qualquer coisa fora disso é
+    descartada; número inválido/negativo vira None (nunca inventado).
+    """
+    if not isinstance(bruto, dict):
+        return None
+    pessoas = {campo: _qtd(bruto.get(campo))
+               for campo in CAMPOS_PESSOAS_QTD}
+
+    etapas = {}
+    bruto_etapas = bruto.get("candidatos_por_etapa")
+    if isinstance(bruto_etapas, dict):
+        for etapa, qtd in list(bruto_etapas.items())[:50]:
+            nome = str(etapa).strip()[:80]
+            numero = _qtd(qtd)
+            if nome and numero is not None:
+                etapas[nome] = numero
+    pessoas["candidatos_por_etapa"] = etapas
+
+    melhor_bruto = bruto.get("melhor_empresa_para_trabalhar")
+    if not isinstance(melhor_bruto, dict):
+        melhor_bruto = {}
+    enps = _num(melhor_bruto.get("enps"))
+    if enps is not None and not -100 <= enps <= 100:
+        enps = None
+    sem_dados = melhor_bruto.get("sem_dados") is True or enps is None
+    if sem_dados:
+        enps = None
+    fonte = melhor_bruto.get("fonte")
+    fonte = str(fonte).strip()[:120] if isinstance(fonte, str) \
+        and fonte.strip() else None
+    pessoas["melhor_empresa_para_trabalhar"] = {
+        "enps": (int(enps) if enps is not None and float(enps).is_integer()
+                 else enps),
+        "respostas_qtd": _qtd(melhor_bruto.get("respostas_qtd")),
+        "fonte": fonte,
+        "sem_dados": sem_dados,
+    }
+    return pessoas
+
+
+def _fmt_indice(valor):
+    texto = f"{valor:.1f}".replace(".", ",")
+    return texto[:-2] if texto.endswith(",0") else texto
+
+
+def achados_pessoas(pessoas):
+    """Achados de pessoas, sempre com desconto 0.
+
+    Não distorcem o score financeiro e não contam como sinal
+    financeiro: são leitura de gente (vagas, candidatos, banco de
+    talentos, contratações e clima/eNPS) ao lado do diagnóstico.
+    Sem dados, o achado diz isso — índice nenhum é inventado.
+    """
+    if not pessoas:
+        return [{"nivel": "observacao", "desconto": 0,
+                 "texto": "Pessoas: sem dados — o resumo do ERP não "
+                          "trouxe indicadores de pessoas (vagas, "
+                          "candidatos, banco de talentos e clima); "
+                          "nada foi penalizado por isso."}]
+    achados = []
+
+    nao_preenchidas = pessoas.get("vagas_nao_preenchidas_qtd")
+    if nao_preenchidas:
+        candidatos = pessoas.get("candidatos_em_processo_qtd")
+        detalhe = (f"há {candidatos} candidato(s) em processo seletivo"
+                   if candidatos is not None
+                   else "candidatos em processo não informados")
+        achados.append({
+            "nivel": "atencao", "desconto": 0,
+            "texto": f"Pessoas: {nao_preenchidas} vaga(s) aberta(s) "
+                     f"ainda não preenchida(s) — {detalhe}. Vaga aberta "
+                     "por muito tempo custa operação e sobrecarrega a "
+                     "equipe; revisar divulgação e etapas da seleção."})
+
+    banco = pessoas.get("banco_talentos_qtd")
+    if banco:
+        achados.append({
+            "nivel": "positivo", "desconto": 0,
+            "texto": f"Pessoas: banco de talentos com {banco} pessoa(s) "
+                     "cadastrada(s) para futuras vagas."})
+
+    contratacoes = pessoas.get("contratacoes_qtd")
+    if contratacoes:
+        achados.append({
+            "nivel": "positivo", "desconto": 0,
+            "texto": f"Pessoas: {contratacoes} contratação(ões) "
+                     "registrada(s) no período."})
+
+    melhor = pessoas.get("melhor_empresa_para_trabalhar") or {}
+    enps = melhor.get("enps")
+    if enps is None or melhor.get("sem_dados"):
+        achados.append({
+            "nivel": "observacao", "desconto": 0,
+            "texto": "Melhor empresa para se trabalhar (clima/eNPS): "
+                     "sem dados — nenhuma pesquisa de clima registrada "
+                     "no ERP; índice não inventado."})
+    else:
+        if enps >= 50:
+            faixa, nivel = "excelente", "positivo"
+        elif enps >= 0:
+            faixa, nivel = "bom", "positivo"
+        else:
+            faixa, nivel = "atenção", "atencao"
+        respostas = melhor.get("respostas_qtd")
+        detalhe = (f"com {respostas} resposta(s)"
+                   if respostas is not None
+                   else "número de respostas não informado")
+        if melhor.get("fonte"):
+            detalhe += f", fonte: {melhor['fonte']}"
+        achados.append({
+            "nivel": nivel, "desconto": 0,
+            "texto": "Melhor empresa para se trabalhar (clima/eNPS): "
+                     f"índice {_fmt_indice(enps)} (faixa {faixa}), "
+                     f"{detalhe}."})
+    return achados
+
+
 def montar_diagnostico(dados):
     """Score e achados transparentes a partir do resumo do ERP.
 
@@ -175,6 +322,11 @@ def montar_diagnostico(dados):
     seção ausente não penaliza nem premia. Sem nenhum sinal aproveitável,
     score é None (sem dados suficientes), como no diagnóstico principal.
     """
+    if not isinstance(dados, dict):
+        dados = {}
+    # Pessoas acompanham o diagnóstico com desconto 0, sem virar
+    # sinal financeiro (empresa vazia continua com score None).
+    pessoas_achados = achados_pessoas(sanitizar_pessoas(dados.get("pessoas")))
     faturamento = dados.get("faturamento") or {}
     resultado = dados.get("resultado") or {}
     contas = dados.get("contas") or {}
@@ -231,7 +383,8 @@ def montar_diagnostico(dados):
         return {
             "score": None,
             "achados": [{"nivel": "observacao", "desconto": 0,
-                         "texto": "Sem dados suficientes para o diagnóstico: a empresa ainda não tem vendas, contas ou estoque no período."}],
+                         "texto": "Sem dados suficientes para o diagnóstico: a empresa ainda não tem vendas, contas ou estoque no período."}]
+                       + pessoas_achados,
             "sinais_avaliados": 0,
         }
 
@@ -316,13 +469,14 @@ def montar_diagnostico(dados):
         return {
             "score": None,
             "achados": [{"nivel": "observacao", "desconto": 0,
-                         "texto": "Sem dados suficientes para o diagnóstico: o resumo do ERP veio vazio ou sem os indicadores esperados."}],
+                         "texto": "Sem dados suficientes para o diagnóstico: o resumo do ERP veio vazio ou sem os indicadores esperados."}]
+                       + pessoas_achados,
             "sinais_avaliados": 0,
         }
 
     return {
         "score": round(max(0.0, min(100.0, 100.0 - penalidade)), 1),
-        "achados": achados,
+        "achados": achados + pessoas_achados,
         "sinais_avaliados": sinais,
     }
 
@@ -422,6 +576,9 @@ def diagnostico_ponte_erp():
             "estoque": dados.get("estoque"),
             "vendas": dados.get("vendas"),
             "clientes": dados.get("clientes"),
+            # Pessoas: só os campos do contrato, números validados
+            # (null quando o ERP não tem fonte de pessoas).
+            "pessoas": sanitizar_pessoas(dados.get("pessoas")),
         },
         "score": diagnostico["score"],
         "achados": diagnostico["achados"],

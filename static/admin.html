@@ -536,6 +536,59 @@
       }
     }
 
+    // PESSOAS no diagnóstico da ponte: melhor empresa para se
+    // trabalhar (clima/eNPS ou "sem dados" — índice nunca inventado),
+    // vagas, candidatos, banco de talentos e contratações. Rótulos em
+    // nós de texto próprios para o i18n PT/EN/ES traduzir.
+    function numPessoas(v) {
+      if (v === null || v === undefined || v === '' || !isFinite(Number(v))) return '—';
+      return valorIndicador(Number(v));
+    }
+
+    function secaoPessoas(pessoas) {
+      const cabecalho = '<strong>Pessoas</strong>';
+      const moldura = conteudo => `
+            <div style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:14px;">
+              ${cabecalho}
+              <div style="font-size:0.95rem; margin-top:6px;">${conteudo}</div>
+            </div>`;
+      if (!pessoas || typeof pessoas !== 'object') {
+        return moldura('<span style="color:var(--muted);">Sem dados de pessoas no resumo do ERP.</span>');
+      }
+      const melhor = (pessoas.melhor_empresa_para_trabalhar && typeof pessoas.melhor_empresa_para_trabalhar === 'object')
+        ? pessoas.melhor_empresa_para_trabalhar : {};
+      const semEnps = melhor.sem_dados === true || melhor.enps === null || melhor.enps === undefined || !isFinite(Number(melhor.enps));
+      let melhorValor = semEnps
+        ? '<strong>sem dados</strong>'
+        : `<strong>eNPS ${escHtml(valorIndicador(Number(melhor.enps)))}</strong>`
+          + (melhor.respostas_qtd === null || melhor.respostas_qtd === undefined
+             ? '' : ` (${numPessoas(melhor.respostas_qtd)} <span>resposta(s)</span>)`);
+      if (!semEnps && melhor.fonte) {
+        melhorValor += ` · <span style="color:var(--muted);">fonte:</span> ${escHtml(melhor.fonte)}`;
+      }
+      if (semEnps) {
+        melhorValor += '<div style="color:var(--muted); font-size:0.85rem;">nenhuma pesquisa de clima registrada no ERP; índice não inventado</div>';
+      }
+      const etapas = (pessoas.candidatos_por_etapa && typeof pessoas.candidatos_por_etapa === 'object')
+        ? Object.entries(pessoas.candidatos_por_etapa) : [];
+      const candidatosValor = `<strong>${numPessoas(pessoas.candidatos_em_processo_qtd)}</strong>`
+        + (etapas.length
+           ? `<div style="color:var(--muted); font-size:0.85rem;"><span>por etapa:</span> ${etapas.map(([etapa, qtd]) => `${escHtml(etapa)}: ${numPessoas(qtd)}`).join(' · ')}</div>`
+           : '');
+      const linha = (rotulo, valor) => `
+              <div style="display:flex; justify-content:space-between; gap:16px; padding:5px 0; border-bottom:1px solid var(--border);">
+                <span style="color:var(--muted);">${rotulo}</span>
+                <span style="text-align:right;">${valor}</span>
+              </div>`;
+      return moldura(
+        linha('Melhor empresa para se trabalhar (clima/eNPS):', melhorValor)
+        + linha('Vagas não preenchidas:', `<strong>${numPessoas(pessoas.vagas_nao_preenchidas_qtd)}</strong>`)
+        + linha('Vagas abertas:', `<strong>${numPessoas(pessoas.vagas_abertas_qtd)}</strong>`)
+        + linha('Candidatos em processo:', candidatosValor)
+        + linha('Banco de talentos:', `<strong>${numPessoas(pessoas.banco_talentos_qtd)}</strong>`)
+        + linha('Contratações:', `<strong>${numPessoas(pessoas.contratacoes_qtd)}</strong>`));
+    }
+
     async function gerarDiagnosticoPonte() {
       const erroEl = document.getElementById('erro-ponte');
       const resultadoEl = document.getElementById('resultado-ponte');
@@ -578,6 +631,7 @@
             <span style="color:var(--muted); font-size:0.85rem;">Autorizado em ${escHtml(formatarDataHora(d.autorizado_em))} · gerado em ${escHtml(formatarDataHora(d.gerado_em))}</span>
           </div>
           ${secoes ? `<div class="grid-2" style="margin-bottom:14px;">${secoes}</div>` : ''}
+          ${secaoPessoas(d.indicadores && d.indicadores.pessoas)}
           <strong>Achados</strong>
           <ul style="margin:8px 0 0; padding-left:18px; display:grid; gap:6px;">
             ${(d.achados || []).map(a => `<li style="color:${coresNivel[a.nivel] || 'inherit'};">${escHtml(a.texto)}${a.desconto ? ` <span style="color:var(--muted);">(−${a.desconto} no score)</span>` : ''}</li>`).join('')}
