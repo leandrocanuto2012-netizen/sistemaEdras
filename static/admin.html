@@ -545,9 +545,13 @@
     // de texto próprios para
     // o i18n PT/EN/ES traduzir.
     function numPessoas(v) {
-      if (v === null || v === undefined || v === '' || !isFinite(Number(v))) return '—';
-      return valorIndicador(Number(v));
+      // Contagem só espelha inteiro de verdade; tipo errado = —.
+      if (!Number.isInteger(v) || v < 0) return '—';
+      return v.toLocaleString('pt-BR');
     }
+    // Número exatamente como recebido, sem arredondar (3,996 não
+    // vira 4 na tela — a faixa do servidor usa o valor bruto).
+    function fmtExato(v) { return String(v).replace('.', ','); }
 
     // AGP validada também no cliente (o servidor já sanitiza):
     // média fora de 1-5 ou tipo errado = sem dados, nunca quebra.
@@ -561,7 +565,7 @@
       if (typeof media !== 'number' || !isFinite(media) || media < 1 || media > 5
           || !dist || !['1', '2', '3', '4', '5'].every(n => qtdOk(dist[n]))
           || !Number.isInteger(agp.avaliados) || agp.avaliados < 1) return semDados;
-      const mediaTexto = media.toFixed(2).replace(/0+$/, '').replace(/\.$/, '').replace('.', ',');
+      const mediaTexto = fmtExato(media);
       let valor = `<strong><span>média</span> ${escHtml(mediaTexto)} <span>de 5</span></strong>`
         + ` (${numPessoas(agp.avaliados)} <span>avaliado(s)</span>)`
         + `<div style="color:var(--muted); font-size:0.85rem;"><span>distribuição:</span> `
@@ -590,8 +594,8 @@
       const media = lideranca.media;
       if (typeof media !== 'number' || !isFinite(media) || media < 1 || media > 5
           || !Number.isInteger(lideranca.avaliados) || lideranca.avaliados < 1
-          || !Number.isInteger(lideranca.respostas) || lideranca.respostas < 1) return semDados;
-      const mediaTexto = media.toFixed(2).replace(/0+$/, '').replace(/\.$/, '').replace('.', ',');
+          || !Number.isInteger(lideranca.respostas) || lideranca.respostas < lideranca.avaliados) return semDados;
+      const mediaTexto = fmtExato(media);
       let valor = `<strong><span>média</span> ${escHtml(mediaTexto)} <span>de 5</span></strong>`
         + ` (${numPessoas(lideranca.avaliados)} <span>avaliado(s)</span>, `
         + `${numPessoas(lideranca.respostas)} <span>resposta(s)</span>)`;
@@ -629,10 +633,13 @@
       }
       const melhor = (pessoas.melhor_empresa_para_trabalhar && typeof pessoas.melhor_empresa_para_trabalhar === 'object')
         ? pessoas.melhor_empresa_para_trabalhar : {};
-      const semEnps = melhor.sem_dados === true || melhor.enps === null || melhor.enps === undefined || !isFinite(Number(melhor.enps));
+      const semEnps = melhor.sem_dados !== false || typeof melhor.enps !== 'number'
+        || !isFinite(melhor.enps) || melhor.enps < -100 || melhor.enps > 100
+        || (melhor.respostas_qtd !== null && melhor.respostas_qtd !== undefined
+            && (!Number.isInteger(melhor.respostas_qtd) || melhor.respostas_qtd < 1));
       let melhorValor = semEnps
         ? '<strong>sem dados</strong>'
-        : `<strong>eNPS ${escHtml(valorIndicador(Number(melhor.enps)))}</strong>`
+        : `<strong>eNPS ${escHtml(fmtExato(melhor.enps))}</strong>`
           + (melhor.respostas_qtd === null || melhor.respostas_qtd === undefined
              ? '' : ` (${numPessoas(melhor.respostas_qtd)} <span>resposta(s)</span>)`);
       if (!semEnps && melhor.fonte) {

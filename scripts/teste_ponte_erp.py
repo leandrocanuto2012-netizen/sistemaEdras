@@ -424,6 +424,216 @@ confere("lideranca sem periodo: periodo nao informado",
             and "período não informado" in a["texto"]
             for a in d["achados"]), d["achados"])
 
+# --- Matriz erros/vazios/permissões do espelho (regressão) ---
+# Espelho exato: média/eNPS como recebidos, sem arredondar a faixa.
+agp = dict(AGP_COMPLETA, media_geral=3.996)
+d = montar_diagnostico(resumo(
+    pessoas=dict(PESSOAS_COMPLETO, agp=agp), **FINANCEIRO))
+confere("espelho AGP 3,996: exato, faixa intermediaria",
+        sanitizar_agp(agp)["media_geral"] == 3.996
+        and any("média 3,996 de 5 (faixa intermediária)" in a["texto"]
+                and a["nivel"] == "observacao" for a in d["achados"]),
+        d["achados"])
+lid = dict(LIDERANCA_COMPLETA, media=2.996)
+d = montar_diagnostico(resumo(
+    pessoas=dict(PESSOAS_COMPLETO, lideranca=lid), **FINANCEIRO))
+confere("espelho lideranca 2,996: exato, faixa baixa",
+        sanitizar_lideranca(lid)["media"] == 2.996
+        and any("média 2,996 de 5 (faixa baixa)" in a["texto"]
+                and a["nivel"] == "atencao" for a in d["achados"]),
+        d["achados"])
+p = dict(PESSOAS_COMPLETO, melhor_empresa_para_trabalhar={
+    "enps": 49.96, "respostas_qtd": 18, "fonte": "pesquisa de clima",
+    "sem_dados": False})
+d = montar_diagnostico(resumo(pessoas=p, **FINANCEIRO))
+confere("espelho eNPS 49,96: exato, faixa bom (nao 50)",
+        any("índice 49,96 (faixa bom)" in a["texto"]
+            for a in d["achados"]), d["achados"])
+
+# Clima inválido/sem base: sem dados, índice não inventado.
+for rotulo, melhor in [
+        ("respostas zero", {"enps": 72, "respostas_qtd": 0,
+                            "sem_dados": False}),
+        ("respostas negativa", {"enps": 72, "respostas_qtd": -5,
+                                "sem_dados": False}),
+        ("respostas string", {"enps": 72, "respostas_qtd": "18",
+                              "sem_dados": False}),
+        ("enps string", {"enps": "72", "respostas_qtd": 18,
+                         "sem_dados": False}),
+        ("enps bool", {"enps": True, "respostas_qtd": 18,
+                       "sem_dados": False}),
+        ("enps fora da faixa", {"enps": 150, "respostas_qtd": 18,
+                                "sem_dados": False}),
+        ("sem_dados string", {"enps": 72, "respostas_qtd": 18,
+                              "sem_dados": "false"}),
+        ("bloco string", "clima"), ("bloco lista", []),
+        ("bloco null", None)]:
+    s = sanitizar_pessoas(dict(PESSOAS_COMPLETO,
+                               melhor_empresa_para_trabalhar=melhor))
+    confere(f"clima invalido ({rotulo}): sem dados",
+            s["melhor_empresa_para_trabalhar"] == {
+                "enps": None, "respostas_qtd": None, "fonte": None,
+                "sem_dados": True}, s)
+
+# Contagens de pessoas: tipo errado não converte nem trunca.
+s = sanitizar_pessoas({
+    "vagas_abertas_qtd": "3", "banco_talentos_qtd": 2.9,
+    "contratacoes_qtd": True, "vagas_nao_preenchidas_qtd": -1,
+    "candidatos_em_processo_qtd": 10 ** 18,
+    "candidatos_por_etapa": {"triagem": "4", "entrevista": 2.5,
+                             "final": 2}})
+confere("contagens string/frac/bool/negativa/gigante: null",
+        s["vagas_abertas_qtd"] is None
+        and s["banco_talentos_qtd"] is None
+        and s["contratacoes_qtd"] is None
+        and s["vagas_nao_preenchidas_qtd"] is None
+        and s["candidatos_em_processo_qtd"] is None
+        and s["candidatos_por_etapa"] == {"final": 2}, s)
+confere("AGP avaliados gigante: sem dados",
+        sanitizar_agp(dict(AGP_COMPLETA,
+                           avaliados=10 ** 18))["sem_dados"] is True)
+confere("lideranca respostas < avaliados: sem dados",
+        sanitizar_lideranca(dict(
+            LIDERANCA_COMPLETA, avaliados=10,
+            respostas=2))["sem_dados"] is True)
+
+# Vazamento: autor/dado pessoal em campo extra, fonte ou etapa
+# nunca atravessa para o sanitizado nem para os achados.
+SEGREDO = "AUTORSECRETO Fulano 123.456.789-00 fulano@exemplo.com"
+p = dict(PESSOAS_COMPLETO, autor=SEGREDO,
+         candidatos_por_etapa={SEGREDO: 3, "triagem": 4},
+         melhor_empresa_para_trabalhar={
+             "enps": 72, "respostas_qtd": 18, "fonte": SEGREDO,
+             "sem_dados": False, "autor": SEGREDO,
+             "comentarios": [SEGREDO]},
+         agp=dict(AGP_COMPLETA, autor=SEGREDO),
+         lideranca=dict(LIDERANCA_COMPLETA, autor=SEGREDO))
+s = sanitizar_pessoas(p)
+d = montar_diagnostico(resumo(pessoas=p, **FINANCEIRO))
+import json as _json
+confere("sem vazamento de autor/dado pessoal",
+        "AUTORSECRETO" not in _json.dumps(s, ensure_ascii=False)
+        and "Fulano" not in _json.dumps(s, ensure_ascii=False)
+        and not any("AUTORSECRETO" in a["texto"] or "Fulano" in a["texto"]
+                    for a in d["achados"])
+        and s["candidatos_por_etapa"] == {"triagem": 4}
+        and s["melhor_empresa_para_trabalhar"]["fonte"] is None,
+        (s, d["achados"]))
+
+# Blocos pessoas de tipo errado: sem dados, score intacto, sem 500.
+for rotulo, pessoas in [("lista", []), ("string", "x"),
+                        ("numero", 42), ("vazio", {})]:
+    d = montar_diagnostico(resumo(pessoas=pessoas, **FINANCEIRO))
+    confere(f"pessoas {rotulo}: sem dados, score 82 intacto",
+            d["score"] == 82.0
+            and any("sem dados" in a["texto"] for a in d["achados"]), d)
+
+# --- Rota: permissões, sem opt-in/revogação e espelho exato ---
+from flask import Flask, jsonify as _jsonify  # noqa: E402
+from routes import routes_ponte_erp as ponte  # noqa: E402
+
+CTX = {}
+
+
+def _auth_fake(admin):
+    def decorador(fn):
+        from functools import wraps as _wraps
+
+        @_wraps(fn)
+        def wrapper(*a, **k):
+            if not CTX.get("usuario_id"):
+                return _jsonify({"erro": "Não autenticado"}), 401
+            if admin and CTX.get("role") != "ADMIN":
+                return _jsonify({"erro": "restrito"}), 403
+            return fn(*a, **k)
+        return wrapper
+    return decorador
+
+
+app = Flask(__name__)
+app.config["ADMIN_REQUIRED_API"] = _auth_fake(True)
+app.config["LOGIN_REQUIRED_API"] = _auth_fake(False)
+app.register_blueprint(ponte.ponte_erp_bp)
+cliente = app.test_client()
+os.environ["PONTE_EDRAS_SECRET"] = "segredo-teste"
+
+
+class RespERP:
+    def __init__(self, status, dados=None, quebrado=False):
+        self.status_code = status
+        self._dados = dados
+        self._quebrado = quebrado
+
+    def json(self):
+        if self._quebrado:
+            raise ValueError("nao e JSON")
+        return self._dados
+
+
+RESPOSTA = [RespERP(403)]
+ponte.requests.get = lambda url, params=None, headers=None, timeout=None: RESPOSTA[0]
+
+CTX.clear()
+for rota in ("/api/ponte-erp/diagnostico?empresa_id=2",
+             "/api/ponte-erp/ecossistema",
+             "/api/ponte-erp/vinculo?empresa_id=x"):
+    r = cliente.get(rota)
+    confere(f"rota sem login 401: {rota.split('?')[0]}",
+            r.status_code == 401, r.status_code)
+
+CTX.update(usuario_id="u1", role="CLIENTE")
+r = cliente.get("/api/ponte-erp/diagnostico?empresa_id=2")
+confere("rota cliente no diagnostico: 403", r.status_code == 403,
+        r.status_code)
+
+CTX.update(role="ADMIN")
+r = cliente.get("/api/ponte-erp/diagnostico?empresa_id=abc")
+confere("rota empresa_id invalido: 400 claro",
+        r.status_code == 400
+        and r.get_json()["codigo"] == "empresa_id_invalido", r.status_code)
+
+# Sem opt-in (ERP 403): não lê, nenhum número no corpo.
+r = cliente.get("/api/ponte-erp/diagnostico?empresa_id=2")
+corpo = r.get_data(as_text=True)
+confere("sem opt-in: 403 sem_autorizacao, sem numero espelhado",
+        r.status_code == 403
+        and r.get_json()["codigo"] == "sem_autorizacao"
+        and "media" not in corpo and "enps" not in corpo, corpo)
+
+# Autorizado: espelho exato, autor extra descartado.
+dados_erp = resumo(pessoas=dict(
+    PESSOAS_COMPLETO, autor=SEGREDO,
+    agp=dict(AGP_COMPLETA, media_geral=3.996, autor=SEGREDO),
+    lideranca=dict(LIDERANCA_COMPLETA, autor=SEGREDO)), **FINANCEIRO)
+dados_erp.update(empresa={"id": 2}, autorizado_em="2026-12-13",
+                 gerado_em="2026-12-13", periodo={})
+RESPOSTA[0] = RespERP(200, dados_erp)
+r = cliente.get("/api/ponte-erp/diagnostico?empresa_id=2")
+d = r.get_json()
+confere("autorizado: 200 espelho exato sem vazamento",
+        r.status_code == 200 and d["score"] == 82.0
+        and d["indicadores"]["pessoas"]["agp"]["media_geral"] == 3.996
+        and "AUTORSECRETO" not in r.get_data(as_text=True)
+        and "Fulano" not in r.get_data(as_text=True), d)
+
+# Revogação: a leitura seguinte corta — sem número velho fingindo atual.
+RESPOSTA[0] = RespERP(403)
+r = cliente.get("/api/ponte-erp/diagnostico?empresa_id=2")
+confere("revogado: 403 na leitura seguinte, sem numero velho",
+        r.status_code == 403
+        and "3.996" not in r.get_data(as_text=True)
+        and "media" not in r.get_data(as_text=True), r.status_code)
+
+# ERP com erro/JSON quebrado: 502 claro, nunca 500 nem sucesso falso.
+for rotulo, resp in [("ERP 500", RespERP(500)),
+                     ("JSON quebrado", RespERP(200, quebrado=True)),
+                     ("JSON lista", RespERP(200, []))]:
+    RESPOSTA[0] = resp
+    r = cliente.get("/api/ponte-erp/diagnostico?empresa_id=2")
+    confere(f"{rotulo}: 502 claro",
+            r.status_code == 502 and "erro" in r.get_json(),
+            r.status_code)
+
 print(f"\n{TOTAL[0] - len(FALHAS)}/{TOTAL[0]} PASS" if not FALHAS
       else f"\nFALHAS: {FALHAS}")
 sys.exit(1 if FALHAS else 0)

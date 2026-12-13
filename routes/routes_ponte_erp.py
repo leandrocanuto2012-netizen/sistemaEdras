@@ -64,6 +64,12 @@ Regras da rota de diagnóstico (GET /api/ponte-erp/diagnostico):
     Sem fonte (pessoas null/ausente), sem pesquisa de clima, sem AGP
     ou sem liderança (ausente em ERP antigo, sem dados ou bloco
     inválido), o achado diz "sem dados" e nenhum índice é inventado.
+    O espelho é exato (sem arredondar média/eNPS) e só de agregado:
+    campo extra com autor/dado pessoal é descartado. O EDRAS não
+    envia avaliação/pesquisa a avaliado nenhum — comunicação com o
+    avaliado é do ERP; aqui nada é enviado nem fingido. Sem opt-in
+    ou após revogação, o ERP responde 403 e nenhum número (nem
+    velho: diagnóstico não tem cache) é devolvido.
 """
 
 import datetime
@@ -71,6 +77,7 @@ import math
 import os
 import re
 import time
+from decimal import Decimal
 from functools import wraps
 
 import requests
@@ -186,12 +193,20 @@ CAMPOS_PESSOAS_QTD = (
 )
 
 
+MAX_QTD_PESSOAS = 1_000_000_000
+
+
 def _qtd(valor):
-    """Quantidade válida: número finito >= 0 vira int; resto = None."""
-    numero = _num(valor)
-    if numero is None or numero < 0:
+    """Quantidade válida de pessoas: inteiro JSON de verdade.
+
+    String numérica, fracionário (2,9 não vira 2), bool, negativo
+    ou absurdo (> 1 bilhão) = None — tipo errado nunca é convertido
+    nem truncado em silêncio no espelho.
+    """
+    numero = _inteiro_estrito(valor)
+    if numero is None or numero < 0 or numero > MAX_QTD_PESSOAS:
         return None
-    return int(numero)
+    return numero
 
 
 AGP_SEM_DADOS = {
@@ -214,11 +229,15 @@ def _inteiro_estrito(valor):
     if isinstance(valor, bool):
         return None
     if isinstance(valor, int):
-        return valor
-    if isinstance(valor, float) and math.isfinite(valor) \
+        numero = valor
+    elif isinstance(valor, float) and math.isfinite(valor) \
             and valor.is_integer():
-        return int(valor)
-    return None
+        numero = int(valor)
+    else:
+        return None
+    # Contagem absurda (ex.: 10**18 avaliados) é bloco inválido,
+    # não número para espelhar.
+    return numero if abs(numero) <= MAX_QTD_PESSOAS else None
 
 
 def _data_iso(valor):
@@ -286,7 +305,7 @@ def sanitizar_agp(bruto):
         return sem
     return {
         "sem_dados": False,
-        "media_geral": round(float(media), 2),
+        "media_geral": float(media),
         "distribuicao": distribuicao,
         "avaliados": avaliados,
         "periodo_inicio": periodo_inicio,
@@ -329,7 +348,10 @@ def sanitizar_lideranca(bruto):
     avaliados = _inteiro_estrito(bruto.get("avaliados"))
     respostas = _inteiro_estrito(bruto.get("respostas"))
     if avaliados is None or avaliados < 1 \
-            or respostas is None or respostas < 1:
+            or respostas is None or respostas < 1 \
+            or respostas < avaliados:
+        # Cada avaliado exige ao menos 1 resposta: respostas <
+        # avaliados é bloco inconsistente, não média para espelhar.
         return sem
     periodo_bruto = bruto.get("periodo")
     if periodo_bruto is None:
@@ -346,10 +368,74 @@ def sanitizar_lideranca(bruto):
         return sem
     return {
         "sem_dados": False,
-        "media": round(float(media), 2),
+        "media": float(media),
         "avaliados": avaliados,
         "respostas": respostas,
         "periodo": periodo,
+    }
+
+
+_ROTULO_SEGURO_RE = re.compile(
+    r"^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ /\-]{1,39}$")
+_ROTULO_PROIBIDO = ("autor", "responsavel", "responsável", "nome",
+                    "cpf", "cnpj", "email", "e-mail", "telefone",
+                    "celular", "whatsapp", "candidato")
+
+
+def _rotulo_seguro(valor):
+    """Rótulo de sistema (etapa/fonte) ou None.
+
+    Texto livre é canal de vazamento: rótulo com dígito, @, ponto
+    ou palavra de dado pessoal (autor, cpf, e-mail...) é descartado
+    — nunca exibido no relatório. Só sobra rótulo curto de letras.
+    """
+    if not isinstance(valor, str):
+        return None
+    texto = " ".join(valor.split())
+    if not _ROTULO_SEGURO_RE.fullmatch(texto):
+        return None
+    if any(palavra in texto.lower() for palavra in _ROTULO_PROIBIDO):
+        return None
+    return texto
+
+
+CLIMA_SEM_DADOS = {"enps": None, "respostas_qtd": None,
+                   "fonte": None, "sem_dados": True}
+
+
+def sanitizar_clima(bruto):
+    """Clima/eNPS validado, ou o bloco "sem dados".
+
+    Tipo errado (enps string/bool, sem_dados não-booleano,
+    respostas string/fracionária/negativa) ou índice sem base
+    (respostas_qtd = 0 com enps) vira sem dados — índice nunca
+    inventado nem convertido. Campo extra (autor, comentário) é
+    descartado; fonte só passa como rótulo seguro. O número que
+    passa é o recebido, sem arredondar.
+    """
+    if not isinstance(bruto, dict):
+        return dict(CLIMA_SEM_DADOS)
+    if bruto.get("sem_dados") is True:
+        return dict(CLIMA_SEM_DADOS)
+    if "sem_dados" in bruto and bruto.get("sem_dados") is not False:
+        return dict(CLIMA_SEM_DADOS)
+    enps = bruto.get("enps")
+    if isinstance(enps, bool) \
+            or not isinstance(enps, (int, float)) \
+            or not math.isfinite(enps) or not -100 <= enps <= 100:
+        return dict(CLIMA_SEM_DADOS)
+    respostas_brutas = bruto.get("respostas_qtd")
+    if respostas_brutas is None:
+        respostas = None
+    else:
+        respostas = _qtd(respostas_brutas)
+        if respostas is None or respostas < 1:
+            return dict(CLIMA_SEM_DADOS)
+    return {
+        "enps": (int(enps) if float(enps).is_integer() else float(enps)),
+        "respostas_qtd": respostas,
+        "fonte": _rotulo_seguro(bruto.get("fonte")),
+        "sem_dados": False,
     }
 
 
@@ -375,31 +461,13 @@ def sanitizar_pessoas(bruto):
     bruto_etapas = bruto.get("candidatos_por_etapa")
     if isinstance(bruto_etapas, dict):
         for etapa, qtd in list(bruto_etapas.items())[:50]:
-            nome = str(etapa).strip()[:80]
+            nome = _rotulo_seguro(etapa)
             numero = _qtd(qtd)
             if nome and numero is not None:
                 etapas[nome] = numero
     pessoas["candidatos_por_etapa"] = etapas
-
-    melhor_bruto = bruto.get("melhor_empresa_para_trabalhar")
-    if not isinstance(melhor_bruto, dict):
-        melhor_bruto = {}
-    enps = _num(melhor_bruto.get("enps"))
-    if enps is not None and not -100 <= enps <= 100:
-        enps = None
-    sem_dados = melhor_bruto.get("sem_dados") is True or enps is None
-    if sem_dados:
-        enps = None
-    fonte = melhor_bruto.get("fonte")
-    fonte = str(fonte).strip()[:120] if isinstance(fonte, str) \
-        and fonte.strip() else None
-    pessoas["melhor_empresa_para_trabalhar"] = {
-        "enps": (int(enps) if enps is not None and float(enps).is_integer()
-                 else enps),
-        "respostas_qtd": _qtd(melhor_bruto.get("respostas_qtd")),
-        "fonte": fonte,
-        "sem_dados": sem_dados,
-    }
+    pessoas["melhor_empresa_para_trabalhar"] = sanitizar_clima(
+        bruto.get("melhor_empresa_para_trabalhar"))
     # AGP ausente (ERP antigo) ou inválido vira o bloco sem dados.
     pessoas["agp"] = sanitizar_agp(bruto.get("agp"))
     # Liderança idem: só o agregado validado, sem dado pessoal.
@@ -407,14 +475,23 @@ def sanitizar_pessoas(bruto):
     return pessoas
 
 
+def _fmt_exato(valor):
+    """Número como recebido, sem arredondar (3,996 não vira 4).
+
+    Decimal(str(...)) preserva a representação curta do JSON;
+    a faixa é decidida sobre o valor bruto, então o texto tem de
+    mostrar o mesmo valor — espelho, não aproximação.
+    """
+    texto = format(Decimal(str(valor)).normalize(), "f")
+    return texto.replace(".", ",")
+
+
 def _fmt_indice(valor):
-    texto = f"{valor:.1f}".replace(".", ",")
-    return texto[:-2] if texto.endswith(",0") else texto
+    return _fmt_exato(valor)
 
 
 def _fmt_media(valor):
-    texto = f"{valor:.2f}".replace(".", ",")
-    return texto.rstrip("0").rstrip(",") if "," in texto else texto
+    return _fmt_exato(valor)
 
 
 def _fmt_data_iso(valor):
