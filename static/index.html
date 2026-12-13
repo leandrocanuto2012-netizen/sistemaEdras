@@ -483,6 +483,7 @@
         <button class="btn" id="btn-recalcular-topo" onclick="recalcularConsultoria()">Recalcular 360°</button>
         <button class="btn-outline" id="btn-atalho-config" onclick="abrirFichario(5)">Configurações & BACEN</button>
         <span id="badge-lgpd-topo" class="badge badge-green" title="Conformidade Lei 13.709/2018">LGPD Ativo</span>
+        <span id="badge-ecossistema" class="badge badge-red" title="Ecossistema não confirmado: LcA-ERP e EDRAS 360° ainda não estão ligados para esta empresa.">LcA EDRAS 360</span>
         <span id="badge-perfil-logado" class="badge badge-blue">Cliente</span>
         <button class="btn-outline" onclick="sairDoSistema()">Sair</button>
       </div>
@@ -1492,6 +1493,7 @@
       document.getElementById('tela-troca-senha').style.display = 'none';
       document.getElementById('tela-pagamento-pendente').style.display = 'none';
       document.getElementById('lgpd-data-registro').innerText = localStorage.getItem('edras_lgpd_data') || new Date().toLocaleString('pt-BR');
+      atualizarSeloEcossistema();
 
       if (role === 'ADMIN') {
         document.getElementById('app-shell').style.display = 'block';
@@ -1525,6 +1527,43 @@
         abrirFichario(1);
         carregarResumo360();
       });
+    }
+
+    // =========================================================================
+    // SELO DO ECOSSISTEMA — verde "LcA ECO AI — ecossistema ligado" só
+    // quando o servidor confirma que a empresa vinculada autorizou a
+    // ponte no LcA-ERP; qualquer outro estado (sem vínculo, revogado,
+    // assinatura cancelada, ERP fora do ar) fica vermelho "LcA EDRAS 360".
+    // O selo nasce vermelho no HTML: verde nunca é presumido.
+    // =========================================================================
+    const TITULOS_ECOSSISTEMA = {
+      ligado: 'Ecossistema ligado: LcA-ERP e EDRAS 360° conectados e autorizados.',
+      nao_autorizado: 'A empresa ainda não autorizou (ou revogou) a ponte no painel do LcA-ERP.',
+      sem_vinculo: 'Esta empresa ainda não está vinculada a uma empresa do LcA-ERP.',
+      assinatura_cancelada: 'A assinatura do EDRAS 360° está cancelada.',
+      ponte_desligada: 'A ponte com o LcA-ERP não está configurada.',
+      erp_inacessivel: 'Não foi possível falar com o LcA-ERP agora para confirmar o estado.',
+      estado_indisponivel: 'O estado da ponte não pôde ser confirmado no LcA-ERP.'
+    };
+
+    function pintarSeloEcossistema(ligado, motivo) {
+      const selo = document.getElementById('badge-ecossistema');
+      if (!selo) return;
+      selo.className = 'badge ' + (ligado ? 'badge-green' : 'badge-red');
+      selo.innerText = ligado ? 'LcA ECO AI — ecossistema ligado' : 'LcA EDRAS 360';
+      selo.title = TITULOS_ECOSSISTEMA[motivo]
+        || 'Ecossistema não confirmado: LcA-ERP e EDRAS 360° ainda não estão ligados para esta empresa.';
+    }
+
+    async function atualizarSeloEcossistema() {
+      try {
+        const r = await fetch('/api/ponte-erp/ecossistema', { credentials: 'include' });
+        if (!r.ok) { pintarSeloEcossistema(false, 'estado_indisponivel'); return; }
+        const d = await r.json();
+        pintarSeloEcossistema(d.ligado === true, d.motivo);
+      } catch (e) {
+        pintarSeloEcossistema(false, 'erp_inacessivel');
+      }
     }
 
     async function sairDoSistema() {

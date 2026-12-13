@@ -12,7 +12,38 @@ LcA-ERP, 200 = JSON com {empresa, autorizado_em, gerado_em, periodo,
 faturamento, resultado, contas, estoque, vendas, clientes} — resumo
 financeiro/estoque, sem dados pessoais.
 
-Regras desta rota (GET /api/ponte-erp/diagnostico):
+Indicador de ecossistema (selo "LcA ECO AI" verde / "LcA EDRAS 360"
+vermelho), rotas GET /api/ponte-erp/ecossistema e
+GET/POST /api/ponte-erp/vinculo:
+
+  - O vínculo empresa EDRAS (UUID) <-> empresa LcA-ERP (código
+    numérico) fica em public.ponte_erp_vinculos (criada sozinha na
+    primeira utilização, como pagamentos_antecipado; DDL espelhado em
+    sql/10-ponte-erp-vinculos.sql). Só o admin vincula/desvincula, e
+    um código do ERP só pode estar vinculado a UMA empresa do EDRAS.
+  - O cliente logado só consulta o estado da PRÓPRIA empresa (a da
+    sessão); o parâmetro erp_empresa_id só é aceito para admin (o
+    console confere o código que o consultor digitou). Nenhuma
+    resposta traz dado de outra empresa: só ligado sim/não + motivo.
+  - A consulta ao ERP é servidor a servidor, com o mesmo segredo da
+    ponte e finalidade só de estado (nunca o resumo financeiro):
+        GET {ERP_BASE_URL}/api/ponte-edras/estado?empresa_id=<id>
+        Header: X-Ponte-Secret: <PONTE_EDRAS_SECRET>
+    Contrato esperado do ERP: 200 {"autorizado": true|false,
+    "autorizado_em": ...} (só isso), 403 = não autorizado/revogado,
+    404 = empresa não encontrada, 401 = segredo inválido, 503 =
+    ponte não configurada lá. Enquanto o ERP não expuser essa rota,
+    a resposta é 404 e o selo fica VERMELHO (estado não confirmado)
+    — verde nunca é inventado.
+  - Fail-closed em tudo: sem vínculo, assinatura CANCELADA, sem
+    segredo, ERP fora do ar/timeout, resposta malformada ou estado
+    desconhecido = vermelho, com motivo claro. Verde só com
+    autorizado=true confirmado pelo ERP.
+  - Cache de 30s por empresa do ERP (só o sim/não) para não chamar
+    o ERP a cada carregamento de tela; revogação aparece no selo em
+    até 30s. Vincular/desvincular limpa o cache da empresa.
+
+Regras da rota de diagnóstico (GET /api/ponte-erp/diagnostico):
   - Só consultor/admin (admin_required_api) — nunca pública.
   - O segredo vive só em variável de ambiente e nunca vai ao navegador.
   - Sem PONTE_EDRAS_SECRET, a ponte fica desligada com mensagem clara.
@@ -27,15 +58,31 @@ Regras desta rota (GET /api/ponte-erp/diagnostico):
 import math
 import os
 import re
+import time
 from functools import wraps
 
 import requests
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, has_app_context, jsonify, request, session
 
 ponte_erp_bp = Blueprint("ponte_erp", __name__)
 
 ERP_BASE_URL_PADRAO = "https://assados.onrender.com"
 TIMEOUT_SEGUNDOS = 20
+TIMEOUT_ESTADO_SEGUNDOS = 5
+CACHE_ESTADO_SEGUNDOS = 30
+ROLES_ADM = {"ADMIN", "SUPERADMIN", "CONSULTOR"}
+
+DDL_VINCULOS = """
+CREATE TABLE IF NOT EXISTS public.ponte_erp_vinculos (
+    empresa_id TEXT PRIMARY KEY,
+    erp_empresa_id BIGINT NOT NULL,
+    vinculado_por TEXT,
+    vinculado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+    atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ponte_erp_vinculos_erp
+    ON public.ponte_erp_vinculos (erp_empresa_id);
+"""
 
 
 def admin_required_api(fn):
@@ -47,6 +94,33 @@ def admin_required_api(fn):
         # Sem o padrão de auth do app, não libera (fail-closed).
         return jsonify({"erro": "Não autenticado", "status": 401}), 401
     return wrapper
+
+
+def login_required_api(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        auth_fn = current_app.config.get("LOGIN_REQUIRED_API")
+        if auth_fn:
+            return auth_fn(fn)(*args, **kwargs)
+        # Sem o padrão de auth do app, não libera (fail-closed).
+        return jsonify({"erro": "Não autenticado", "status": 401}), 401
+    return wrapper
+
+
+def _ctx_usuario():
+    ctx = getattr(request, "usuario_ctx", None) or {}
+    if not ctx.get("usuario_id") and session.get("usuario_id"):
+        ctx = {
+            "usuario_id": session.get("usuario_id"),
+            "empresa_id": session.get("empresa_id"),
+            "email": session.get("email"),
+            "role": session.get("role"),
+        }
+    return ctx
+
+
+def _eh_admin(ctx):
+    return (ctx.get("role") or "").upper() in ROLES_ADM
 
 
 def _num(valor):
@@ -353,3 +427,295 @@ def diagnostico_ponte_erp():
         "achados": diagnostico["achados"],
         "sinais_avaliados": diagnostico["sinais_avaliados"],
     }), 200
+
+
+# ============================================================================
+# INDICADOR DE ECOSSISTEMA — selo verde "LcA ECO AI" / vermelho
+# "LcA EDRAS 360". Verde só com autorização confirmada pelo LcA-ERP
+# para a empresa vinculada; todo o resto é vermelho com motivo claro.
+# ============================================================================
+
+MENSAGENS_ESTADO = {
+    "ligado": "Ecossistema ligado: LcA-ERP e EDRAS 360° conectados e autorizados.",
+    "nao_autorizado": "A empresa ainda não autorizou (ou revogou) a ponte no painel do LcA-ERP.",
+    "sem_vinculo": "Esta empresa ainda não está vinculada a uma empresa do LcA-ERP.",
+    "assinatura_cancelada": "A assinatura do EDRAS 360° está cancelada.",
+    "ponte_desligada": "A ponte com o LcA-ERP não está configurada (segredo ausente ou recusado).",
+    "erp_inacessivel": "Não foi possível falar com o LcA-ERP agora para confirmar o estado.",
+    "estado_indisponivel": "O estado da ponte não pôde ser confirmado no LcA-ERP.",
+}
+
+
+def _estado(ligado, motivo, **extra):
+    corpo = {
+        "ok": True,
+        "ligado": bool(ligado),
+        "motivo": motivo,
+        "mensagem": MENSAGENS_ESTADO[motivo],
+        "selo": "LcA ECO AI" if ligado else "LcA EDRAS 360",
+    }
+    corpo.update(extra)
+    return corpo
+
+
+def interpretar_resposta_estado(status_code, dados):
+    """Traduz a resposta do ERP (só estado) em ligado/motivo.
+
+    Função pura para teste. Fail-closed: qualquer coisa que não seja
+    um 200 com autorizado=true explícito é vermelho.
+    """
+    if status_code == 200 and isinstance(dados, dict):
+        if dados.get("autorizado") is True:
+            return _estado(True, "ligado",
+                           autorizado_em=dados.get("autorizado_em"))
+        if dados.get("autorizado") is False:
+            return _estado(False, "nao_autorizado")
+        return _estado(False, "estado_indisponivel")
+    if status_code == 403:
+        return _estado(False, "nao_autorizado")
+    if status_code in (401, 503):
+        return _estado(False, "ponte_desligada")
+    # 404 (empresa não encontrada ou rota de estado ainda não exposta
+    # pelo ERP) e qualquer outro status: estado não confirmado.
+    return _estado(False, "estado_indisponivel")
+
+
+_cache_estado = {}
+
+
+def consultar_estado_erp(erp_empresa_id, http_get=None, segredo=None,
+                         base=None, usar_cache=True):
+    """Consulta só o estado (autorizado sim/não) no LcA-ERP.
+
+    Servidor a servidor, com o segredo da ponte — o segredo nunca vai
+    ao navegador e nenhum dado financeiro é pedido ou devolvido.
+    ERP fora do ar/timeout = vermelho claro (erp_inacessivel).
+    """
+    erp_empresa_id = int(erp_empresa_id)
+    agora = time.monotonic()
+    if usar_cache:
+        em_cache = _cache_estado.get(erp_empresa_id)
+        if em_cache and em_cache[0] > agora:
+            return dict(em_cache[1])
+
+    if segredo is None:
+        segredo = os.getenv("PONTE_EDRAS_SECRET", "").strip()
+    if not segredo:
+        resultado = _estado(False, "ponte_desligada")
+    else:
+        if base is None:
+            base = (os.getenv("ERP_BASE_URL")
+                    or ERP_BASE_URL_PADRAO).strip().rstrip("/")
+        get = http_get or requests.get
+        try:
+            resp = get(
+                f"{base}/api/ponte-edras/estado",
+                params={"empresa_id": erp_empresa_id},
+                headers={"X-Ponte-Secret": segredo},
+                timeout=TIMEOUT_ESTADO_SEGUNDOS,
+            )
+        except Exception as e:  # rede/timeout/DNS: vermelho, sem travar a tela
+            if has_app_context():
+                current_app.logger.warning(
+                    f"ponte-erp estado: falha ao falar com o ERP: {e}")
+            resultado = _estado(False, "erp_inacessivel")
+        else:
+            try:
+                dados = resp.json()
+            except Exception:
+                dados = None
+            resultado = interpretar_resposta_estado(resp.status_code, dados)
+
+    # Registro da leitura de estado (só código + resultado, sem dado
+    # da empresa): dá para auditar quando o selo foi conferido e o
+    # que o ERP respondeu. Leituras servidas do cache não registram.
+    if has_app_context():
+        current_app.logger.info(
+            "ponte-erp estado: erp_empresa_id=%s ligado=%s motivo=%s",
+            erp_empresa_id, resultado["ligado"], resultado["motivo"])
+    if usar_cache:
+        _cache_estado[erp_empresa_id] = (
+            agora + CACHE_ESTADO_SEGUNDOS, dict(resultado))
+    return resultado
+
+
+def _get_db():
+    get_db = current_app.config.get("GET_DB")
+    if not get_db:
+        raise RuntimeError("GET_DB não configurado no app.")
+    return get_db()
+
+
+def _garantir_tabela_vinculos(cur):
+    cur.execute(DDL_VINCULOS)
+
+
+def _vinculo_da_empresa(cur, empresa_id):
+    _garantir_tabela_vinculos(cur)
+    cur.execute(
+        "SELECT erp_empresa_id FROM public.ponte_erp_vinculos "
+        "WHERE empresa_id = %s LIMIT 1",
+        (str(empresa_id),),
+    )
+    row = cur.fetchone()
+    return int(row["erp_empresa_id"]) if row else None
+
+
+def _assinatura_cancelada(cur, empresa_id):
+    """True só se a assinatura mais recente da empresa é CANCELADA.
+
+    Sem a tabela (sql/04 pendente) ou sem assinatura, não bloqueia o
+    selo — o estado continua decidido pela autorização no ERP.
+    """
+    cur.execute("SELECT to_regclass('public.assinaturas') AS reg")
+    if not cur.fetchone()["reg"]:
+        return False
+    cur.execute(
+        "SELECT status FROM public.assinaturas WHERE empresa_id = %s "
+        "ORDER BY atualizada_em DESC LIMIT 1",
+        (str(empresa_id),),
+    )
+    row = cur.fetchone()
+    return bool(row) and (row.get("status") or "").upper() == "CANCELADA"
+
+
+@ponte_erp_bp.route("/api/ponte-erp/ecossistema", methods=["GET", "OPTIONS"])
+@login_required_api
+def ecossistema_ponte_erp():
+    """Estado do selo para a empresa da sessão (cliente ou admin).
+
+    Admin pode passar ?erp_empresa_id=<código> para conferir o código
+    digitado no console; para qualquer outro perfil o parâmetro é
+    recusado — ninguém consulta o estado de outra empresa.
+    """
+    ctx = _ctx_usuario()
+    erp_param = (request.args.get("erp_empresa_id") or "").strip()
+    if erp_param:
+        if not _eh_admin(ctx):
+            return jsonify({
+                "erro": "A consulta por código do LcA-ERP é restrita ao administrador.",
+                "codigo": "restrito_admin",
+            }), 403
+        if not re.fullmatch(r"[0-9]+", erp_param) or int(erp_param) <= 0:
+            return jsonify({
+                "erro": "Informe o código (número) da empresa no LcA-ERP.",
+                "codigo": "empresa_id_invalido",
+            }), 400
+        return jsonify(consultar_estado_erp(int(erp_param))), 200
+
+    empresa_id = str(ctx.get("empresa_id") or "").strip()
+    if not empresa_id:
+        return jsonify(_estado(False, "sem_vinculo")), 200
+    try:
+        with _get_db() as conn, conn.cursor() as cur:
+            if _assinatura_cancelada(cur, empresa_id):
+                return jsonify(_estado(False, "assinatura_cancelada")), 200
+            erp_empresa_id = _vinculo_da_empresa(cur, empresa_id)
+            conn.commit()  # persiste a criação da tabela, se foi agora
+    except Exception as e:
+        current_app.logger.warning(f"ponte-erp ecossistema: banco: {e}")
+        return jsonify(_estado(False, "estado_indisponivel")), 200
+    if not erp_empresa_id:
+        return jsonify(_estado(False, "sem_vinculo")), 200
+    return jsonify(consultar_estado_erp(erp_empresa_id)), 200
+
+
+@ponte_erp_bp.route("/api/ponte-erp/vinculo", methods=["GET", "POST", "OPTIONS"])
+@admin_required_api
+def vinculo_ponte_erp():
+    """Vínculo empresa EDRAS <-> empresa LcA-ERP (só admin).
+
+    GET  ?empresa_id=<uuid do EDRAS> -> {vinculado, erp_empresa_id}
+    POST {empresa_id, erp_empresa_id} -> vincula (erp_empresa_id
+    vazio/null desvincula). Um código do ERP só pode pertencer a uma
+    empresa do EDRAS (índice único; conflito = 409 claro).
+    """
+    if request.method == "GET":
+        empresa_id = (request.args.get("empresa_id") or "").strip()
+        if not empresa_id:
+            return jsonify({"erro": "Informe a empresa do EDRAS 360°.",
+                            "codigo": "empresa_id_invalido"}), 400
+        try:
+            with _get_db() as conn, conn.cursor() as cur:
+                erp_empresa_id = _vinculo_da_empresa(cur, empresa_id)
+                conn.commit()
+        except Exception as e:
+            current_app.logger.warning(f"ponte-erp vinculo GET: {e}")
+            return jsonify({"erro": "Não foi possível consultar o vínculo agora."}), 503
+        return jsonify({"ok": True, "empresa_id": empresa_id,
+                        "vinculado": erp_empresa_id is not None,
+                        "erp_empresa_id": erp_empresa_id}), 200
+
+    dados = request.get_json(silent=True) or {}
+    empresa_id = str(dados.get("empresa_id") or "").strip()
+    erp_bruto = dados.get("erp_empresa_id")
+    if not empresa_id:
+        return jsonify({"erro": "Informe a empresa do EDRAS 360°.",
+                        "codigo": "empresa_id_invalido"}), 400
+    erp_empresa_id = None
+    if erp_bruto is not None and str(erp_bruto).strip() != "":
+        if not re.fullmatch(r"[0-9]+", str(erp_bruto).strip()) \
+                or int(erp_bruto) <= 0:
+            return jsonify({
+                "erro": "Informe o código (número) da empresa no LcA-ERP.",
+                "codigo": "empresa_id_invalido",
+            }), 400
+        erp_empresa_id = int(erp_bruto)
+
+    ctx = _ctx_usuario()
+    try:
+        with _get_db() as conn, conn.cursor() as cur:
+            _garantir_tabela_vinculos(cur)
+            # A empresa do EDRAS precisa existir (sem vínculo órfão).
+            cur.execute("SELECT to_regclass('public.empresas') AS reg")
+            if cur.fetchone()["reg"]:
+                cur.execute(
+                    "SELECT id FROM public.empresas WHERE id::text = %s LIMIT 1",
+                    (empresa_id,),
+                )
+                if not cur.fetchone():
+                    return jsonify({
+                        "erro": "Empresa não encontrada no EDRAS 360°.",
+                        "codigo": "empresa_nao_encontrada",
+                    }), 404
+            anterior = _vinculo_da_empresa(cur, empresa_id)
+            if erp_empresa_id is None:
+                cur.execute(
+                    "DELETE FROM public.ponte_erp_vinculos WHERE empresa_id = %s",
+                    (empresa_id,),
+                )
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO public.ponte_erp_vinculos
+                        (empresa_id, erp_empresa_id, vinculado_por)
+                    VALUES (%s, %s, %s)
+                    ON CONFLICT (empresa_id) DO UPDATE SET
+                        erp_empresa_id = EXCLUDED.erp_empresa_id,
+                        vinculado_por = EXCLUDED.vinculado_por,
+                        atualizado_em = now()
+                    """,
+                    (empresa_id, erp_empresa_id, ctx.get("email")),
+                )
+            conn.commit()
+    except Exception as e:
+        # Índice único do erp_empresa_id: código já vinculado a outra
+        # empresa do EDRAS — erro claro, nada é sobrescrito.
+        if "idx_ponte_erp_vinculos_erp" in str(e) or "unique" in str(e).lower():
+            return jsonify({
+                "erro": "Este código do LcA-ERP já está vinculado a outra "
+                        "empresa do EDRAS 360°. Desvincule lá primeiro.",
+                "codigo": "erp_ja_vinculado",
+            }), 409
+        current_app.logger.warning(f"ponte-erp vinculo POST: {e}")
+        return jsonify({"erro": "Não foi possível salvar o vínculo agora."}), 503
+
+    current_app.logger.info(
+        "ponte-erp vinculo: empresa_id=%s erp_empresa_id=%s por=%s",
+        empresa_id, erp_empresa_id, ctx.get("email"))
+    for codigo in (anterior, erp_empresa_id):
+        if codigo:
+            _cache_estado.pop(int(codigo), None)
+    return jsonify({"ok": True, "empresa_id": empresa_id,
+                    "vinculado": erp_empresa_id is not None,
+                    "erp_empresa_id": erp_empresa_id}), 200
