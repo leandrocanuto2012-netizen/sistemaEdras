@@ -110,6 +110,26 @@ O nível mede o quanto o cliente está conectado ao EDRAS 360° — calculado a 
 - Onde aparece: relatório 360 do cliente (`GET /api/consultoria/resumo-360` → `nivel_confianca`, selo na Visão Geral e no relatório final baixável), carteira do ADM (`GET /api/admin/carteira-360` → `nivel_confianca` por empresa) e portal do cliente (`GET /api/saas/sessao` → `nivel_confianca`).
 - **Consulta de parceiro (banco):** o cliente baixa o relatório e o encaminha ao banco com o seu **número da conta** — o identificador da conta dele no EDRAS (`empresa_id`, campo `numero_conta` do relatório). O banco parceiro consulta a posição em `GET /api/parceiro/cliente/<numero>` e recebe só o nível de confiança, o score e quais fontes estão conectadas — sem valores financeiros ou documentos. Antes do uso em produção com bancos reais, exigir chave de API do parceiro e registrar a consulta em auditoria (TODO no código).
 
+## Aplicativo instalável no celular (PWA)
+
+O EDRAS 360° é um aplicativo instalável (PWA), sem loja de aplicativos:
+abra https://sistemaedras.onrender.com no celular e toque em **Instalar
+aplicativo** (Android/Chrome) ou em Compartilhar → Adicionar à Tela de
+Início (iPhone). O ícone é o **escudo LC dourado**; o selo de
+autenticidade fica no site, no diagnóstico e no termo como carimbo. O
+app abre direto na tela de entrada, com a sessão existente.
+
+- Manifesto em `/manifest.webmanifest`, service worker em `/sw.js` com
+  cache só de app shell/estáticos — **API e dados de empresa nunca são
+  cacheados**; sem conexão, tela offline clara em português.
+- **Termo de adesão na instalação**: na primeira abertura do app
+  instalado aparece o termo (versão 1.0) com caixa **"Li e concordo"**
+  obrigatória; sem aceite não entra no app. O aceite é registrado
+  (quem/quando/versão) quando o usuário está logado, via
+  `POST /api/termo-adesao/aceite` (tabela `termo_adesao_aceites`, criada
+  sozinha); mudança de versão pede novo aceite. No navegador comum nada
+  muda. Termo acessível em `/termo-adesao`.
+
 ## Estrutura do repositório
 
 O `app.py` fica na raiz e o Render sobe com gunicorn. Os módulos Python ficam em pacotes (`routes/`, `models/`, `services/`, `scripts/`) e o `app.py` importa os blueprints pelos pacotes.
