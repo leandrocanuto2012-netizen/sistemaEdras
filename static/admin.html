@@ -538,11 +538,44 @@
 
     // PESSOAS no diagnóstico da ponte: melhor empresa para se
     // trabalhar (clima/eNPS ou "sem dados" — índice nunca inventado),
-    // vagas, candidatos, banco de talentos e contratações. Rótulos em
-    // nós de texto próprios para o i18n PT/EN/ES traduzir.
+    // avaliação de pessoas (AGP: média 1-5, distribuição, avaliados
+    // e período, ou "sem dados"), vagas, candidatos, banco de
+    // talentos e contratações. Rótulos em nós de texto próprios para
+    // o i18n PT/EN/ES traduzir.
     function numPessoas(v) {
       if (v === null || v === undefined || v === '' || !isFinite(Number(v))) return '—';
       return valorIndicador(Number(v));
+    }
+
+    // AGP validada também no cliente (o servidor já sanitiza):
+    // média fora de 1-5 ou tipo errado = sem dados, nunca quebra.
+    function valorAgp(agp) {
+      const semDados = '<strong>sem dados</strong>'
+        + '<div style="color:var(--muted); font-size:0.85rem;">nenhuma avaliação AGP registrada no ERP; índice não inventado</div>';
+      if (!agp || typeof agp !== 'object' || agp.sem_dados !== false) return semDados;
+      const media = agp.media_geral;
+      const dist = (agp.distribuicao && typeof agp.distribuicao === 'object') ? agp.distribuicao : null;
+      const qtdOk = v => Number.isInteger(v) && v >= 0;
+      if (typeof media !== 'number' || !isFinite(media) || media < 1 || media > 5
+          || !dist || !['1', '2', '3', '4', '5'].every(n => qtdOk(dist[n]))
+          || !Number.isInteger(agp.avaliados) || agp.avaliados < 1) return semDados;
+      const mediaTexto = media.toFixed(2).replace(/0+$/, '').replace(/\.$/, '').replace('.', ',');
+      let valor = `<strong><span>média</span> ${escHtml(mediaTexto)} <span>de 5</span></strong>`
+        + ` (${numPessoas(agp.avaliados)} <span>avaliado(s)</span>)`
+        + `<div style="color:var(--muted); font-size:0.85rem;"><span>distribuição:</span> `
+        + ['1', '2', '3', '4', '5'].map(n => `${n}: ${numPessoas(dist[n])}`).join(' · ')
+        + '</div>';
+      const dataBr = v => {
+        const m = typeof v === 'string' && v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        return m ? `${m[3]}/${m[2]}/${m[1]}` : null;
+      };
+      const inicio = dataBr(agp.periodo_inicio);
+      const fim = dataBr(agp.periodo_fim);
+      if (inicio || fim) {
+        valor += `<div style="color:var(--muted); font-size:0.85rem;"><span>período:</span> `
+          + escHtml(inicio && fim ? `${inicio} a ${fim}` : (inicio || fim)) + '</div>';
+      }
+      return valor;
     }
 
     function secaoPessoas(pessoas) {
@@ -552,8 +585,14 @@
               ${cabecalho}
               <div style="font-size:0.95rem; margin-top:6px;">${conteudo}</div>
             </div>`;
+      const linha = (rotulo, valor) => `
+              <div style="display:flex; justify-content:space-between; gap:16px; padding:5px 0; border-bottom:1px solid var(--border);">
+                <span style="color:var(--muted);">${rotulo}</span>
+                <span style="text-align:right;">${valor}</span>
+              </div>`;
       if (!pessoas || typeof pessoas !== 'object') {
-        return moldura('<span style="color:var(--muted);">Sem dados de pessoas no resumo do ERP.</span>');
+        return moldura('<span style="color:var(--muted);">Sem dados de pessoas no resumo do ERP.</span>'
+          + linha('Avaliação de pessoas (AGP):', valorAgp(null)));
       }
       const melhor = (pessoas.melhor_empresa_para_trabalhar && typeof pessoas.melhor_empresa_para_trabalhar === 'object')
         ? pessoas.melhor_empresa_para_trabalhar : {};
@@ -575,13 +614,9 @@
         + (etapas.length
            ? `<div style="color:var(--muted); font-size:0.85rem;"><span>por etapa:</span> ${etapas.map(([etapa, qtd]) => `${escHtml(etapa)}: ${numPessoas(qtd)}`).join(' · ')}</div>`
            : '');
-      const linha = (rotulo, valor) => `
-              <div style="display:flex; justify-content:space-between; gap:16px; padding:5px 0; border-bottom:1px solid var(--border);">
-                <span style="color:var(--muted);">${rotulo}</span>
-                <span style="text-align:right;">${valor}</span>
-              </div>`;
       return moldura(
         linha('Melhor empresa para se trabalhar (clima/eNPS):', melhorValor)
+        + linha('Avaliação de pessoas (AGP):', valorAgp(pessoas.agp))
         + linha('Vagas não preenchidas:', `<strong>${numPessoas(pessoas.vagas_nao_preenchidas_qtd)}</strong>`)
         + linha('Vagas abertas:', `<strong>${numPessoas(pessoas.vagas_abertas_qtd)}</strong>`)
         + linha('Candidatos em processo:', candidatosValor)

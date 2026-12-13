@@ -4,7 +4,8 @@ Texto puro, sem framework: python scripts/teste_ponte_erp.py
 Cobre empresa vazia (score nulo, nunca 100 inventado), só despesa,
 receita negativa, NaN/contagens negativas de resposta malformada, a
 mesa do fluxo feliz e os indicadores de pessoas (completo, eNPS sem
-dados, pessoas null, empresa vazia com pessoas e sanitização).
+dados, pessoas null, empresa vazia com pessoas, sanitização e a
+avaliação AGP: completa, sem_dados, ausente e inválida).
 Sai com código 1 se algo falhar.
 """
 
@@ -14,7 +15,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from routes.routes_ponte_erp import (  # noqa: E402
-    montar_diagnostico, sanitizar_pessoas)
+    montar_diagnostico, sanitizar_agp, sanitizar_pessoas)
 
 FALHAS = []
 TOTAL = [0]
@@ -138,7 +139,8 @@ confere("pessoas completo: vagas nao preenchidas atencao desconto 0",
         any("2 vaga(s) aberta(s) ainda não preenchida(s)" in t
             and "7 candidato(s) em processo" in t for t in textos)
         and all(a["desconto"] == 0 for a in d["achados"]
-                if a["texto"].startswith(("Pessoas:", "Melhor empresa"))),
+                if a["texto"].startswith(
+                    ("Pessoas:", "Melhor empresa", "Avaliação"))),
         d["achados"])
 confere("pessoas completo: banco, contratacoes e eNPS excelente",
         any("banco de talentos com 12" in t for t in textos)
@@ -207,6 +209,116 @@ confere("sanitizar: invalidos viram null/sem dados",
 confere("sanitizar: null/nao-dict vira None",
         sanitizar_pessoas(None) is None
         and sanitizar_pessoas("x") is None)
+
+# --- AGP: completa, faixas, sem_dados, ausente e inválida ---
+AGP_COMPLETA = {
+    "sem_dados": False, "media_geral": 4.25,
+    "distribuicao": {"1": 0, "2": 1, "3": 3, "4": 8, "5": 6},
+    "avaliados": 18,
+    "periodo_inicio": "2026-10-01", "periodo_fim": "2026-12-10",
+    "campo_extra": "descartar",
+}
+AGP_SEM_DADOS_TEXTO = ("Avaliação de pessoas (AGP): sem dados — "
+                       "nenhuma avaliação AGP registrada; índice "
+                       "não inventado.")
+
+# Completa: achado positivo desconto 0, score/sinais intactos.
+p = dict(PESSOAS_COMPLETO, agp=AGP_COMPLETA)
+d = montar_diagnostico(resumo(pessoas=p, **FINANCEIRO))
+confere("AGP completa: media alta positiva, score 82 intacto",
+        d["score"] == 82.0 and d["sinais_avaliados"] == 4
+        and any(a["nivel"] == "positivo" and a["desconto"] == 0
+                and "média 4,25 de 5 (faixa alta)" in a["texto"]
+                and "18 avaliado(s)" in a["texto"]
+                and "distribuição 1: 0 · 2: 1 · 3: 3 · 4: 8 · 5: 6"
+                in a["texto"]
+                and "período de 01/10/2026 a 10/12/2026" in a["texto"]
+                for a in d["achados"]), d["achados"])
+confere("AGP completa: sanitizada so com o contrato",
+        sanitizar_pessoas(p)["agp"] == {
+            "sem_dados": False, "media_geral": 4.25,
+            "distribuicao": {"1": 0, "2": 1, "3": 3, "4": 8, "5": 6},
+            "avaliados": 18, "periodo_inicio": "2026-10-01",
+            "periodo_fim": "2026-12-10"},
+        sanitizar_pessoas(p)["agp"])
+
+# Faixas: >=4 positivo, 3-3,99 observacao, <3 atencao.
+for media, faixa, nivel in [(4.0, "alta", "positivo"),
+                            (3.5, "intermediária", "observacao"),
+                            (2.4, "baixa", "atencao")]:
+    agp = dict(AGP_COMPLETA, media_geral=media)
+    d = montar_diagnostico(resumo(
+        pessoas=dict(PESSOAS_COMPLETO, agp=agp), **FINANCEIRO))
+    confere(f"AGP media {media}: faixa {faixa} desconto 0",
+            d["score"] == 82.0
+            and any(f"(faixa {faixa})" in a["texto"]
+                    and a["nivel"] == nivel and a["desconto"] == 0
+                    for a in d["achados"]), d["achados"])
+
+# sem_dados, ausente (ERP antigo) e pessoas null: mesma observação.
+for rotulo, dados in [
+        ("sem_dados", resumo(pessoas=dict(
+            PESSOAS_COMPLETO,
+            agp={"sem_dados": True, "media_geral": None,
+                 "distribuicao": {"1": 0, "2": 0, "3": 0, "4": 0,
+                                  "5": 0},
+                 "avaliados": 0, "periodo_inicio": None,
+                 "periodo_fim": None}), **FINANCEIRO)),
+        ("ausente", resumo(pessoas=PESSOAS_COMPLETO, **FINANCEIRO)),
+        ("pessoas null", resumo(pessoas=None, **FINANCEIRO))]:
+    d = montar_diagnostico(dados)
+    confere(f"AGP {rotulo}: observacao sem indice inventado",
+            d["score"] == 82.0
+            and any(a["texto"] == AGP_SEM_DADOS_TEXTO
+                    and a["nivel"] == "observacao"
+                    and a["desconto"] == 0 for a in d["achados"]), d)
+
+# Inválida: qualquer tipo/faixa fora do contrato vira sem dados.
+INVALIDAS = [
+    ("media acima de 5", dict(AGP_COMPLETA, media_geral=5.4)),
+    ("media abaixo de 1", dict(AGP_COMPLETA, media_geral=0.5)),
+    ("media string", dict(AGP_COMPLETA, media_geral="4,25")),
+    ("media bool", dict(AGP_COMPLETA, media_geral=True)),
+    ("media nan", dict(AGP_COMPLETA, media_geral=float("nan"))),
+    ("sem_dados string", dict(AGP_COMPLETA, sem_dados="false")),
+    ("distribuicao incompleta",
+     dict(AGP_COMPLETA, distribuicao={"1": 0, "2": 1})),
+    ("distribuicao negativa",
+     dict(AGP_COMPLETA,
+          distribuicao={"1": -1, "2": 1, "3": 3, "4": 8, "5": 6})),
+    ("distribuicao string",
+     dict(AGP_COMPLETA,
+          distribuicao={"1": "0", "2": 1, "3": 3, "4": 8, "5": 6})),
+    ("avaliados zero", dict(AGP_COMPLETA, avaliados=0)),
+    ("avaliados string", dict(AGP_COMPLETA, avaliados="18")),
+    ("periodo formato errado",
+     dict(AGP_COMPLETA, periodo_inicio="01/10/2026")),
+    ("periodo data inexistente",
+     dict(AGP_COMPLETA, periodo_fim="2026-02-30")),
+    ("periodo invertido",
+     dict(AGP_COMPLETA, periodo_inicio="2026-12-10",
+          periodo_fim="2026-10-01")),
+    ("nao-dict", "agp"),
+    ("null", None),
+]
+for rotulo, agp in INVALIDAS:
+    s = sanitizar_agp(agp)
+    d = montar_diagnostico(resumo(
+        pessoas=dict(PESSOAS_COMPLETO, agp=agp), **FINANCEIRO))
+    confere(f"AGP invalida ({rotulo}): sem dados, sem quebrar",
+            s["sem_dados"] is True and s["media_geral"] is None
+            and d["score"] == 82.0
+            and any(a["texto"] == AGP_SEM_DADOS_TEXTO
+                    for a in d["achados"]), (s, d["achados"]))
+
+# Período null com média válida: mostra sem inventar período.
+agp = dict(AGP_COMPLETA, periodo_inicio=None, periodo_fim=None)
+d = montar_diagnostico(resumo(
+    pessoas=dict(PESSOAS_COMPLETO, agp=agp), **FINANCEIRO))
+confere("AGP sem periodo: periodo nao informado",
+        any("média 4,25 de 5" in a["texto"]
+            and "período não informado" in a["texto"]
+            for a in d["achados"]), d["achados"])
 
 print(f"\n{TOTAL[0] - len(FALHAS)}/{TOTAL[0]} PASS" if not FALHAS
       else f"\nFALHAS: {FALHAS}")
