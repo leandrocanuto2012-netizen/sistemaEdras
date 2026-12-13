@@ -24,7 +24,9 @@ Regras desta rota (GET /api/ponte-erp/diagnostico):
     — nunca um número inventado.
 """
 
+import math
 import os
+import re
 from functools import wraps
 
 import requests
@@ -52,14 +54,16 @@ def _num(valor):
     if isinstance(valor, bool):
         return None
     if isinstance(valor, (int, float)):
-        return float(valor)
+        numero = float(valor)
+        return numero if math.isfinite(numero) else None
     if isinstance(valor, str):
         try:
-            return float(valor.replace(".", "").replace(",", ".")
-                         if valor.count(",") == 1 and valor.count(".") >= 1
-                         else valor.replace(",", "."))
+            numero = float(valor.replace(".", "").replace(",", ".")
+                           if valor.count(",") == 1 and valor.count(".") >= 1
+                           else valor.replace(",", "."))
         except ValueError:
             return None
+        return numero if math.isfinite(numero) else None
     return None
 
 
@@ -112,7 +116,7 @@ def montar_diagnostico(dados):
                             _buscar(faturamento, "total"))
         lucro = _primeiro(_buscar(resultado, "lucro"),
                           _buscar(resultado, "resultado"))
-        if receita and lucro is not None:
+        if receita is not None and receita > 0 and lucro is not None:
             margem_pct = round(lucro / receita * 100, 1)
 
     variacao_pct = _primeiro(
@@ -135,9 +139,41 @@ def montar_diagnostico(dados):
                               _buscar(estoque, "minimo", "qtd"),
                               _buscar(estoque, "critico"))
 
+    # Sem atividade nenhuma (empresa vazia: tudo zero/ausente), score é
+    # nulo — "nenhuma conta vencida" + "estoque ok" não viram 100
+    # inventado para quem não tem dado nenhum.
+    vendas = dados.get("vendas") or {}
+    atividade = [
+        _buscar(resultado, "receita"), _buscar(resultado, "despesa"),
+        _buscar(resultado, "resultado"),
+        _buscar(faturamento, "atual"), _buscar(faturamento, "anterior"),
+        _buscar(faturamento, "total"),
+        _buscar(contas, "receber"), _buscar(contas, "pagar"),
+        vencidas_valor, _buscar(estoque, "valor"),
+        _buscar(vendas, "qtd"), vencidas_qtd,
+        _buscar(estoque, "itens"), abaixo_minimo,
+    ]
+    if not any(v is not None and v != 0 for v in atividade):
+        return {
+            "score": None,
+            "achados": [{"nivel": "observacao", "desconto": 0,
+                         "texto": "Sem dados suficientes para o diagnóstico: a empresa ainda não tem vendas, contas ou estoque no período."}],
+            "sinais_avaliados": 0,
+        }
+
     achados = []
     penalidade = 0.0
     sinais = 0
+
+    # Resultado negativo sem margem calculável (sem receita ou receita
+    # negativa): penaliza igual à margem negativa, sem inventar margem.
+    resultado_90d = _buscar(resultado, "resultado")
+    if margem_pct is None and resultado_90d is not None and resultado_90d < 0:
+        sinais += 1
+        penalidade += 30
+        valor_txt = f"R$ {abs(resultado_90d):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        achados.append({"nivel": "critico", "desconto": 30,
+                        "texto": f"Resultado negativo de {valor_txt} no período, sem faturamento que sustente as despesas."})
 
     if margem_pct is not None:
         sinais += 1
@@ -157,6 +193,8 @@ def montar_diagnostico(dados):
             achados.append({"nivel": "positivo", "desconto": 0,
                             "texto": f"Margem de {margem_pct:.1f}%: operação com boa folga no período."})
 
+    if (vencidas_qtd is not None and vencidas_qtd < 0) or (vencidas_valor is not None and vencidas_valor < 0):
+        vencidas_qtd = vencidas_valor = None
     if vencidas_qtd is not None or vencidas_valor is not None:
         sinais += 1
         qtd = int(vencidas_qtd or 0)
@@ -174,7 +212,7 @@ def montar_diagnostico(dados):
             achados.append({"nivel": "positivo", "desconto": 0,
                             "texto": "Nenhuma conta vencida no período: financeiro em dia."})
 
-    if abaixo_minimo is not None:
+    if abaixo_minimo is not None and abaixo_minimo >= 0:
         sinais += 1
         itens = int(abaixo_minimo)
         if itens > 0:
@@ -219,7 +257,7 @@ def montar_diagnostico(dados):
 @admin_required_api
 def diagnostico_ponte_erp():
     empresa_id = (request.args.get("empresa_id") or "").strip()
-    if not empresa_id or not empresa_id.isdigit():
+    if not re.fullmatch(r"[0-9]+", empresa_id) or int(empresa_id) <= 0:
         return jsonify({
             "erro": "Informe o código (número) da empresa no LcA-ERP.",
             "codigo": "empresa_id_invalido",
@@ -268,6 +306,11 @@ def diagnostico_ponte_erp():
                     "(falta o segredo do lado do ERP).",
             "codigo": "ponte_nao_configurada_erp",
         }), 503
+    if resp.status_code == 404:
+        return jsonify({
+            "erro": "Empresa não encontrada no LcA-ERP. Confira o código da empresa.",
+            "codigo": "empresa_nao_encontrada",
+        }), 404
     if resp.status_code != 200:
         current_app.logger.warning(
             f"ponte-erp: ERP respondeu {resp.status_code} para empresa {empresa_id}")
