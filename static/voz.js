@@ -70,10 +70,75 @@
     return { tipo: 'desconhecido', texto: bruto };
   }
 
+  /* Respostas de confirmação/negação (fluxo de ação que grava). */
+  function ehConfirmacao(texto) {
+    return /^(sim|confirmar|confirmo|pode|ok|isso|quero)$/.test(normalizar(texto));
+  }
+  function ehNegacao(texto) {
+    return /^(nao|cancelar|cancela|desistir|deixa|para)$/.test(normalizar(texto));
+  }
+
+  /* Escolha entre várias correspondências: número falado/digitado ou nome. */
+  function escolherOpcao(texto, opcoes) {
+    var c = normalizar(texto);
+    var numeros = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5 };
+    var n = parseInt(c, 10);
+    if (!isNaN(n) && n >= 1 && n <= opcoes.length) return n - 1;
+    if (numeros[c] && numeros[c] <= opcoes.length) return numeros[c] - 1;
+    var achados = [];
+    opcoes.forEach(function (op, i) {
+      if (normalizar(op).indexOf(c) >= 0 && c.length > 2) achados.push(i);
+    });
+    return achados.length === 1 ? achados[0] : -1;
+  }
+
+  /* Erros do reconhecimento -> retorno claro em português (tela + fala).
+   * Nenhum deles executa ação; todos oferecem o comando digitado. */
+  function retornoErroReconhecimento(erro) {
+    switch (erro) {
+      case 'not-allowed':
+      case 'service-not-allowed':
+        return { titulo: 'Microfone sem permissão',
+          msg: 'O navegador não liberou o microfone. Você pode liberar nas ' +
+            'permissões do site ou digitar o comando no campo abaixo — o ' +
+            'sistema funciona igual sem voz. Nada foi executado.' };
+      case 'no-speech':
+        return { titulo: 'Não ouvi nada',
+          msg: 'Não ouvi nada (silêncio). Toque no microfone e fale de novo, ' +
+            'perto do aparelho, ou digite o comando abaixo. Nada foi executado.' };
+      case 'audio-capture':
+        return { titulo: 'Microfone não encontrado',
+          msg: 'Não encontrei um microfone neste aparelho. Digite o comando ' +
+            'abaixo para continuar. Nada foi executado.' };
+      case 'network':
+        return { titulo: 'Sem rede para reconhecer a fala',
+          msg: 'A rede caiu e o navegador não conseguiu reconhecer a fala. ' +
+            'Confira a conexão ou digite o comando abaixo — comandos locais ' +
+            'como voltar, rolar e ler a tela continuam valendo. Nada foi executado.' };
+      case 'aborted':
+        return { titulo: 'Escuta cancelada',
+          msg: 'Escuta cancelada. Nada foi executado. Toque no microfone ' +
+            'quando quiser falar de novo.' };
+      default:
+        return { titulo: 'A escuta falhou',
+          msg: 'A escuta falhou (' + erro + '). Digite o comando abaixo ' +
+            'para continuar. Nada foi executado.' };
+    }
+  }
+
+  /* Fala incompreensível/ruído: confiança baixa não executa nada. */
+  function falaConfiavel(confianca) {
+    return !(typeof confianca === 'number' && confianca > 0 && confianca < 0.4);
+  }
+
   /* ---------- navegador ---------- */
   if (typeof document === 'undefined') {
     if (typeof module !== 'undefined' && module.exports)
-      module.exports = { interpretar: interpretar, normalizar: normalizar, EXEMPLOS: EXEMPLOS };
+      module.exports = { interpretar: interpretar, normalizar: normalizar,
+        EXEMPLOS: EXEMPLOS, ehConfirmacao: ehConfirmacao, ehNegacao: ehNegacao,
+        escolherOpcao: escolherOpcao,
+        retornoErroReconhecimento: retornoErroReconhecimento,
+        falaConfiavel: falaConfiavel };
     return;
   }
 
@@ -105,6 +170,9 @@
     '<div id="edras-voz-linha"><input id="edras-voz-texto" type="text" ' +
     'placeholder="Ou digite o comando aqui" aria-label="Digite o comando">' +
     '<button id="edras-voz-executar" type="button">Executar</button></div>' +
+    '<div id="edras-voz-confirma" style="display:none;gap:8px;margin-top:10px">' +
+    '<button id="edras-voz-sim" type="button" style="flex:1;padding:11px;border-radius:10px;border:0;background:#c7a66a;color:#16120a;font-weight:800;cursor:pointer">Confirmar</button>' +
+    '<button id="edras-voz-nao" type="button" style="flex:1;padding:11px;border-radius:10px;border:1px solid #fca5a5;background:transparent;color:#fca5a5;font-weight:800;cursor:pointer">Cancelar</button></div>' +
     '<p id="edras-voz-priv">Privacidade: o áudio não é gravado nem enviado ao ' +
     'servidor do EDRAS; quem reconhece a fala é o seu navegador, e o microfone ' +
     'só liga quando você toca no botão. Por voz só navegação, busca e leitura — ' +
@@ -123,9 +191,24 @@
   var msgEl = painel.querySelector('#edras-voz-msg');
   var textoEl = painel.querySelector('#edras-voz-texto');
 
+  /* Estado pendente: confirmação de ação que grava OU escolha entre
+   * várias correspondências. Enquanto pendente, "confirmar"/"cancelar"
+   * (voz, digitado ou botão) resolvem; nenhum outro comando executa. */
+  var pendente = null;
+  var confirmaEl = painel.querySelector('#edras-voz-confirma');
+  function definirPendente(p) {
+    pendente = p;
+    confirmaEl.style.display = p && p.tipo === 'confirmacao' ? 'flex' : 'none';
+  }
+
   function dizer(msg, falarTambem) {
     msgEl.textContent = msg;
     if (falarTambem) falar(msg);
+  }
+  /* Erro: sempre na tela E falado, sem executar nada. */
+  function erro(titulo, msg) {
+    statusEl.textContent = titulo;
+    dizer(msg, true);
   }
   function falar(texto) {
     try {
@@ -167,18 +250,33 @@
     var candidatos = Array.prototype.slice.call(
       document.querySelectorAll('button, a, [role="tab"], [role="button"]')
     ).filter(visivel);
-    var melhor = null, melhorNota = 0;
+    var notas = [];
     candidatos.forEach(function (el) {
       var t = normalizar(textoDe(el));
       if (!t || ehEscrita(t)) return;
       var nota = t === alvoNorm ? 3 : (t.indexOf(alvoNorm) >= 0 ? 2 :
         (alvoNorm.indexOf(t) >= 0 && t.length > 3 ? 1 : 0));
-      if (nota > melhorNota) { melhorNota = nota; melhor = el; }
+      if (nota > 0) notas.push({ el: el, nota: nota });
     });
-    if (melhor) {
+    notas.sort(function (a, b) { return b.nota - a.nota; });
+    /* Várias correspondências no mesmo nível: não chuta — pergunta. */
+    if (notas.length > 1 && notas[0].nota === notas[1].nota && notas[0].nota < 3) {
+      var opcoes = notas.slice(0, 5);
+      definirPendente({ tipo: 'escolha', opcoes: opcoes.map(function (o) {
+        return { rotulo: textoDe(o.el).slice(0, 60), el: o.el };
+      }) });
+      erro('Várias correspondências',
+        'Achei mais de uma opção para "' + alvo + '". Diga ou digite o ' +
+        'número (ou "cancelar"):\n' + pendente.opcoes.map(function (o, i) {
+          return (i + 1) + ') ' + o.rotulo;
+        }).join('\n'));
+      return;
+    }
+    if (notas.length) {
+      var melhor = notas[0].el;
       melhor.scrollIntoView({ behavior: 'smooth', block: 'center' });
       melhor.click();
-      dizer('Abrindo: ' + textoDe(melhor).slice(0, 80));
+      dizer('Abrindo: ' + textoDe(melhor).slice(0, 80), true);
       return;
     }
     /* 2) título/seção da página */
@@ -217,18 +315,31 @@
     }
     var termoNorm = normalizar(termo);
     var linhas = Array.prototype.slice.call(
-      document.querySelectorAll('tr, li, .card, .box, section')).filter(visivel);
-    for (var i = 0; i < linhas.length; i++) {
-      if (normalizar(textoDe(linhas[i])).indexOf(termoNorm) >= 0) {
-        linhas[i].scrollIntoView({ behavior: 'smooth', block: 'center' });
-        linhas[i].style.outline = '3px solid #c7a66a';
-        setTimeout((function (el) { return function () { el.style.outline = ''; }; })(linhas[i]), 4000);
-        dizer('Encontrei "' + termo + '" nesta tela.');
-        return;
-      }
+      document.querySelectorAll('tr, li')).filter(visivel).filter(function (el) {
+        return normalizar(textoDe(el)).indexOf(termoNorm) >= 0;
+      });
+    if (linhas.length > 1) {
+      definirPendente({ tipo: 'escolha', opcoes: linhas.slice(0, 5).map(function (el) {
+        return { rotulo: textoDe(el).replace(/\s+/g, ' ').slice(0, 60), el: el, soDestacar: true };
+      }) });
+      erro('Várias correspondências',
+        'Achei ' + linhas.length + ' resultados para "' + termo + '". Diga ' +
+        'ou digite o número (ou "cancelar"):\n' + pendente.opcoes.map(function (o, i) {
+          return (i + 1) + ') ' + o.rotulo;
+        }).join('\n'));
+      return;
     }
-    dizer('Não encontrei "' + termo + '" nesta tela. Tente abrir a seção ' +
-      'certa primeiro, por exemplo: "abrir carteira de empresas".');
+    if (linhas.length === 1) {
+      linhas[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      linhas[0].style.outline = '3px solid #c7a66a';
+      setTimeout((function (el) { return function () { el.style.outline = ''; }; })(linhas[0]), 4000);
+      dizer('Encontrei "' + termo + '" nesta tela.', true);
+      return;
+    }
+    erro('Não encontrei',
+      'Não encontrei "' + termo + '" nesta tela — a empresa ou cliente pode ' +
+      'não existir aqui, ou estar em outra seção. Tente "abrir carteira de ' +
+      'empresas" e buscar de novo. Nada foi alterado.');
   }
 
   function ler(alvo) {
@@ -246,7 +357,8 @@
         escolhido = t;
     }
     if (!escolhido) {
-      dizer('Não achei um resumo visível nesta tela para ler. Abra a seção do ' +
+      erro('Nada para ler',
+        'Não achei um resumo visível nesta tela para ler. Abra a seção do ' +
         'diagnóstico e peça "ler o diagnóstico" de novo.');
       return;
     }
@@ -256,20 +368,89 @@
   }
 
   function naoEntendi(texto) {
-    dizer('Não entendi "' + texto + '". Exemplos que funcionam:\n• ' +
-      EXEMPLOS.join('\n• '), false);
+    erro('Não entendi',
+      'Não entendi "' + texto + '". Nada foi executado. Exemplos que ' +
+      'funcionam:\n• ' + EXEMPLOS.join('\n• '));
+  }
+
+  function resolverPendente(texto) {
+    var p = pendente;
+    if (ehNegacao(texto) || normalizar(texto) === 'parar') {
+      definirPendente(null);
+      statusEl.textContent = 'Cancelado';
+      dizer(p.tipo === 'confirmacao'
+        ? 'Confirmação negada: ação cancelada. Nada foi gravado nem executado.'
+        : 'Escolha cancelada. Nada foi executado.', true);
+      return true;
+    }
+    if (p.tipo === 'confirmacao') {
+      if (!ehConfirmacao(texto)) {
+        erro('Aguardando confirmação',
+          'Estou aguardando: diga "confirmar" para eu localizar a ação na ' +
+          'tela, ou "cancelar" para desistir. Nenhum outro comando executa ' +
+          'enquanto isso, e nada foi gravado.');
+        return true;
+      }
+      definirPendente(null);
+      /* Confirmado: localiza e destaca o botão; o clique final é manual. */
+      var alvoNorm = normalizar(p.texto);
+      var botoes = Array.prototype.slice.call(document.querySelectorAll('button, a'))
+        .filter(visivel).filter(function (el) {
+          var t = normalizar(textoDe(el));
+          return t && alvoNorm.indexOf(t.split(' ')[0]) >= 0;
+        });
+      if (botoes.length) {
+        botoes[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        botoes[0].style.outline = '3px solid #c7a66a';
+        setTimeout((function (el) { return function () { el.style.outline = ''; }; })(botoes[0]), 6000);
+      }
+      statusEl.textContent = 'Confirmado — falta o clique';
+      dizer('Confirmado. Localizei a ação na tela e destaquei o botão: o ' +
+        'clique final é seu, para nada gravar sem você ver. Se desistir, ' +
+        'é só não clicar — nada foi gravado ainda.', true);
+      return true;
+    }
+    /* escolha entre várias correspondências */
+    var idx = escolherOpcao(texto, p.opcoes.map(function (o) { return o.rotulo; }));
+    if (idx < 0) {
+      erro('Não entendi a escolha',
+        'Não entendi a escolha. Diga o número de 1 a ' + p.opcoes.length +
+        ', o nome da opção, ou "cancelar". Nada foi executado.');
+      return true;
+    }
+    var op = p.opcoes[idx];
+    definirPendente(null);
+    op.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (op.soDestacar) {
+      op.el.style.outline = '3px solid #c7a66a';
+      setTimeout((function (el) { return function () { el.style.outline = ''; }; })(op.el), 4000);
+      dizer('Mostrando: ' + op.rotulo, true);
+    } else {
+      op.el.click();
+      dizer('Abrindo: ' + op.rotulo, true);
+    }
+    return true;
   }
 
   function executar(texto) {
-    var cmd = interpretar(texto);
     painel.classList.add('aberto');
+    if (pendente) { resolverPendente(texto); return; }
+    var cmd = interpretar(texto);
     switch (cmd.tipo) {
-      case 'vazio': dizer('Diga ou digite um comando. Exemplos:\n• ' + EXEMPLOS.join('\n• ')); break;
+      case 'vazio':
+        erro('Comando vazio',
+          'Não recebi nenhum comando (vazio ou silêncio). Diga ou digite, ' +
+          'por exemplo: "abrir visão geral". Nada foi executado.');
+        break;
       case 'ajuda':
         dizer('Comandos por voz (navegação e consulta):\n• ' + EXEMPLOS.join('\n• ') +
           '\n\nTambém aceita o nome da seção sozinho, por exemplo "visão geral".', true);
         break;
-      case 'parar': pararTudo(); statusEl.textContent = 'Parado'; dizer('Leitura e escuta paradas.'); break;
+      case 'parar':
+        pararTudo(); definirPendente(null);
+        statusEl.textContent = 'Parado';
+        dizer('Leitura e escuta paradas. Nada foi executado.', true);
+        break;
       case 'voltar': dizer('Voltando…'); window.history.back(); break;
       case 'rolar':
         window.scrollBy({ top: cmd.direcao === 'baixo' ? window.innerHeight * 0.8 : -window.innerHeight * 0.8, behavior: 'smooth' });
@@ -279,9 +460,14 @@
       case 'buscar': buscar(cmd.termo); break;
       case 'abrir': abrir(cmd.alvo); break;
       case 'escrita_bloqueada':
-        dizer('Por segurança, "' + cmd.texto + '" não é executado por voz. ' +
-          'Ações que gravam dados (salvar, excluir, aprovar, pagar, revogar) ' +
-          'continuam manuais na tela, com a confirmação normal do sistema.');
+        /* Ação que grava: pede confirmação explícita; mesmo confirmando,
+         * a voz só localiza o botão — o clique final é manual. */
+        definirPendente({ tipo: 'confirmacao', texto: cmd.texto });
+        statusEl.textContent = 'Confirmação necessária';
+        dizer('"' + cmd.texto + '" grava dados e nunca é executado direto ' +
+          'por voz. Diga "confirmar" para eu localizar o botão na tela ' +
+          '(o clique final é seu) ou "cancelar" para desistir. ' +
+          'Nada foi gravado.', true);
         break;
       default: naoEntendi(cmd.texto);
     }
@@ -297,10 +483,18 @@
   function ouvir() {
     painel.classList.add('aberto');
     if (!Reconhecimento) {
-      statusEl.textContent = 'Voz não suportada neste navegador';
-      dizer('Este navegador não reconhece fala (comum no Firefox e em alguns ' +
-        'celulares). Sem problema: digite o comando no campo abaixo e toque em ' +
-        'Executar. Exemplos:\n• ' + EXEMPLOS.join('\n• '));
+      erro('Voz não suportada neste navegador',
+        'Este navegador não reconhece fala (comum no Firefox e em alguns ' +
+        'celulares). Sem problema: digite o comando no campo abaixo e toque ' +
+        'em Executar — funciona igual. Exemplos:\n• ' + EXEMPLOS.join('\n• '));
+      textoEl.focus();
+      return;
+    }
+    if (navigator.onLine === false) {
+      erro('Sem rede',
+        'Você está sem rede: o reconhecimento de fala do navegador pode ' +
+        'não funcionar. Digite o comando abaixo — voltar, rolar e ler a ' +
+        'tela funcionam sem rede. Nada foi executado.');
       textoEl.focus();
       return;
     }
@@ -318,23 +512,24 @@
         'Toque no botão de novo para parar.');
     };
     reconhecimento.onresult = function (ev) {
-      var fala = ev.results[0][0].transcript;
+      var alt = ev.results[0][0];
+      var fala = alt.transcript;
       pararEscuta();
+      if (!falaConfiavel(alt.confidence) || !normalizar(fala)) {
+        erro('Não entendi a fala',
+          'Ouvi um som, mas não deu para entender (ruído ou fala baixa). ' +
+          'Nada foi executado. Toque no microfone e repita perto do ' +
+          'aparelho, ou digite o comando abaixo.');
+        textoEl.focus();
+        return;
+      }
       statusEl.textContent = 'Você disse: ' + fala;
       executar(fala);
     };
     reconhecimento.onerror = function (ev) {
       pararEscuta();
-      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-        statusEl.textContent = 'Microfone sem permissão';
-        dizer('O navegador não liberou o microfone. Você pode liberar nas ' +
-          'permissões do site ou simplesmente digitar o comando abaixo — ' +
-          'o sistema funciona igual sem voz.');
-      } else if (ev.error === 'no-speech') {
-        dizer('Não ouvi nada. Toque no microfone e fale de novo, ou digite o comando.');
-      } else {
-        dizer('A escuta falhou (' + ev.error + '). Digite o comando abaixo para continuar.');
-      }
+      var r = retornoErroReconhecimento(ev.error);
+      erro(r.titulo, r.msg);
       textoEl.focus();
     };
     reconhecimento.onend = function () { if (ouvindo) pararEscuta(); };
@@ -343,6 +538,13 @@
   }
 
   btn.addEventListener('click', ouvir);
+  painel.querySelector('#edras-voz-sim').addEventListener('click', function () { executar('confirmar'); });
+  painel.querySelector('#edras-voz-nao').addEventListener('click', function () { executar('cancelar'); });
+  window.addEventListener('offline', function () {
+    if (painel.classList.contains('aberto'))
+      erro('Sem rede', 'A rede caiu. A escuta pode falhar; digite o comando ' +
+        'abaixo — voltar, rolar e ler a tela funcionam sem rede.');
+  });
   painel.querySelector('#edras-voz-executar').addEventListener('click', function () {
     executar(textoEl.value);
   });

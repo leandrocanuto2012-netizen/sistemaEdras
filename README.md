@@ -110,6 +110,52 @@ Selo pequeno no topo do portal do cliente (`/entrar`, logado) e no console do ad
 
 Como funciona: no card da ponte do console, o admin vincula a empresa do EDRAS ao código dela no LcA-ERP (`GET/POST /api/ponte-erp/vinculo`, só admin; tabela `public.ponte_erp_vinculos` criada sozinha, DDL em `sql/10-ponte-erp-vinculos.sql`; um código do ERP só pertence a uma empresa do EDRAS). O cliente logado consulta só o estado da própria empresa em `GET /api/ponte-erp/ecossistema` (admin também pode conferir um código com `?erp_empresa_id=`). A consulta ao ERP é servidor a servidor, com o mesmo `PONTE_EDRAS_SECRET` e finalidade só de estado — `GET {ERP_BASE_URL}/api/ponte-edras/estado?empresa_id=<id>` com header `X-Ponte-Secret`, esperando `200 {"autorizado": true|false}` (403 = não autorizado/revogado, 404 = não encontrado, 401/503 = ponte não configurada). Nenhum dado financeiro é pedido para o selo, o segredo nunca vai ao navegador e cada leitura de estado fica registrada no log do servidor (código + resultado). Cache de 30s por empresa: revogação no ERP aparece no selo em até 30s. Enquanto o ERP não expuser a rota de estado, a resposta é 404 e o selo fica vermelho (estado não confirmado).
 
+## Operação por voz
+
+Botão de microfone grande (canto inferior direito) no portal do cliente
+(`/portal`), na área do cliente/admin (`/entrar`) e no console do
+administrador (`/static/admin.html`), usando a Web Speech API do navegador
+em pt-BR, com estado "Ouvindo…" visível. Sem suporte do navegador ou sem
+permissão do microfone, o mesmo comando pode ser **digitado** no painel que
+abre junto — o uso sem voz nunca trava.
+
+Comandos (somente navegação e consulta):
+
+- **Abrir seção pelo nome:** "abrir visão geral", "abrir carteira de
+  empresas", "abrir portal", "abrir contrato" — ou só o nome da seção.
+- **Buscar:** "buscar <nome da empresa>" preenche a busca da tela quando ela
+  existe; senão localiza o texto na página e destaca.
+- **Ler em voz alta:** "ler o resumo", "ler o diagnóstico" (speechSynthesis
+  em pt-BR). "parar" interrompe a leitura e a escuta.
+- **Voltar / rolar:** "voltar", "descer", "subir". **"ajuda"** lista os
+  comandos. Comando não entendido responde explicando e sugere exemplos.
+
+Retornos de erro (sempre em português, na tela e falados, sem executar
+ação errada): comando vazio/silêncio pede para repetir; ruído ou fala
+incompreensível (confiança baixa) não executa nada e pede repetição;
+comando desconhecido sugere exemplos; empresa/cliente não encontrado avisa
+e indica a seção certa; várias correspondências listam opções numeradas
+para escolher por número ou nome (ou "cancelar"); permissão de microfone
+negada e navegador sem suporte oferecem o comando digitado; cancelar no
+meio ("parar"/"cancelar"/botão) interrompe escuta e leitura; ação que grava
+pede confirmação explícita — negada, cancela sem gravar; confirmada, a voz
+só localiza o botão e o clique final é manual; rede fora avisa e mantém os
+comandos locais (voltar, rolar, ler a tela) pelo campo digitado.
+
+Limites e segurança:
+
+- **Nenhuma escrita direta por voz:** salvar, excluir, aprovar, recusar,
+  pagar, revogar, vincular e assinar nunca são executados por comando de
+  voz; com confirmação explícita, a voz apenas localiza o botão na tela.
+- **Privacidade:** o áudio não é gravado nem enviado ao servidor do EDRAS;
+  quem reconhece a fala é o navegador, e o microfone só liga ao tocar no botão.
+- **Suporte:** reconhecimento de fala funciona no Chrome/Edge (computador e
+  Android) e no Safari recente; no Firefox e em alguns celulares não há
+  reconhecimento — nesses casos vale o comando digitado. A leitura em voz
+  alta depende das vozes instaladas no aparelho.
+- Teste local: `node scripts/teste_voz.js` (parser, bloqueio de escrita e
+  a matriz de erros acima).
+
 ## Recuperação de senha
 
 Recuperação mediada pelo administrador (`routes/routes_recuperacao.py`): o cliente solicita, o admin gera uma **senha temporária de uso único, válida por 24h**, mostrada uma única vez ao admin para repassar ao cliente, que é obrigado a trocá-la no primeiro acesso. A tabela de recuperação se cria sozinha na primeira utilização.

@@ -5,7 +5,8 @@
  */
 'use strict';
 const path = require('path');
-const { interpretar } = require(path.join(__dirname, '..', 'static', 'voz.js'));
+const voz = require(path.join(__dirname, '..', 'static', 'voz.js'));
+const { interpretar } = voz;
 
 let ok = 0, falhas = 0;
 function espera(texto, tipo, extra) {
@@ -37,6 +38,44 @@ espera('revogar conector', 'escrita_bloqueada');
 espera('abrir salvar', 'escrita_bloqueada');
 /* Frase longa sem sentido: desconhecido (a tela sugere exemplos). */
 espera('me conta uma historia muito longa sobre qualquer outra coisa mesmo', 'desconhecido');
+
+/* ---- Matriz de erros: retorno claro, sem executar ação errada ---- */
+function checa(nome, cond) {
+  if (cond) { ok++; } else { falhas++; console.log('FALHA:', nome); }
+}
+/* vazio/silêncio */
+espera('   ', 'vazio');
+checa('silêncio (no-speech) explica e não executa',
+  /Não ouvi nada/.test(voz.retornoErroReconhecimento('no-speech').msg));
+/* ruído/incompreensível: confiança baixa não executa */
+checa('ruído confiança 0.1 rejeitado', voz.falaConfiavel(0.1) === false);
+checa('fala clara confiança 0.9 aceita', voz.falaConfiavel(0.9) === true);
+checa('confiança ausente (0) não bloqueia', voz.falaConfiavel(0) === true);
+/* permissão negada / sem microfone / rede fora / cancelado no meio */
+for (const [erro, trecho] of [
+  ['not-allowed', /não liberou o microfone/],
+  ['service-not-allowed', /não liberou o microfone/],
+  ['audio-capture', /Não encontrei um microfone/],
+  ['network', /rede caiu/],
+  ['aborted', /cancelada/],
+  ['erro-qualquer', /escuta falhou/],
+]) {
+  const r = voz.retornoErroReconhecimento(erro);
+  checa(`erro ${erro}: retorno claro`, trecho.test(r.msg) && /Nada foi executado/.test(r.msg));
+}
+/* várias correspondências: escolha por número, nome ou inválida */
+const opcoes = ['Carteira de Empresas', 'Carteira IRPF', 'Visão Geral'];
+checa('escolha "2"', voz.escolherOpcao('2', opcoes) === 1);
+checa('escolha "dois"', voz.escolherOpcao('dois', opcoes) === 1);
+checa('escolha pelo nome', voz.escolherOpcao('irpf', opcoes) === 1);
+checa('escolha ambígua não chuta', voz.escolherOpcao('carteira', opcoes) === -1);
+checa('escolha fora da lista', voz.escolherOpcao('9', opcoes) === -1);
+/* confirmação negada em ação que grava */
+checa('negação "não"', voz.ehNegacao('não') === true);
+checa('negação "cancelar"', voz.ehNegacao('cancelar') === true);
+checa('confirmação "confirmar"', voz.ehConfirmacao('confirmar') === true);
+checa('"salvar" não é confirmação', voz.ehConfirmacao('salvar') === false);
+espera('cancelar', 'parar');
 
 console.log(`teste_voz: ${ok} ok, ${falhas} falhas`);
 process.exit(falhas ? 1 : 0);
