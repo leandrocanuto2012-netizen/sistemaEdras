@@ -268,7 +268,7 @@
   ["Conheça também o LcA-ERP","Also discover LcA-ERP","Conozca también el LcA-ERP"],
   ["O ERP multinegócio da LcAdvisory para a gestão da sua empresa: caixa e PDV, financeiro, estoque, RH e folha de pagamento — com os dados de cada empresa isolados e seguros. Comece com","LcAdvisory's multi-business ERP for managing your company: cash register and POS, finance, inventory, HR and payroll — with each company's data isolated and secure. Start with","El ERP multinegocio de LcAdvisory para la gestión de su empresa: caja y PDV, financiero, stock, RR. HH. y nómina — con los datos de cada empresa aislados y seguros. Empiece con"],
   ["30 dias grátis","30 days free","30 días gratis"],
-  ["; depois, planos a partir de R$ 97/mês.","; then, plans from R$ 97/month.","; después, planes desde R$ 97/mes."],
+  ["; depois, planos a partir de R$ 79,90/mês.","; then, plans from R$ 79.90/month.","; después, planes desde R$ 79,90/mes."],
   ["Criar conta grátis no LcA-ERP","Create a free LcA-ERP account","Crear cuenta gratis en LcA-ERP"],
   ["· EDRAS 360° — Análise de Crédito, BACEN/SCR & Governança","· EDRAS 360° — Credit Analysis, BACEN/SCR & Governance","· EDRAS 360° — Análisis de Crédito, BACEN/SCR y Gobernanza"],
   ["Cadastrar-se","Sign up","Registrarse"]
