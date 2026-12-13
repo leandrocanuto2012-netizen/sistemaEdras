@@ -427,6 +427,18 @@ def recalcular_360():
                 empresa_id = _resolver_empresa_id(cur)
             engine = DiagnosticoEngine(conn, empresa_id, data_inicio, data_fim)
             resultado = engine.executar_diagnostico_360()
+        # Registro mínimo do Administrador Geral (data/empresa/score,
+        # sem o relatório), best-effort: nunca derruba o recálculo.
+        # Dado de demonstração não entra como diagnóstico real.
+        try:
+            if not resultado.get("dados_demonstracao"):
+                from routes.routes_admin_geral import (
+                    montar_registro_diagnostico, registrar_diagnostico)
+                registrar_diagnostico(get_db, montar_registro_diagnostico(
+                    "edras_360", resultado.get("score_geral"),
+                    empresa_id=empresa_id))
+        except Exception:
+            pass
         # Aviso de diagnóstico pronto só para quem optou (best-effort,
         # no máximo um por dia e empresa — anti-spam no servidor).
         try:

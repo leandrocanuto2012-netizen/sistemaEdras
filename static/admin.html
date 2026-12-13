@@ -43,6 +43,37 @@
   </header>
 
   <main>
+    <div class="card" id="card-admin-geral">
+      <h2 style="margin-top:0;">Administrador Geral — Ecossistema LcA Dash AI</h2>
+      <p style="color:var(--muted); margin-top:0;">Visão única dos dois sistemas: empresas e clientes cadastrados, leads por status, diagnósticos gerados, estado da ponte LcA-ERP por empresa vinculada e visitas às páginas públicas. A ponte só fica ligada com a autorização (opt-in) ativa no LcA-ERP, confirmada servidor a servidor; sem vínculo ou sem autorização, fica desligada e nenhum dado ou score da empresa é exibido.</p>
+      <p id="erro-admin-geral" style="display:none; color:#b91c1c;"></p>
+      <div style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:14px; font-size:0.95rem;">
+        <span>Empresas cadastradas: <strong id="ag-empresas">—</strong></span>
+        <span>Clientes da consultoria: <strong id="ag-clientes">—</strong></span>
+        <span>Leads: <strong id="ag-leads">—</strong></span>
+        <span>Diagnósticos gerados: <strong id="ag-diagnosticos">—</strong></span>
+        <span>Ponte ligada: <strong id="ag-ponte-ligadas">—</strong></span>
+        <span>Ponte desligada: <strong id="ag-ponte-desligadas">—</strong></span>
+        <span>Sem vínculo: <strong id="ag-sem-vinculo">—</strong></span>
+        <span>Visitas hoje: <strong id="ag-visitas-hoje">—</strong></span>
+        <span>Visitas em 30 dias: <strong id="ag-visitas-30d">—</strong></span>
+        <button type="button" onclick="carregarAdminGeral()" style="background:#fff; color:var(--text); border:1px solid var(--border);">Atualizar</button>
+      </div>
+      <strong>Leads por status</strong>
+      <table><tbody id="ag-leads-status"></tbody></table>
+      <strong style="display:block; margin-top:14px;">Empresas e estado da ponte</strong>
+      <table>
+        <thead><tr><th>Empresa</th><th>Código no LcA-ERP</th><th>Ponte LcA-ERP</th><th>Plano</th><th>Último diagnóstico</th></tr></thead>
+        <tbody id="ag-empresas-lista"></tbody>
+      </table>
+      <strong style="display:block; margin-top:14px;">Últimos diagnósticos gerados</strong>
+      <table>
+        <thead><tr><th>Data/hora</th><th>Empresa</th><th>Fonte</th><th>Score</th></tr></thead>
+        <tbody id="ag-diagnosticos-lista"></tbody>
+      </table>
+      <p style="color:var(--muted); font-size:0.85rem; margin-bottom:0;">Diagnósticos são gerados na hora; o registro guarda só data, empresa, fonte e score, sem o resumo da empresa. Score da ponte só aparece com a autorização ativa no LcA-ERP.</p>
+    </div>
+
     <div class="card">
       <h2 style="margin-top:0;">Consultoria — Cadastro, Sucessão & Planejamento Fiscal</h2>
       <p style="color:var(--muted); margin-top:0;">Áreas do administrador: cadastro completo do cliente, sucessão patrimonial e planejamento fiscal. Os leads do site público entram pelo Cadastro do Cliente.</p>
@@ -115,7 +146,7 @@
 
     <div class="card">
       <h2 style="margin-top:0;">Ponte LcA-ERP — diagnóstico autorizado</h2>
-      <p style="color:var(--muted); margin-top:0;">Informe o código (número) da empresa no LcA-ERP e gere o diagnóstico a partir do resumo que ela autorizou. A empresa precisa autorizar no painel do LcA-ERP (autorização registrada e revogável); sem autorização, nenhum dado é liberado. O diagnóstico é montado na hora e nada fica gravado aqui.</p>
+      <p style="color:var(--muted); margin-top:0;">Informe o código (número) da empresa no LcA-ERP e gere o diagnóstico a partir do resumo que ela autorizou. A empresa precisa autorizar no painel do LcA-ERP (autorização registrada e revogável); sem autorização, nenhum dado é liberado. O diagnóstico é montado na hora e o resumo não fica gravado aqui; só data, empresa e score entram no registro do Administrador Geral.</p>
       <p id="erro-ponte" style="display:none; color:#b91c1c;"></p>
       <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:end;">
         <label style="flex:0 1 260px;">Código da empresa no LcA-ERP
@@ -751,6 +782,80 @@
     }
 
 
+    // Administrador Geral / Ecossistema (só admin): empresas, leads
+    // por status, diagnósticos gerados, ponte por empresa vinculada
+    // (fail-closed no servidor) e visitas agregadas. Score da ponte
+    // só vem do servidor com opt-in ativo — aqui nada é inventado.
+    function rotuloStatusLead(s) {
+      const rotulos = { NOVO: 'Novo', CONTATADO: 'Contatado', CONVERTIDO: 'Convertido', DESCARTADO: 'Descartado' };
+      return rotulos[s] || s;
+    }
+
+    function rotuloFonteDiagnostico(f) {
+      return f === 'ponte_erp' ? 'Ponte LcA-ERP' : 'EDRAS 360°';
+    }
+
+    function textoScoreDiagnostico(d) {
+      if (!d) return '—';
+      const score = (d.score === null || d.score === undefined) ? 'sem dados' : Number(d.score).toFixed(1);
+      return `${formatarDataHora(d.em)} · ${rotuloFonteDiagnostico(d.fonte)} · ${score}`;
+    }
+
+    async function carregarAdminGeral() {
+      const erroEl = document.getElementById('erro-admin-geral');
+      erroEl.style.display = 'none';
+      erroEl.textContent = '';
+      try {
+        const r = await fetch('/api/admin/ecossistema');
+        if (r.status === 401 || r.status === 403) {
+          erroEl.textContent = 'Acesso restrito ao administrador. Entre como ADM em /entrar.';
+          erroEl.style.display = 'block';
+          return;
+        }
+        const d = await r.json();
+        if (!r.ok || !d.resumo) throw new Error(d.erro || 'Não foi possível carregar a visão do ecossistema.');
+        const resumo = d.resumo;
+        document.getElementById('ag-empresas').textContent = resumo.empresas;
+        document.getElementById('ag-clientes').textContent = resumo.clientes_consultoria;
+        document.getElementById('ag-leads').textContent = resumo.leads;
+        document.getElementById('ag-diagnosticos').textContent = resumo.diagnosticos_registrados;
+        document.getElementById('ag-ponte-ligadas').textContent = resumo.ponte_ligadas;
+        document.getElementById('ag-ponte-desligadas').textContent = resumo.ponte_desligadas;
+        document.getElementById('ag-sem-vinculo').textContent = resumo.sem_vinculo;
+        document.getElementById('ag-visitas-hoje').textContent = resumo.visitas_hoje ?? '—';
+        document.getElementById('ag-visitas-30d').textContent = resumo.visitas_30_dias ?? '—';
+
+        const porStatus = (d.leads && d.leads.por_status) || {};
+        document.getElementById('ag-leads-status').innerHTML = Object.keys(porStatus).length
+          ? Object.entries(porStatus).map(([s, n]) => `<tr><td>${escHtml(rotuloStatusLead(s))}</td><td style="text-align:right;"><strong>${Number(n) || 0}</strong></td></tr>`).join('')
+          : '<tr><td style="color:var(--muted);">Nenhum lead registrado ainda.</td></tr>';
+
+        const empresas = (d.empresas && d.empresas.lista) || [];
+        document.getElementById('ag-empresas-lista').innerHTML = empresas.length
+          ? empresas.map(e => {
+              const ponte = e.ponte || {};
+              const rotuloPonte = ponte.motivo === 'sem_vinculo' ? 'Sem vínculo' : (ponte.ligado ? 'Ligada' : 'Desligada');
+              const corPonte = ponte.ligado ? '#15803d' : '#b91c1c';
+              return `<tr>
+                <td><strong>${escHtml(e.nome || '—')}</strong></td>
+                <td>${e.erp_empresa_id ?? '—'}</td>
+                <td><span style="color:${corPonte}; font-weight:700;">${escHtml(rotuloPonte)}</span><br><span style="font-size:12px; color:var(--muted);">${escHtml(ponte.mensagem || '')}</span></td>
+                <td>${escHtml((e.plano && e.plano.texto) || 'Sem plano')}</td>
+                <td>${escHtml(textoScoreDiagnostico(e.ultimo_diagnostico))}</td>
+              </tr>`;
+            }).join('')
+          : '<tr><td colspan="5" style="color:var(--muted);">Nenhuma empresa cadastrada ainda.</td></tr>';
+
+        const ultimos = (d.diagnosticos && d.diagnosticos.ultimos) || [];
+        document.getElementById('ag-diagnosticos-lista').innerHTML = ultimos.length
+          ? ultimos.map(u => `<tr><td>${escHtml(formatarDataHora(u.em))}</td><td>${escHtml(u.empresa || '—')}</td><td>${escHtml(rotuloFonteDiagnostico(u.fonte))}</td><td>${u.score === null || u.score === undefined ? 'sem dados' : Number(u.score).toFixed(1)}</td></tr>`).join('')
+          : '<tr><td colspan="4" style="color:var(--muted);">Nenhum diagnóstico registrado ainda.</td></tr>';
+      } catch (e) {
+        erroEl.textContent = e.message;
+        erroEl.style.display = 'block';
+      }
+    }
+
     // Visitas às páginas públicas (contador privado, só admin):
     // totais hoje/7d/30d, por página/origem/dispositivo e últimos
     // acessos agregados — nenhum dado pessoal vem do servidor.
@@ -794,6 +899,7 @@
     carregarRecuperacao();
     carregarConfiguracoes();
     carregarVisitas();
+    carregarAdminGeral();
   </script>
 <script src="/static/i18n.js" defer></script>
 <script src="/static/pwa.js" defer></script>

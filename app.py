@@ -532,12 +532,25 @@ except Exception as e:
 try:
     # Ponte autorizada LcA-ERP -> EDRAS 360°: o consultor busca o
     # resumo da empresa que autorizou no painel do ERP e recebe o
-    # diagnóstico montado na hora (nada é gravado). Sem
-    # PONTE_EDRAS_SECRET, a rota responde que a ponte está desligada.
+    # diagnóstico montado na hora (o resumo não é gravado; só o
+    # metadado mínimo data/empresa/score vai ao registro do
+    # Administrador Geral). Sem PONTE_EDRAS_SECRET, a rota responde
+    # que a ponte está desligada.
     from routes.routes_ponte_erp import ponte_erp_bp
     app.register_blueprint(ponte_erp_bp)
 except Exception as e:
     app.logger.error(f"Falha ao registrar routes_ponte_erp: {e}")
+
+try:
+    # Administrador Geral / Ecossistema LcA Dash AI: visão única do
+    # admin (empresas/clientes, leads por status, diagnósticos
+    # gerados, estado da ponte por empresa vinculada fail-closed e
+    # visitas agregadas) em GET /api/admin/ecossistema, só
+    # ADMIN/SUPERADMIN/CONSULTOR. Score da ponte só com opt-in ativo.
+    from routes.routes_admin_geral import admin_geral_bp
+    app.register_blueprint(admin_geral_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_admin_geral: {e}")
 
 
 try:

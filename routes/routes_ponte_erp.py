@@ -47,8 +47,11 @@ Regras da rota de diagnóstico (GET /api/ponte-erp/diagnostico):
   - Só consultor/admin (admin_required_api) — nunca pública.
   - O segredo vive só em variável de ambiente e nunca vai ao navegador.
   - Sem PONTE_EDRAS_SECRET, a ponte fica desligada com mensagem clara.
-  - Retenção: NADA é gravado. O payload do ERP é usado na hora para
-    montar o diagnóstico e descartado; nenhum relatório é persistido.
+  - Retenção: o payload do ERP é usado na hora para montar o
+    diagnóstico e descartado; nenhum relatório/resumo é persistido.
+    Só o metadado mínimo {data, código, nome, score} vai ao registro
+    do Administrador Geral (routes_admin_geral), e o score só volta a
+    ser exibido enquanto o opt-in estiver ativo.
   - Score/achados simples e transparentes, calculados só do resumo
     recebido (margem, contas vencidas, estoque abaixo do mínimo e
     tendência de faturamento). Sem dados, score nulo e achado próprio
@@ -908,7 +911,22 @@ def diagnostico_ponte_erp():
         }), 502
 
     diagnostico = montar_diagnostico(dados)
-    # Nada é gravado: o resumo é devolvido ao consultor e descartado.
+    # O resumo é devolvido ao consultor e descartado (nunca gravado).
+    # Só o metadado mínimo vai ao registro do Administrador Geral,
+    # best-effort: falha no registro não derruba o diagnóstico.
+    try:
+        from routes.routes_admin_geral import (
+            montar_registro_diagnostico, registrar_diagnostico)
+        empresa_payload = dados.get("empresa") or {}
+        registrar_diagnostico(_get_db, montar_registro_diagnostico(
+            "ponte_erp", diagnostico.get("score"),
+            erp_empresa_id=int(empresa_id),
+            empresa_nome=(empresa_payload.get("nome")
+                          or empresa_payload.get("razao_social"))
+            if isinstance(empresa_payload, dict) else None))
+    except Exception as e:
+        current_app.logger.warning(
+            f"ponte-erp: registro do diagnóstico falhou: {e}")
     return jsonify({
         "ok": True,
         "empresa": dados.get("empresa") or {"id": int(empresa_id)},
