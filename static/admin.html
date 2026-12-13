@@ -766,6 +766,42 @@
         + lista);
     }
 
+// EVENTOS no diagnóstico da ponte: espelho dos eventos da loja
+    // do ERP (total, próximos 30d, orçamentos, valor contratado).
+    // Sem dados = sem dados, contagem nunca inventada.
+    function secaoEventos(eventos) {
+      const cabecalho = '<strong>Eventos</strong>';
+      const moldura = conteudo => `
+            <div style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:14px;">
+              ${cabecalho}
+              <div style="font-size:0.95rem; margin-top:6px;">${conteudo}</div>
+            </div>`;
+      const linha = (rotulo, valor) => `
+              <div style="display:flex; justify-content:space-between; gap:16px; padding:5px 0; border-bottom:1px solid var(--border);">
+                <span style="color:var(--muted);">${rotulo}</span>
+                <span style="text-align:right;">${valor}</span>
+              </div>`;
+      if (!eventos || typeof eventos !== 'object' || eventos.sem_dados !== false) {
+        return moldura('<span style="color:var(--muted);">Sem dados de eventos no resumo do ERP — nenhum evento registrado ainda; índice não inventado.</span>');
+      }
+      const ultimos = Array.isArray(eventos.ultimos) ? eventos.ultimos : [];
+      const lista = ultimos.length
+        ? '<div style="margin-top:8px;">' + ultimos.map(e => linha(
+            escHtml((e.nome_cliente || '—') + (e.tipo ? ' · ' + e.tipo : '')),
+            '<strong>' + escHtml(e.status || '—') + '</strong>'
+              + (e.data_evento ? ' · ' + escHtml(e.data_evento) : ''))).join('') + '</div>'
+        : '';
+      const site = eventos.site && typeof eventos.site === 'object'
+        ? linha('Eventos do site/loja (7 dias):', `<strong>${numPessoas(eventos.site.total_7d)}</strong>`)
+        : '';
+      return moldura(
+        linha('Eventos cadastrados:', `<strong>${numPessoas(eventos.total)}</strong>`)
+        + linha('Próximos 30 dias:', `<strong>${numPessoas(eventos.proximos_30d)}</strong>`)
+        + linha('Orçamentos em aberto:', `<strong>${numPessoas(eventos.orcamentos)}</strong>`)
+        + linha('Valor contratado (próximos 30 dias):', `<strong>${formatarBRL(eventos.valor_contratado_30d)}</strong>`)
+        + site + lista);
+    }
+
     async function gerarDiagnosticoPonte() {
       const erroEl = document.getElementById('erro-ponte');
       const resultadoEl = document.getElementById('resultado-ponte');
@@ -814,6 +850,7 @@
           ${secoes ? `<div class="grid-2" style="margin-bottom:14px;">${secoes}</div>` : ''}
           ${secaoPessoas(d.indicadores && d.indicadores.pessoas)}
           ${secaoAcessos(d.indicadores && d.indicadores.acessos)}
+          ${secaoEventos(d.indicadores && d.indicadores.eventos)}
           <strong>Achados</strong>
           <ul style="margin:8px 0 0; padding-left:18px; display:grid; gap:6px;">
             ${(d.achados || []).map(a => `<li style="color:${coresNivel[a.nivel] || 'inherit'};">${escHtml(a.texto)}${a.desconto ? ` <span style="color:var(--muted);">(−${a.desconto} no score)</span>` : ''}</li>`).join('')}

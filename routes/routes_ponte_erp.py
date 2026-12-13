@@ -751,6 +751,87 @@ def achado_acessos(acessos):
                      "registrado."}
 
 
+EVENTOS_SEM_DADOS = {
+    "sem_dados": True,
+    "total": None,
+    "proximos_30d": None,
+    "orcamentos": None,
+    "valor_contratado_30d": None,
+    "ultimos": [],
+    "site": None,
+}
+
+
+def sanitizar_eventos(bruto):
+    """Espelho de eventos da loja, validado (padrão acessos).
+
+    Contrato do ERP: eventos = {sem_dados, total, proximos_30d,
+    orcamentos, valor_contratado_30d, ultimos[{nome_cliente, tipo,
+    data_evento, status}], site:{total_7d}|null}. Sem fonte ou tipo
+    errado = bloco sem dados (contagem nunca inventada). Campo fora
+    do contrato é descartado. Não mexe em score nem confiança.
+    """
+    if not isinstance(bruto, dict) or bruto.get("sem_dados") is not False:
+        return dict(EVENTOS_SEM_DADOS)
+    contagens = {}
+    for campo in ("total", "proximos_30d", "orcamentos"):
+        valor = _qtd(bruto.get(campo))
+        if valor is None:
+            return dict(EVENTOS_SEM_DADOS)
+        contagens[campo] = valor
+    valor_contratado = _num(bruto.get("valor_contratado_30d"))
+    if valor_contratado is None or valor_contratado < 0:
+        return dict(EVENTOS_SEM_DADOS)
+    ultimos_brutos = bruto.get("ultimos")
+    if not isinstance(ultimos_brutos, list):
+        return dict(EVENTOS_SEM_DADOS)
+    ultimos = []
+    for evento in ultimos_brutos[:5]:
+        if not isinstance(evento, dict):
+            continue
+        ultimos.append({
+            "nome_cliente": evento.get("nome_cliente")[:120]
+                if isinstance(evento.get("nome_cliente"), str) else None,
+            "tipo": evento.get("tipo")[:40]
+                if isinstance(evento.get("tipo"), str) else None,
+            "data_evento": evento.get("data_evento")[:10]
+                if isinstance(evento.get("data_evento"), str) else None,
+            "status": evento.get("status")[:40]
+                if isinstance(evento.get("status"), str) else None,
+        })
+    site_bruto = bruto.get("site")
+    site = None
+    if isinstance(site_bruto, dict):
+        total_7d = _qtd(site_bruto.get("total_7d"))
+        if total_7d is not None:
+            site = {"total_7d": total_7d}
+    return {"sem_dados": False, **contagens,
+            "valor_contratado_30d": round(valor_contratado, 2),
+            "ultimos": ultimos, "site": site}
+
+
+def achado_eventos(eventos):
+    """Achado do espelho de eventos, sempre desconto 0."""
+    if not eventos or eventos.get("sem_dados"):
+        return {"nivel": "observacao", "desconto": 0,
+                "texto": "Eventos: sem dados — nenhum evento "
+                         "registrado no ERP ainda; índice não "
+                         "inventado."}
+    proximos = eventos.get("proximos_30d") or 0
+    orcamentos = eventos.get("orcamentos") or 0
+    valor = eventos.get("valor_contratado_30d") or 0
+    if proximos:
+        return {"nivel": "positivo", "desconto": 0,
+                "texto": f"Eventos: {proximos} evento(s) nos "
+                         f"próximos 30 dias, {orcamentos} "
+                         f"orçamento(s) em aberto e "
+                         f"R$ {valor:,.2f} contratado nos próximos "
+                         f"eventos.".replace(",", "X").replace(".", ",").replace("X", ".")}
+    return {"nivel": "observacao", "desconto": 0,
+            "texto": "Eventos: nenhum evento nos próximos 30 dias "
+                     f"({orcamentos} orçamento(s) em aberto)."}
+
+
 def nivel_confianca_diagnostico(dados, sinais):
     """Nivel de confianca do cabecalho (Bronze/Prata/Ouro).
 
@@ -818,6 +899,7 @@ def montar_diagnostico(dados):
     # sinal financeiro (empresa vazia continua com score None).
     pessoas_achados = achados_pessoas(sanitizar_pessoas(dados.get("pessoas")))
     acessos_achados = [achado_acessos(sanitizar_acessos(dados.get("acessos")))]
+    eventos_achados = [achado_eventos(sanitizar_eventos(dados.get("eventos")))]
     faturamento = dados.get("faturamento") or {}
     resultado = dados.get("resultado") or {}
     contas = dados.get("contas") or {}
@@ -875,7 +957,7 @@ def montar_diagnostico(dados):
             "score": None,
             "achados": [{"nivel": "observacao", "desconto": 0,
                          "texto": "Sem dados suficientes para o diagnóstico: a empresa ainda não tem vendas, contas ou estoque no período."}]
-                       + pessoas_achados + acessos_achados,
+                       + pessoas_achados + acessos_achados + eventos_achados,
             "sinais_avaliados": 0,
             "nivel_confianca": nivel_confianca_diagnostico(dados, 0)[0],
             "confianca_motivo": nivel_confianca_diagnostico(dados, 0)[1],
@@ -963,7 +1045,7 @@ def montar_diagnostico(dados):
             "score": None,
             "achados": [{"nivel": "observacao", "desconto": 0,
                          "texto": "Sem dados suficientes para o diagnóstico: o resumo do ERP veio vazio ou sem os indicadores esperados."}]
-                       + pessoas_achados + acessos_achados,
+                       + pessoas_achados + acessos_achados + eventos_achados,
             "sinais_avaliados": 0,
             "nivel_confianca": nivel_confianca_diagnostico(dados, 0)[0],
             "confianca_motivo": nivel_confianca_diagnostico(dados, 0)[1],
@@ -972,7 +1054,7 @@ def montar_diagnostico(dados):
     nivel, motivo = nivel_confianca_diagnostico(dados, sinais)
     return {
         "score": round(max(0.0, min(100.0, 100.0 - penalidade)), 1),
-        "achados": achados + pessoas_achados + acessos_achados,
+        "achados": achados + pessoas_achados + acessos_achados + eventos_achados,
         "sinais_avaliados": sinais,
         "nivel_confianca": nivel,
         "confianca_motivo": motivo,
@@ -1122,6 +1204,8 @@ def diagnostico_ponte_erp():
             # Acessos fora do posto/horário: só o contrato
             # validado, sem IP (sem dados = contagem null).
             "acessos": sanitizar_acessos(dados.get("acessos")),
+            # Eventos da loja: só o contrato validado.
+            "eventos": sanitizar_eventos(dados.get("eventos")),
         },
         "score": diagnostico["score"],
         "achados": diagnostico["achados"],
