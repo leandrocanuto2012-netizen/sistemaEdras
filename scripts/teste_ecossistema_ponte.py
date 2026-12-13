@@ -1,4 +1,4 @@
-"""Teste do indicador de ecossistema (selo LcA ECO AI / LcA EDRAS 360).
+"""Teste do indicador de ecossistema (selo LcA Dash AI / LcA EDRAS 360).
 
 Texto puro, sem framework e sem rede/banco reais:
 python scripts/teste_ecossistema_ponte.py
@@ -62,7 +62,7 @@ def get_fake(resp=None, excecao=None):
 e = interpretar_resposta_estado(200, {"autorizado": True,
                                       "autorizado_em": "2026-12-13T10:00:00"})
 confere("verde: autorizado=true", e["ligado"] and e["motivo"] == "ligado"
-        and e["selo"] == "LcA ECO AI", e)
+        and e["selo"] == "LcA Dash AI", e)
 e = interpretar_resposta_estado(200, {"autorizado": False})
 confere("vermelho: autorizado=false (revogado)",
         not e["ligado"] and e["motivo"] == "nao_autorizado"
@@ -235,8 +235,8 @@ ponte.consultar_estado_erp = lambda erp_id, **k: ponte._estado(True, "ligado")
 try:
     r = cliente.get("/api/ponte-erp/ecossistema")
     d = r.get_json()
-    confere("rota: vinculado + autorizado = verde LcA ECO AI",
-            d["ligado"] and d["selo"] == "LcA ECO AI", d)
+    confere("rota: vinculado + autorizado = verde LcA Dash AI",
+            d["ligado"] and d["selo"] == "LcA Dash AI", d)
     # Admin por código também.
     CTX.update(role="ADMIN")
     r = cliente.get("/api/ponte-erp/ecossistema?erp_empresa_id=2")

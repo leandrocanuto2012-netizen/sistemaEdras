@@ -91,8 +91,8 @@
         <button type="button" id="btn-ponte" onclick="gerarDiagnosticoPonte()">Gerar diagnóstico</button>
       </div>
       <div style="margin-top:18px; border-top:1px solid var(--border); padding-top:14px;">
-        <strong>Vínculo do ecossistema (selo LcA ECO AI)</strong>
-        <p style="color:var(--muted); margin:6px 0 10px;">Vincule a empresa do EDRAS 360° ao código dela no LcA-ERP. Com o vínculo feito e a ponte autorizada no painel do ERP, o selo fica verde <strong>LcA ECO AI — ecossistema ligado</strong> para o cliente e aqui no console; sem autorização, revogado ou sem vínculo, fica vermelho <strong>LcA EDRAS 360</strong>.</p>
+        <strong>Vínculo do ecossistema (selo LcA Dash AI)</strong>
+        <p style="color:var(--muted); margin:6px 0 10px;">Vincule a empresa do EDRAS 360° ao código dela no LcA-ERP. Com o vínculo feito e a ponte autorizada no painel do ERP, o selo fica verde <strong>LcA Dash AI — ecossistema ligado</strong> para o cliente e aqui no console; sem autorização, revogado ou sem vínculo, fica vermelho <strong>LcA EDRAS 360</strong>.</p>
         <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:end;">
           <label style="flex:1 1 280px;">Empresa no EDRAS 360°
             <select id="vinculo-empresa-edras"><option value="">Carregando empresas…</option></select>
@@ -435,13 +435,13 @@
       return String(v);
     }
 
-    // SELO DO ECOSSISTEMA no console: verde "LcA ECO AI — ecossistema
+    // SELO DO ECOSSISTEMA no console: verde "LcA Dash AI — ecossistema
     // ligado" só com autorização confirmada pelo servidor; o resto é
     // vermelho "LcA EDRAS 360" (o selo já nasce vermelho no HTML).
     function pintarSeloEcossistema(ligado, titulo) {
       const selo = document.getElementById('badge-ecossistema');
       if (!selo) return;
-      selo.textContent = ligado ? 'LcA ECO AI — ecossistema ligado' : 'LcA EDRAS 360';
+      selo.textContent = ligado ? 'LcA Dash AI — ecossistema ligado' : 'LcA EDRAS 360';
       selo.style.background = ligado ? '#d1fae5' : '#fee2e2';
       selo.style.color = ligado ? '#065f46' : '#991b1b';
       selo.style.borderColor = ligado ? '#6ee7b7' : '#fca5a5';

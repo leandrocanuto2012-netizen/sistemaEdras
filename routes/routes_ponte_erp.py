@@ -12,7 +12,7 @@ LcA-ERP, 200 = JSON com {empresa, autorizado_em, gerado_em, periodo,
 faturamento, resultado, contas, estoque, vendas, clientes} — resumo
 financeiro/estoque, sem dados pessoais.
 
-Indicador de ecossistema (selo "LcA ECO AI" verde / "LcA EDRAS 360"
+Indicador de ecossistema (selo "LcA Dash AI" verde / "LcA EDRAS 360"
 vermelho), rotas GET /api/ponte-erp/ecossistema e
 GET/POST /api/ponte-erp/vinculo:
 
@@ -430,7 +430,7 @@ def diagnostico_ponte_erp():
 
 
 # ============================================================================
-# INDICADOR DE ECOSSISTEMA — selo verde "LcA ECO AI" / vermelho
+# INDICADOR DE ECOSSISTEMA — selo verde "LcA Dash AI" / vermelho
 # "LcA EDRAS 360". Verde só com autorização confirmada pelo LcA-ERP
 # para a empresa vinculada; todo o resto é vermelho com motivo claro.
 # ============================================================================
@@ -452,7 +452,7 @@ def _estado(ligado, motivo, **extra):
         "ligado": bool(ligado),
         "motivo": motivo,
         "mensagem": MENSAGENS_ESTADO[motivo],
-        "selo": "LcA ECO AI" if ligado else "LcA EDRAS 360",
+        "selo": "LcA Dash AI" if ligado else "LcA EDRAS 360",
     }
     corpo.update(extra)
     return corpo

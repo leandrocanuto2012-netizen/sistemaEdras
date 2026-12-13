@@ -1530,7 +1530,7 @@
     }
 
     // =========================================================================
-    // SELO DO ECOSSISTEMA — verde "LcA ECO AI — ecossistema ligado" só
+    // SELO DO ECOSSISTEMA — verde "LcA Dash AI — ecossistema ligado" só
     // quando o servidor confirma que a empresa vinculada autorizou a
     // ponte no LcA-ERP; qualquer outro estado (sem vínculo, revogado,
     // assinatura cancelada, ERP fora do ar) fica vermelho "LcA EDRAS 360".
@@ -1550,7 +1550,7 @@
       const selo = document.getElementById('badge-ecossistema');
       if (!selo) return;
       selo.className = 'badge ' + (ligado ? 'badge-green' : 'badge-red');
-      selo.innerText = ligado ? 'LcA ECO AI — ecossistema ligado' : 'LcA EDRAS 360';
+      selo.innerText = ligado ? 'LcA Dash AI — ecossistema ligado' : 'LcA EDRAS 360';
       selo.title = TITULOS_ECOSSISTEMA[motivo]
         || 'Ecossistema não confirmado: LcA-ERP e EDRAS 360° ainda não estão ligados para esta empresa.';
     }

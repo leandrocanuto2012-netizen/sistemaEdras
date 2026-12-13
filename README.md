@@ -92,11 +92,11 @@ Com autorização explícita da empresa, o consultor gera o diagnóstico EDRAS a
 
 **Provada em produção (2026-12-13):** opt-in registrado no ERP, diagnóstico gerado no console do admin com os dados reais da empresa autorizada e revogação cortando o acesso na hora — troca de dados entre os dois sistemas confirmada ponta a ponta.
 
-### Indicador de ecossistema (selo LcA ECO AI)
+### Indicador de ecossistema (selo LcA Dash AI)
 
 Selo pequeno no topo do portal do cliente (`/entrar`, logado) e no console do administrador (`/static/admin.html`):
 
-- **Verde "LcA ECO AI — ecossistema ligado"** só quando a empresa vinculada autorizou a ponte no LcA-ERP e o servidor confirma esse estado.
+- **Verde "LcA Dash AI — ecossistema ligado"** só quando a empresa vinculada autorizou a ponte no LcA-ERP e o servidor confirma esse estado.
 - **Vermelho "LcA EDRAS 360"** em qualquer outro caso: sem vínculo, não autorizado/revogado, assinatura cancelada, ponte não configurada, ERP fora do ar ou estado não confirmado. O selo nasce vermelho; verde nunca é presumido. O motivo aparece ao passar o mouse (PT/EN/ES onde há i18n).
 
 Como funciona: no card da ponte do console, o admin vincula a empresa do EDRAS ao código dela no LcA-ERP (`GET/POST /api/ponte-erp/vinculo`, só admin; tabela `public.ponte_erp_vinculos` criada sozinha, DDL em `sql/10-ponte-erp-vinculos.sql`; um código do ERP só pertence a uma empresa do EDRAS). O cliente logado consulta só o estado da própria empresa em `GET /api/ponte-erp/ecossistema` (admin também pode conferir um código com `?erp_empresa_id=`). A consulta ao ERP é servidor a servidor, com o mesmo `PONTE_EDRAS_SECRET` e finalidade só de estado — `GET {ERP_BASE_URL}/api/ponte-edras/estado?empresa_id=<id>` com header `X-Ponte-Secret`, esperando `200 {"autorizado": true|false}` (403 = não autorizado/revogado, 404 = não encontrado, 401/503 = ponte não configurada). Nenhum dado financeiro é pedido para o selo, o segredo nunca vai ao navegador e cada leitura de estado fica registrada no log do servidor (código + resultado). Cache de 30s por empresa: revogação no ERP aparece no selo em até 30s. Enquanto o ERP não expuser a rota de estado, a resposta é 404 e o selo fica vermelho (estado não confirmado).
