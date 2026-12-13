@@ -10,6 +10,8 @@ Regras (teste ao vivo 2026-12-12):
 - Número aceita número JSON ou texto numérico ("12,50"), sempre com
   teto e sem negativo onde não cabe.
 """
+import base64
+import binascii
 import re
 from datetime import date, datetime
 
@@ -148,3 +150,101 @@ def data_valida(valor, campo, rotulo=None, nao_futura=False):
     if nao_futura and parsed > date.today():
         raise ErroValidacao(campo, f"O campo {rotulo} não pode estar no futuro.")
     return parsed.isoformat()
+
+
+def normalizar_telefone(valor):
+    """Dígitos canônicos BR: remove +55 (12/13 dígitos) e 0 de tronco."""
+    d = _digitos(valor)
+    if len(d) in (12, 13) and d.startswith("55"):
+        d = d[2:]
+    if len(d) in (11, 12) and d.startswith("0"):
+        d = d[1:]
+    return d
+
+
+def telefone_valido(valor):
+    """Telefone BR com DDD: 10 (fixo) ou 11 (celular 9xxxx) dígitos.
+
+    Letras ou símbolos estranhos invalidam (ex.: "abc", "123").
+    Formatação comum (+55, parênteses, hífen, espaços) é aceita.
+    """
+    if not isinstance(valor, str):
+        return False
+    if re.search(r"[^0-9+()\-\s.]", valor.strip()):
+        return False
+    d = normalizar_telefone(valor)
+    if len(d) not in (10, 11) or len(set(d[2:])) == 1:
+        return False
+    ddd = int(d[:2])
+    if ddd < 11 or ddd > 99 or d[0] == "0":
+        return False
+    if len(d) == 11 and d[2] != "9":
+        return False
+    if len(d) == 10 and d[2] not in "2345":
+        return False
+    return True
+
+
+def telefone_opcional(data, campo, rotulo=None):
+    """Telefone opcional: vazio volta ''; informado inválido é 400."""
+    valor = texto(data, campo, max_len=30, rotulo=rotulo or campo)
+    if not valor:
+        return ""
+    if not telefone_valido(valor):
+        raise ErroValidacao(
+            campo,
+            f"Informe um {rotulo or campo} válido com DDD (ex.: (41) 99999-9999).",
+        )
+    return valor
+
+
+def senha_texto(data, campo, rotulo=None):
+    """Senha: tipo errado é 400; não apara espaços (senha é literal)."""
+    valor = data.get(campo)
+    if valor is None:
+        return ""
+    if not isinstance(valor, str):
+        raise ErroValidacao(campo, f"O campo {rotulo or campo} deve ser texto.")
+    if len(valor) > 200:
+        raise ErroValidacao(campo, f"O campo {rotulo or campo} é muito longo.")
+    return valor
+
+
+_ASSINATURA_MAGIAS = (
+    b"\x89PNG\r\n\x1a\n",   # PNG
+    b"\xff\xd8\xff",          # JPEG
+    b"GIF87a", b"GIF89a",       # GIF
+)
+
+
+def imagem_base64_valida(valor):
+    """Imagem de assinatura: data URI ou base64 puro de PNG/JPEG/GIF/WebP.
+
+    Base64 inválido, texto qualquer ou outro formato (ex.: SVG, que
+    pode carregar script) NÃO é assinatura — sem protocolo falso.
+    """
+    if not isinstance(valor, str):
+        return False
+    bruto = valor.strip()
+    if bruto.lower().startswith("data:"):
+        cabeca, _, resto = bruto.partition(",")
+        if not resto or ";base64" not in cabeca.lower():
+            return False
+        mime = cabeca[5:].split(";")[0].strip().lower()
+        if mime not in ("image/png", "image/jpeg", "image/jpg",
+                        "image/gif", "image/webp"):
+            return False
+        bruto = resto.strip()
+    bruto = re.sub(r"\s+", "", bruto)
+    if len(bruto) < 40:
+        return False
+    try:
+        dados = base64.b64decode(bruto, validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    if len(dados) < 32:
+        return False
+    if dados.startswith(_ASSINATURA_MAGIAS):
+        return True
+    # WebP: RIFF....WEBP
+    return len(dados) > 12 and dados[:4] == b"RIFF" and dados[8:12] == b"WEBP"

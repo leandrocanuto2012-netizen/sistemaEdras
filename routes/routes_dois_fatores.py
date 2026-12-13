@@ -455,7 +455,37 @@ def _senha_confere(cur, usuario_id, senha):
 
 
 def _dados():
-    return request.get_json(silent=True) or {}
+    dados = request.get_json(silent=True)
+    return dados if isinstance(dados, dict) else {}
+
+
+@dois_fatores_bp.before_request
+def _validar_tipos_corpo():
+    """Tipo errado em senha/código/prazo é 400, nunca 500."""
+    if request.method != "POST":
+        return None
+    dados = request.get_json(silent=True)
+    if dados is None:
+        return None
+    if not isinstance(dados, dict):
+        return jsonify({"erro": "Envie os dados em formato JSON válido.",
+                        "campo": "corpo"}), 400
+    for campo in ("senha", "codigo", "desafio", "aviso"):
+        valor = dados.get(campo)
+        if valor is not None and not isinstance(valor, str):
+            return jsonify({"erro": f"O campo {campo} deve ser texto.",
+                            "campo": campo}), 400
+    prazo = dados.get("prazo_dias")
+    if prazo is not None and (isinstance(prazo, bool)
+                              or not isinstance(prazo, (int, float, str))):
+        return jsonify({"erro": "Prazo inválido (dias).",
+                        "campo": "prazo_dias"}), 400
+    empresa = dados.get("empresa_id")
+    if empresa is not None and (isinstance(empresa, bool)
+                                or not isinstance(empresa, (int, str))):
+        return jsonify({"erro": "O campo empresa deve ser texto ou número.",
+                        "campo": "empresa_id"}), 400
+    return None
 
 
 # ============================================================================

@@ -58,9 +58,11 @@ from services.saas import (
 
 from services.validacao import (
     ErroValidacao,
+    cnpj_valido,
     corpo_json,
     cpf_valido,
     email_valido,
+    senha_texto,
     texto,
 )
 
@@ -451,7 +453,7 @@ def registrar_empresa():
         cnpj = texto(data, "cnpj", max_len=30, rotulo="CNPJ") or None
         segmento = texto(data, "segmento", max_len=100, rotulo="segmento") or None
         email = email_valido(data)
-        senha = texto(data, "senha", max_len=200, rotulo="senha")
+        senha = senha_texto(data, "senha", rotulo="senha")
         plano_codigo = (texto(data, "plano", padrao=PLANO_CODIGO,
                               max_len=30, rotulo="plano") or PLANO_CODIGO).upper()
     except ErroValidacao as e:
@@ -472,8 +474,12 @@ def registrar_empresa():
         return jsonify(corpo), status
     pix_consentimento = pix.get("consentimento") is True
 
-    if not nome_usuario or not nome_empresa:
-        return jsonify({"ok": False, "erro": "Informe seu nome e o nome da empresa."}), 400
+    if len(nome_usuario) < 2:
+        return jsonify({"ok": False, "erro": "Informe seu nome.", "campo": "nome"}), 400
+    if len(nome_empresa) < 2:
+        return jsonify({"ok": False, "erro": "Informe o nome da empresa.", "campo": "empresa"}), 400
+    if cnpj and not cnpj_valido(cnpj):
+        return jsonify({"ok": False, "erro": "Informe um CNPJ válido.", "campo": "cnpj"}), 400
     if not EMAIL_RE.match(email):
         return jsonify({"ok": False, "erro": "Informe um e-mail válido."}), 400
     if len(senha) < 8:
@@ -498,6 +504,24 @@ def registrar_empresa():
             )
             if cur.fetchone():
                 return jsonify({"ok": False, "erro": "E-mail já cadastrado."}), 409
+            if cnpj and "cnpj" in _colunas(cur, "empresas"):
+                cnpj_digitos = re.sub(r"\D", "", cnpj)
+                cur.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                    (f"cnpj:{cnpj_digitos}",),
+                )
+                cur.execute(
+                    "SELECT id FROM public.empresas "
+                    "WHERE regexp_replace(COALESCE(cnpj, ''), '\\D', '', 'g') = %s "
+                    "LIMIT 1",
+                    (cnpj_digitos,),
+                )
+                if cur.fetchone():
+                    return jsonify({
+                        "ok": False,
+                        "erro": "CNPJ já cadastrado.",
+                        "campo": "cnpj",
+                    }), 409
 
             empresa = _inserir(cur, "empresas", {
                 "nome": nome_empresa,
@@ -608,7 +632,7 @@ def login_saas():
     try:
         data = corpo_json(request)
         email = texto(data, "email", max_len=254, rotulo="e-mail").lower()
-        senha = texto(data, "senha", max_len=200, rotulo="senha")
+        senha = senha_texto(data, "senha", rotulo="senha")
     except ErroValidacao as e:
         corpo, status = e.resposta()
         corpo["ok"] = False
@@ -765,9 +789,14 @@ def status_sessao():
 def alterar_senha():
     if request.method == "OPTIONS":
         return jsonify({"ok": True}), 200
-    data = request.get_json(silent=True) or {}
-    senha_atual = data.get("senha_atual") or ""
-    senha_nova = data.get("senha_nova") or ""
+    try:
+        data = corpo_json(request)
+        senha_atual = senha_texto(data, "senha_atual", rotulo="senha atual")
+        senha_nova = senha_texto(data, "senha_nova", rotulo="nova senha")
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        corpo["ok"] = False
+        return jsonify(corpo), status
     if len(senha_nova) < 8:
         return jsonify({"ok": False, "erro": "A nova senha deve ter no mínimo 8 caracteres."}), 400
     ctx = _sessao_ctx()
@@ -1047,11 +1076,25 @@ def criar_assinatura_adm():
     ctx = _sessao_ctx()
     if (ctx.get("role") or "").upper() not in ROLES_ADM:
         return jsonify({"ok": False, "erro": "Acesso restrito ao administrador."}), 403
-    data = request.get_json(silent=True) or {}
-    empresa_id = (data.get("empresa_id") or ctx.get("empresa_id") or "").strip()
-    plano_codigo = (data.get("plano") or PLANO_CODIGO).strip().upper()
+    try:
+        data = corpo_json(request)
+        empresa_bruta = data.get("empresa_id")
+        if empresa_bruta is None or (isinstance(empresa_bruta, str) and not empresa_bruta.strip()):
+            empresa_id = str(ctx.get("empresa_id") or "").strip()
+        elif isinstance(empresa_bruta, bool) or not isinstance(empresa_bruta, (int, str)):
+            raise ErroValidacao("empresa_id", "O campo empresa deve ser texto ou número.")
+        else:
+            empresa_id = str(empresa_bruta).strip()
+        plano_codigo = (texto(data, "plano", padrao=PLANO_CODIGO,
+                              max_len=30, rotulo="plano") or PLANO_CODIGO).upper()
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        corpo["ok"] = False
+        return jsonify(corpo), status
+    if plano_codigo not in (PLANO_CODIGO, PLANO_ANTECIPADO_CODIGO):
+        return jsonify({"ok": False, "erro": f"Plano inválido: {plano_codigo}.", "campo": "plano"}), 400
     if not empresa_id:
-        return jsonify({"ok": False, "erro": "Informe a empresa."}), 400
+        return jsonify({"ok": False, "erro": "Informe a empresa.", "campo": "empresa_id"}), 400
     try:
         with get_db() as conn, conn.cursor() as cur:
             existente = _buscar_assinatura(cur, empresa_id)

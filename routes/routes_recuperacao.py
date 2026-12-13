@@ -34,7 +34,7 @@ from flask import Blueprint, current_app, jsonify, request
 from psycopg.rows import dict_row
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from services.validacao import ErroValidacao, corpo_json, email_valido
+from services.validacao import ErroValidacao, corpo_json, email_valido, senha_texto
 
 recuperacao_bp = Blueprint("recuperacao", __name__)
 
@@ -359,8 +359,13 @@ def trocar_senha_recuperacao():
     if not usuario_id:
         return jsonify({"ok": False, "erro": "Não autenticado."}), 401
 
-    data = request.get_json(silent=True) or {}
-    senha_nova = (data.get("senha_nova") or "").strip()
+    try:
+        data = corpo_json(request)
+        senha_nova = senha_texto(data, "senha_nova", rotulo="nova senha")
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        corpo["ok"] = False
+        return jsonify(corpo), status
     if len(senha_nova) < SENHA_MINIMA:
         return jsonify({"ok": False, "erro": "A nova senha deve ter no mínimo 8 caracteres."}), 400
 

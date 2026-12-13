@@ -57,7 +57,11 @@ from services.validacao import (
     data_valida,
     documento_valido,
     email_valido,
+    imagem_base64_valida,
+    normalizar_telefone,
     numero,
+    telefone_opcional,
+    telefone_valido,
     texto,
 )
 
@@ -355,7 +359,7 @@ def _lead_duplicado(cur, email, whatsapp):
         "SELECT pg_advisory_xact_lock(hashtext(%s))",
         (f"lead:{email}",),
     )
-    digitos = re.sub(r"\D", "", whatsapp or "")
+    digitos = normalizar_telefone(whatsapp or "")
     cur.execute(
         """SELECT id, whatsapp FROM public.leads_site
            WHERE LOWER(email) = %s AND status = 'NOVO'
@@ -363,7 +367,7 @@ def _lead_duplicado(cur, email, whatsapp):
         (email,),
     )
     for row in cur.fetchall():
-        existentes = re.sub(r"\D", "", row.get("whatsapp") or "")
+        existentes = normalizar_telefone(row.get("whatsapp") or "")
         if existentes == digitos:
             return row["id"]
     return None
@@ -377,7 +381,7 @@ def lead_publico():
         data = corpo_json(request)
         nome = texto(data, "nome", max_len=200, rotulo="nome")
         email = email_valido(data)
-        whatsapp = texto(data, "whatsapp", max_len=30, rotulo="WhatsApp")
+        whatsapp = telefone_opcional(data, "whatsapp", rotulo="WhatsApp")
         empresa = texto(data, "empresa", max_len=200, rotulo="empresa")
         segmento = texto(data, "segmento", max_len=100, rotulo="segmento")
         faixa = texto(data, "faturamento_faixa", padrao="NAO_INFORMADO",
@@ -389,6 +393,8 @@ def lead_publico():
 
     if len(nome) < 2:
         return jsonify({"erro": "Informe seu nome.", "campo": "nome"}), 400
+    if empresa and len(empresa) < 2:
+        return jsonify({"erro": "Informe o nome da empresa.", "campo": "empresa"}), 400
     if not aceite_lgpd(data, "lgpd_aceite"):
         return jsonify({"erro": "É necessário aceitar o termo LGPD para receber o relatório.", "campo": "lgpd_aceite"}), 400
     if faixa not in {"ATE_30K", "30K_100K", "100K_500K", "ACIMA_500K", "NAO_INFORMADO"}:
@@ -463,7 +469,7 @@ def _limpar_cliente_publico(raw):
         if campo in ("lgpd_aceite", "status"):
             continue
         valor = raw.get(campo)
-        if valor is None or valor == "":
+        if valor is None or (isinstance(valor, str) and not valor.strip()):
             continue
         caminho = f"cliente.{campo}"
         if campo in CAMPOS_NUMERICOS_CLIENTE:
@@ -478,6 +484,13 @@ def _limpar_cliente_publico(raw):
         elif campo in ("data_nascimento", "conjuge_data_nascimento"):
             limpo[campo] = data_valida(valor, caminho, rotulo="data de nascimento",
                                        nao_futura=True)
+        elif campo in ("telefone", "whatsapp", "conjuge_telefone"):
+            if not isinstance(valor, str) or not telefone_valido(valor):
+                raise ErroValidacao(
+                    caminho,
+                    f"Informe um {campo} válido com DDD (ex.: (41) 99999-9999).",
+                )
+            limpo[campo] = valor.strip()[:30]
         elif campo in ("email", "conjuge_email"):
             if not isinstance(valor, str) or not EMAIL_RE.match(valor.strip().lower()):
                 raise ErroValidacao(caminho, "Informe um e-mail válido.")
@@ -486,6 +499,12 @@ def _limpar_cliente_publico(raw):
             if not isinstance(valor, str):
                 raise ErroValidacao(caminho, f"O campo {campo} deve ser texto.")
             limpo[campo] = valor.strip()[:200] if campo != "observacoes" else valor.strip()[:5000]
+    for campo_min in ("nome", "empresa_trabalho"):
+        if campo_min in limpo and len(limpo[campo_min]) < 2:
+            raise ErroValidacao(
+                f"cliente.{campo_min}",
+                "Informe pelo menos 2 caracteres.",
+            )
     if limpo.get("tipo_pessoa") not in ("PF", "PJ"):
         limpo.pop("tipo_pessoa", None)
     if limpo.get("estado_civil") not in ("SOLTEIRO", "CASADO", "UNIAO_ESTAVEL", "DIVORCIADO", "VIUVO"):
@@ -510,7 +529,7 @@ def _limpar_lista_publica(lista, recurso):
         tem_algo = False
         for campo in campos:
             valor = item.get(campo)
-            if valor is None or valor == "":
+            if valor is None or (isinstance(valor, str) and not valor.strip()):
                 continue
             tem_algo = True
             caminho = f"{recurso}.{campo}"
@@ -521,6 +540,13 @@ def _limpar_lista_publica(lista, recurso):
                 if dia < 1:
                     raise ErroValidacao(caminho, "O dia de vencimento deve estar entre 1 e 31.")
                 novo[campo] = int(dia)
+            elif campo == "gerente_telefone":
+                if not isinstance(valor, str) or not telefone_valido(valor):
+                    raise ErroValidacao(
+                        caminho,
+                        "Informe um telefone válido com DDD (ex.: (41) 99999-9999).",
+                    )
+                novo[campo] = valor.strip()[:30]
             elif campo in ("vigencia_inicio", "vigencia_fim", "prazo"):
                 novo[campo] = data_valida(valor, caminho, rotulo=campo)
             else:
@@ -547,8 +573,8 @@ def lead_completo_publico():
         data = corpo_json(request)
         nome = texto(data, "nome", max_len=200, rotulo="nome")
         email = email_valido(data)
-        whatsapp = texto(data, "telefone", max_len=30, rotulo="telefone") \
-            or texto(data, "whatsapp", max_len=30, rotulo="WhatsApp")
+        whatsapp = telefone_opcional(data, "telefone", rotulo="telefone") \
+            or telefone_opcional(data, "whatsapp", rotulo="WhatsApp")
         empresa = texto(data, "empresa", max_len=200, rotulo="empresa")
         segmento = texto(data, "segmento", max_len=100, rotulo="segmento")
         faixa = texto(data, "faturamento_faixa", padrao="NAO_INFORMADO",
@@ -560,6 +586,8 @@ def lead_completo_publico():
 
     if len(nome) < 2:
         return jsonify({"erro": "Informe seu nome.", "campo": "nome"}), 400
+    if empresa and len(empresa) < 2:
+        return jsonify({"erro": "Informe o nome da empresa.", "campo": "empresa"}), 400
     if not aceite_lgpd(data, "lgpd"):
         return jsonify({"erro": "É necessário aceitar o termo LGPD para enviar o cadastro.", "campo": "lgpd"}), 400
     if faixa not in {"ATE_30K", "30K_100K", "100K_500K", "ACIMA_500K", "NAO_INFORMADO"}:
@@ -718,6 +746,20 @@ def contrato_assinar_publico():
         return jsonify({"erro": "Envie a assinatura (desenho, nome digitado ou imagem).", "campo": "assinatura"}), 400
     if len(assinatura) > MAX_ASSINATURA_TEXTO:
         return jsonify({"erro": "Assinatura muito grande (máximo ~700 KB).", "campo": "assinatura"}), 400
+    if tipo in {"desenho", "upload"} and not imagem_base64_valida(assinatura):
+        return jsonify({
+            "erro": "Assinatura inválida: envie a imagem da assinatura "
+                    "(desenho na tela ou arquivo PNG/JPG).",
+            "campo": "assinatura",
+        }), 400
+    if tipo == "digitada" and (
+        len(assinatura.strip()) < 2
+        or not any(c.isalpha() for c in assinatura)
+    ):
+        return jsonify({
+            "erro": "Digite seu nome completo como assinatura.",
+            "campo": "assinatura",
+        }), 400
     if not aceite_lgpd(data, "aceite_lgpd"):
         return jsonify({"erro": "É necessário aceitar o termo LGPD para assinar o contrato.", "campo": "aceite_lgpd"}), 400
     if senha_acesso and len(senha_acesso) < 8:
@@ -922,19 +964,65 @@ def listar_clientes():
         return jsonify({"erro": str(e)}), 500
 
 
+def _num_estrito(data, campo, padrao=None, teto=1_000_000_000.0):
+    """Número de rota logada: vazio volta padrão; tipo errado é 400."""
+    valor = data.get(campo)
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return padrao
+    return numero(valor, campo, rotulo=campo, teto=teto)
+
+
+def _bool_estrito(data, campo, padrao=False):
+    valor = data.get(campo)
+    if valor is None:
+        return padrao
+    if not isinstance(valor, bool):
+        raise ErroValidacao(campo, f"O campo {campo} deve ser sim ou não.")
+    return valor
+
+
+def _campos_cliente_validados(data):
+    """Campos do cliente (rota logada) com o validador estrito público.
+
+    Tipo errado/documento inválido/telefone inválido viram 400
+    nomeando o campo — nunca 500 nem gravação silenciosa errada.
+    Campo presente vazio limpa o valor (None), exceto nome.
+    """
+    if not isinstance(data, dict):
+        raise ErroValidacao("corpo", "Envie os dados em formato JSON válido.")
+    limpo = _limpar_cliente_publico(data)
+    saida = {}
+    for campo in CAMPOS_CLIENTE:
+        if campo not in data:
+            continue
+        if campo == "lgpd_aceite":
+            saida[campo] = _bool_estrito(data, campo)
+        elif campo == "status":
+            saida[campo] = texto(data, campo, max_len=20, rotulo="status") or None
+        elif campo in limpo:
+            saida[campo] = limpo[campo]
+        elif data.get(campo) is None or (
+            isinstance(data.get(campo), str) and not data.get(campo).strip()
+        ):
+            saida[campo] = None
+    return saida
+
+
 @planejamento_bp.route("/api/planejamento/clientes", methods=["POST", "OPTIONS"])
 @login_required_api
 def criar_cliente():
     ctx, erro = _exigir_adm()
     if erro:
         return erro
-    data = request.get_json(silent=True) or {}
-    nome = (data.get("nome") or "").strip()
+    try:
+        data = corpo_json(request)
+        campos = _campos_cliente_validados(data)
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        return jsonify(corpo), status
+    nome = campos.get("nome") or ""
     if len(nome) < 2:
-        return jsonify({"erro": "Informe o nome do cliente."}), 400
-    email = (data.get("email") or "").strip().lower()
-    if email and not EMAIL_RE.match(email):
-        return jsonify({"erro": "E-mail inválido."}), 400
+        return jsonify({"erro": "Informe o nome do cliente.", "campo": "nome"}), 400
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
@@ -942,19 +1030,12 @@ def criar_cliente():
                 return jsonify({"erro": msg}), 503
             empresa_id = _resolver_empresa_id(cur)
             colunas = ["empresa_id", "criado_por", "lgpd_aceite_em"]
-            valores = [empresa_id, ctx.get("email"), datetime.utcnow() if data.get("lgpd_aceite") else None]
+            valores = [empresa_id, ctx.get("email"), datetime.utcnow() if campos.get("lgpd_aceite") else None]
             for campo in CAMPOS_CLIENTE:
-                if campo not in data:
+                if campo not in campos:
                     continue
                 colunas.append(campo)
-                if campo in CAMPOS_NUMERICOS_CLIENTE:
-                    valores.append(_num(data.get(campo)))
-                elif campo == "dependentes":
-                    valores.append(int(_num(data.get(campo))))
-                elif campo == "lgpd_aceite":
-                    valores.append(bool(data.get(campo)))
-                else:
-                    valores.append(data.get(campo) or None)
+                valores.append(campos[campo])
             placeholders = ", ".join(["%s"] * len(colunas))
             cur.execute(
                 f"INSERT INTO public.clientes_consultoria ({', '.join(colunas)}) "
@@ -1000,7 +1081,14 @@ def atualizar_cliente(cliente_id):
     _, erro = _exigir_adm()
     if erro:
         return erro
-    data = request.get_json(silent=True) or {}
+    try:
+        data = corpo_json(request)
+        campos = _campos_cliente_validados(data)
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        return jsonify(corpo), status
+    if "nome" in campos and len(campos.get("nome") or "") < 2:
+        return jsonify({"erro": "Informe o nome do cliente.", "campo": "nome"}), 400
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
@@ -1011,17 +1099,10 @@ def atualizar_cliente(cliente_id):
                 return jsonify({"erro": "Cliente não encontrado."}), 404
             sets, valores = [], []
             for campo in CAMPOS_CLIENTE:
-                if campo not in data:
+                if campo not in campos:
                     continue
                 sets.append(f"{campo} = %s")
-                if campo in CAMPOS_NUMERICOS_CLIENTE:
-                    valores.append(_num(data.get(campo)))
-                elif campo == "dependentes":
-                    valores.append(int(_num(data.get(campo))))
-                elif campo == "lgpd_aceite":
-                    valores.append(bool(data.get(campo)))
-                else:
-                    valores.append(data.get(campo) or None)
+                valores.append(campos[campo])
             if not sets:
                 return jsonify({"erro": "Nada para atualizar."}), 400
             sets.append("atualizado_em = now()")
@@ -1107,7 +1188,13 @@ def criar_subrecurso(cliente_id, recurso):
     if recurso not in SUBRECURSOS:
         return jsonify({"erro": "Recurso desconhecido."}), 404
     tabela, campos, numericos = SUBRECURSOS[recurso]
-    data = request.get_json(silent=True) or {}
+    try:
+        data = corpo_json(request)
+        itens = _limpar_lista_publica([data], recurso)
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        return jsonify(corpo), status
+    item = itens[0] if itens else {}
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
@@ -1119,15 +1206,10 @@ def criar_subrecurso(cliente_id, recurso):
             colunas = ["cliente_id", "empresa_id"]
             valores = [cliente_id, empresa_id]
             for campo in campos:
-                if campo not in data:
+                if campo not in item:
                     continue
                 colunas.append(campo)
-                if campo in numericos:
-                    valores.append(_num(data.get(campo)))
-                elif campo == "dia_vencimento":
-                    valores.append(int(_num(data.get(campo))) if data.get(campo) not in (None, "") else None)
-                else:
-                    valores.append(data.get(campo) or None)
+                valores.append(item[campo])
             placeholders = ", ".join(["%s"] * len(colunas))
             cur.execute(
                 f"INSERT INTO public.{tabela} ({', '.join(colunas)}) "
@@ -1327,7 +1409,22 @@ def salvar_sucessao(cliente_id):
     _, erro = _exigir_adm()
     if erro:
         return erro
-    data = request.get_json(silent=True) or {}
+    try:
+        data = corpo_json(request)
+        idade = _num_estrito(data, "idade_aposentadoria_desejada", teto=130)
+        anos = _num_estrito(data, "anos_aposentadoria_esperados", padrao=20, teto=100)
+        valores = {
+            "idade_aposentadoria_desejada": int(idade) if idade is not None else None,
+            "renda_mensal_desejada": _num_estrito(data, "renda_mensal_desejada", padrao=0.0),
+            "anos_aposentadoria_esperados": int(anos),
+            "custo_inventario_estimado": _num_estrito(data, "custo_inventario_estimado", padrao=0.0),
+            "testamento": texto(data, "testamento", padrao="NAO", max_len=20, rotulo="testamento") or "NAO",
+            "holding_familiar": texto(data, "holding_familiar", padrao="NAO", max_len=20, rotulo="holding familiar") or "NAO",
+            "doacao_planejada": _bool_estrito(data, "doacao_planejada"),
+        }
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        return jsonify(corpo), status
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
@@ -1336,15 +1433,6 @@ def salvar_sucessao(cliente_id):
             empresa_id = _resolver_empresa_id(cur)
             if not _cliente_pertence(cur, empresa_id, cliente_id):
                 return jsonify({"erro": "Cliente não encontrado."}), 404
-            valores = {
-                "idade_aposentadoria_desejada": int(_num(data.get("idade_aposentadoria_desejada"))) if data.get("idade_aposentadoria_desejada") not in (None, "") else None,
-                "renda_mensal_desejada": _num(data.get("renda_mensal_desejada")),
-                "anos_aposentadoria_esperados": int(_num(data.get("anos_aposentadoria_esperados"), 20)),
-                "custo_inventario_estimado": _num(data.get("custo_inventario_estimado")),
-                "testamento": (data.get("testamento") or "NAO").strip(),
-                "holding_familiar": (data.get("holding_familiar") or "NAO").strip(),
-                "doacao_planejada": bool(data.get("doacao_planejada")),
-            }
             cur.execute(
                 "SELECT id FROM public.planos_sucessao WHERE cliente_id = %s AND empresa_id::text = %s",
                 (cliente_id, empresa_id),
@@ -1571,7 +1659,24 @@ def salvar_fiscal(cliente_id):
     _, erro = _exigir_adm()
     if erro:
         return erro
-    data = request.get_json(silent=True) or {}
+    try:
+        data = corpo_json(request)
+        valores = {
+            "regime_atual": texto(data, "regime_atual", padrao="NAO_INFORMADO", max_len=40, rotulo="regime atual") or "NAO_INFORMADO",
+            "receita_bruta_anual": _num_estrito(data, "receita_bruta_anual", padrao=0.0),
+            "folha_mensal": _num_estrito(data, "folha_mensal", padrao=0.0),
+            "margem_lucro_pct": _num_estrito(data, "margem_lucro_pct", padrao=0.0, teto=1000),
+            "aliquota_efetiva_atual": _num_estrito(data, "aliquota_efetiva_atual", teto=1000),
+            "cnae_principal": texto(data, "cnae_principal", max_len=20, rotulo="CNAE principal") or None,
+            "segmento": texto(data, "segmento", max_len=100, rotulo="segmento") or None,
+            "tipo_atividade": texto(data, "tipo_atividade", padrao="COMERCIO", max_len=40, rotulo="tipo de atividade") or "COMERCIO",
+            "pat_ativo": _bool_estrito(data, "pat_ativo"),
+            "pat_valor_mensal": _num_estrito(data, "pat_valor_mensal", padrao=0.0),
+            "pat_funcionarios": int(_num_estrito(data, "pat_funcionarios", padrao=0, teto=1000000)),
+        }
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        return jsonify(corpo), status
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
@@ -1580,19 +1685,6 @@ def salvar_fiscal(cliente_id):
             empresa_id = _resolver_empresa_id(cur)
             if not _cliente_pertence(cur, empresa_id, cliente_id):
                 return jsonify({"erro": "Cliente não encontrado."}), 404
-            valores = {
-                "regime_atual": (data.get("regime_atual") or "NAO_INFORMADO").strip(),
-                "receita_bruta_anual": _num(data.get("receita_bruta_anual")),
-                "folha_mensal": _num(data.get("folha_mensal")),
-                "margem_lucro_pct": _num(data.get("margem_lucro_pct")),
-                "aliquota_efetiva_atual": _num(data.get("aliquota_efetiva_atual")) if data.get("aliquota_efetiva_atual") not in (None, "") else None,
-                "cnae_principal": (data.get("cnae_principal") or "").strip() or None,
-                "segmento": (data.get("segmento") or "").strip() or None,
-                "tipo_atividade": (data.get("tipo_atividade") or "COMERCIO").strip(),
-                "pat_ativo": bool(data.get("pat_ativo")),
-                "pat_valor_mensal": _num(data.get("pat_valor_mensal")),
-                "pat_funcionarios": int(_num(data.get("pat_funcionarios"))),
-            }
             cur.execute(
                 "SELECT id FROM public.planejamentos_fiscais WHERE cliente_id = %s AND empresa_id::text = %s",
                 (cliente_id, empresa_id),
@@ -1747,10 +1839,19 @@ def adicionar_cnae(cliente_id):
     _, erro = _exigir_adm()
     if erro:
         return erro
-    data = request.get_json(silent=True) or {}
-    cnae = (data.get("cnae") or "").strip()
+    try:
+        data = corpo_json(request)
+        cnae = texto(data, "cnae", max_len=20, rotulo="CNAE")
+        descricao = texto(data, "descricao", max_len=200, rotulo="descrição") or None
+        segmento_cnae = texto(data, "segmento", max_len=100, rotulo="segmento") or None
+        aliquota = _num_estrito(data, "aliquota_indicativa", teto=1000)
+        acao = texto(data, "acao", padrao="MANTER", max_len=40, rotulo="ação") or "MANTER"
+        observacao = texto(data, "observacao", max_len=2000, rotulo="observação") or None
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        return jsonify(corpo), status
     if not cnae:
-        return jsonify({"erro": "Informe o CNAE."}), 400
+        return jsonify({"erro": "Informe o CNAE.", "campo": "cnae"}), 400
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
@@ -1768,11 +1869,8 @@ def adicionar_cnae(cliente_id):
                 """INSERT INTO public.fiscal_cnaes
                    (planejamento_id, cnae, descricao, segmento, aliquota_indicativa, acao, observacao)
                    VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
-                (plano["id"], cnae, (data.get("descricao") or "").strip() or None,
-                 (data.get("segmento") or "").strip() or None,
-                 _num(data.get("aliquota_indicativa")) if data.get("aliquota_indicativa") not in (None, "") else None,
-                 (data.get("acao") or "MANTER").strip(),
-                 (data.get("observacao") or "").strip() or None),
+                (plano["id"], cnae, descricao, segmento_cnae,
+                 aliquota, acao, observacao),
             )
             novo_id = cur.fetchone()["id"]
             conn.commit()
@@ -1888,10 +1986,14 @@ def atualizar_lead(lead_id):
     _, erro = _exigir_adm()
     if erro:
         return erro
-    data = request.get_json(silent=True) or {}
-    status = (data.get("status") or "").strip()
+    try:
+        data = corpo_json(request)
+        status = texto(data, "status", max_len=20, rotulo="status")
+    except ErroValidacao as e:
+        corpo, status_http = e.resposta()
+        return jsonify(corpo), status_http
     if status not in {"NOVO", "CONTATADO", "CONVERTIDO", "DESCARTADO"}:
-        return jsonify({"erro": "Status inválido."}), 400
+        return jsonify({"erro": "Status inválido.", "campo": "status"}), 400
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
@@ -1903,6 +2005,31 @@ def atualizar_lead(lead_id):
             )
             conn.commit()
         return jsonify({"ok": True}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/leads/<int:lead_id>", methods=["DELETE", "OPTIONS"])
+@login_required_api
+def excluir_lead(lead_id):
+    """Exclui lead (ADM) — limpeza de teste e pedido LGPD do titular."""
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            cur.execute(
+                "DELETE FROM public.leads_site WHERE id = %s RETURNING id",
+                (lead_id,),
+            )
+            apagado = cur.fetchone()
+            conn.commit()
+        if not apagado:
+            return jsonify({"erro": "Lead não encontrado."}), 404
+        return jsonify({"ok": True, "excluido": lead_id}), 200
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
 
