@@ -473,6 +473,8 @@
   ["Sessão expirada. Faça login novamente.","Session expired. Please sign in again.","Sesión expirada. Inicie sesión de nuevo."],
   /* ===== Console admin e telas internas ===== */
   ["Excluir lead","Delete lead","Eliminar lead"],
+  ["Cancelar","Cancel","Cancelar"],
+  ["Excluir","Delete","Eliminar"],
   ["EDRAS Administrador — Carteira de Consultoria 360°","EDRAS Administrator — 360° Consulting Portfolio","EDRAS Administrador — Cartera de Consultoría 360°"],
   ["EDRAS Administrador — Consultoria Empresarial 360°","EDRAS Administrator — 360° Business Consulting","EDRAS Administrador — Consultoría Empresarial 360°"],
   ["Entrar no EDRAS 360°","Sign in to EDRAS 360°","Ingresar a EDRAS 360°"],

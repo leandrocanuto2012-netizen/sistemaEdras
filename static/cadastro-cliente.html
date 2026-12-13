@@ -191,6 +191,16 @@
         </div>
       </div>
     </div>
+    <div id="modal-confirmar-exclusao-lead" role="dialog" aria-modal="true" aria-labelledby="confirmar-exclusao-lead-titulo" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:80; align-items:center; justify-content:center; padding:16px;">
+      <div style="background:#fff; border-radius:12px; max-width:460px; width:100%; padding:24px; color:#0f172a; box-shadow:0 20px 50px rgba(0,0,0,.35);">
+        <h3 id="confirmar-exclusao-lead-titulo" style="margin:0 0 10px;">Excluir lead</h3>
+        <p id="confirmar-exclusao-lead-texto" style="margin:0; font-size:14px; line-height:1.6;"></p>
+        <div style="display:flex; gap:10px; margin-top:20px; flex-wrap:wrap; justify-content:flex-end;">
+          <button type="button" class="sec" id="confirmar-exclusao-lead-cancelar">Cancelar</button>
+          <button type="button" class="danger" id="confirmar-exclusao-lead-excluir" style="background:#b91c1c; color:#fff; border-color:#b91c1c;">Excluir</button>
+        </div>
+      </div>
+    </div>
   </main>
 
   <script>
@@ -564,13 +574,38 @@
       document.getElementById('modal-lead').style.display = 'flex';
     }
 
+
+    // Confirmacao dentro da pagina (modal proprio): a confirmacao nativa do
+    // navegador some em sessao automatizada e pode ser bloqueada.
+    function confirmarExclusaoLead(aviso) {
+      return new Promise(resolve => {
+        const modal = document.getElementById('modal-confirmar-exclusao-lead');
+        document.getElementById('confirmar-exclusao-lead-texto').textContent = aviso;
+        const btnExcluir = document.getElementById('confirmar-exclusao-lead-excluir');
+        const btnCancelar = document.getElementById('confirmar-exclusao-lead-cancelar');
+        const fechar = resultado => {
+          modal.style.display = 'none';
+          btnExcluir.onclick = null; btnCancelar.onclick = null; modal.onclick = null;
+          document.removeEventListener('keydown', tecla);
+          resolve(resultado);
+        };
+        const tecla = e => { if (e.key === 'Escape') fechar(false); };
+        btnExcluir.onclick = () => fechar(true);
+        btnCancelar.onclick = () => fechar(false);
+        modal.onclick = e => { if (e.target === modal) fechar(false); };
+        document.addEventListener('keydown', tecla);
+        modal.style.display = 'flex';
+        btnCancelar.focus();
+      });
+    }
+
     async function excluirLead(leadId, btn) {
       const nome = (btn && btn.dataset.nome) || ('#' + leadId);
       const convertido = btn && btn.dataset.status === 'CONVERTIDO';
       const aviso = convertido
         ? 'Excluir o lead "' + nome + '"? O cadastro do cliente já convertido NÃO é apagado — sai só o registro do lead. Esta ação não tem desfazer.'
         : 'Excluir/descartar o lead "' + nome + '"? O cadastro e os documentos anexados serão apagados de vez. Esta ação não tem desfazer.';
-      if (!confirm(aviso)) return;
+      if (!(await confirmarExclusaoLead(aviso))) return;
       try {
         await api('/api/planejamento/leads/' + leadId, 'DELETE');
       } catch (e) {
