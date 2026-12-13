@@ -186,6 +186,7 @@
         <div id="modal-lead-conteudo" style="margin-top:12px; font-size:14px; line-height:1.6;"></div>
         <div style="display:flex; gap:10px; margin-top:18px; flex-wrap:wrap;">
           <button type="button" id="modal-lead-converter">Converter em cliente</button>
+          <button type="button" class="sec" id="modal-lead-excluir" style="color:#b91c1c; border-color:#fca5a5;">Excluir lead</button>
           <button type="button" class="sec" onclick="fecharModalLead()">Fechar</button>
         </div>
       </div>
@@ -493,7 +494,7 @@
           <td>${l.origem === 'WHATSAPP' ? '<span class="badge badge-green">WhatsApp</span>' : '<span class="badge badge-grey">Site</span>'}</td>
           <td>${l.cadastro_completo ? `<span class="badge badge-green">Completo</span>${l.qtd_documentos ? ` <span class="badge badge-grey">${l.qtd_documentos} doc(s)</span>` : ''}` : '<span class="badge badge-grey">Simples</span>'}</td>
           <td><span class="badge ${l.status === 'NOVO' ? 'badge-amber' : l.status === 'CONVERTIDO' ? 'badge-green' : 'badge-grey'}">${escapar(l.status)}</span></td>
-          <td>${l.status === 'CONVERTIDO' ? 'Cliente #' + (l.convertido_cliente_id || '') : `<button type="button" class="sec" onclick="verLead(${l.id})">Ver</button> <button type="button" onclick="converterLead(${l.id})">Converter em cliente</button>`}</td>
+          <td>${l.status === 'CONVERTIDO' ? 'Cliente #' + (l.convertido_cliente_id || '') + ' ' : `<button type="button" class="sec" onclick="verLead(${l.id})">Ver</button> <button type="button" onclick="converterLead(${l.id})">Converter em cliente</button> `}<button type="button" class="sec" style="color:#b91c1c; border-color:#fca5a5;" onclick="excluirLead(${l.id}, this)" data-nome="${escapar(l.nome)}" data-status="${escapar(l.status)}">Excluir lead</button></td>
         </tr>`).join('') || '<tr><td colspan="10" class="muted">Nenhum lead.</td></tr>';
     }
 
@@ -556,7 +557,28 @@
         || '<p class="muted">Lead simples — só nome, e-mail e contato. O cadastro completo não foi enviado.</p>';
       document.getElementById('modal-lead-converter').style.display = l.status === 'CONVERTIDO' ? 'none' : '';
       document.getElementById('modal-lead-converter').onclick = () => { fecharModalLead(); converterLead(leadId); };
+      const btnExcluir = document.getElementById('modal-lead-excluir');
+      btnExcluir.dataset.nome = l.nome || '';
+      btnExcluir.dataset.status = l.status || '';
+      btnExcluir.onclick = () => excluirLead(leadId, btnExcluir);
       document.getElementById('modal-lead').style.display = 'flex';
+    }
+
+    async function excluirLead(leadId, btn) {
+      const nome = (btn && btn.dataset.nome) || ('#' + leadId);
+      const convertido = btn && btn.dataset.status === 'CONVERTIDO';
+      const aviso = convertido
+        ? 'Excluir o lead "' + nome + '"? O cadastro do cliente já convertido NÃO é apagado — sai só o registro do lead. Esta ação não tem desfazer.'
+        : 'Excluir/descartar o lead "' + nome + '"? O cadastro e os documentos anexados serão apagados de vez. Esta ação não tem desfazer.';
+      if (!confirm(aviso)) return;
+      try {
+        await api('/api/planejamento/leads/' + leadId, 'DELETE');
+      } catch (e) {
+        alert('Não foi possível excluir o lead: ' + e.message);
+        return;
+      }
+      fecharModalLead();
+      carregarLeads();
     }
 
     async function converterLead(leadId) {

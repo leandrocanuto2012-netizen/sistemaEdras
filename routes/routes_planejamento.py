@@ -2013,7 +2013,7 @@ def atualizar_lead(lead_id):
 @login_required_api
 def excluir_lead(lead_id):
     """Exclui lead (ADM) — limpeza de teste e pedido LGPD do titular."""
-    _, erro = _exigir_adm()
+    ctx, erro = _exigir_adm()
     if erro:
         return erro
     try:
@@ -2029,6 +2029,14 @@ def excluir_lead(lead_id):
             conn.commit()
         if not apagado:
             return jsonify({"erro": "Lead não encontrado."}), 404
+        # Auditoria: quem excluiu, quando e qual lead — sem dado pessoal.
+        current_app.logger.info(
+            "auditoria: lead %s excluido por usuario %s (%s) em %s",
+            lead_id,
+            ctx.get("usuario_id") or ctx.get("id") or "?",
+            (ctx.get("role") or "").upper(),
+            datetime.now(timezone.utc).isoformat(),
+        )
         return jsonify({"ok": True, "excluido": lead_id}), 200
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
