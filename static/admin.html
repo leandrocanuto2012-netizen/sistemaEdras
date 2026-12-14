@@ -108,6 +108,8 @@
           <table><tbody id="visitas-por-dispositivo"></tbody></table>
         </div>
       </div>
+      <strong style="display:block; margin-top:14px;">Por dia (últimos 7 dias)</strong>
+      <table><tbody id="visitas-por-dia"></tbody></table>
       <strong style="display:block; margin-top:14px;">Últimos acessos</strong>
       <table>
         <thead><tr><th>Data/hora</th><th>Página</th><th>Origem</th><th>Dispositivo</th></tr></thead>
@@ -976,6 +978,10 @@
         document.getElementById('visitas-por-pagina').innerHTML = linhasVisitas(v.por_pagina_30d);
         document.getElementById('visitas-por-origem').innerHTML = linhasVisitas(v.por_origem_30d);
         document.getElementById('visitas-por-dispositivo').innerHTML = linhasVisitas(v.por_dispositivo_30d);
+        const porDia = v.por_dia_7d || [];
+        document.getElementById('visitas-por-dia').innerHTML = porDia.length
+          ? porDia.map(d => `<tr><td>${escHtml(d.dia.split('-').reverse().join('/'))}</td><td>${d.visitas}</td></tr>`).join('')
+          : '<tr><td style="color:var(--muted);">Sem dados por dia ainda.</td></tr>';
         const ult = v.ultimos_acessos || [];
         document.getElementById('visitas-ultimos').innerHTML = ult.length
           ? ult.map(u => `<tr><td>${escHtml(u.em)}</td><td>${escHtml(u.pagina)}</td><td>${escHtml(u.origem)}</td><td>${escHtml(u.dispositivo)}</td></tr>`).join('')

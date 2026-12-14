@@ -188,8 +188,17 @@ def agregar(registros, hoje=None):
             "dispositivo": r.get("dispositivo") or "outro",
         })
 
+    por_dia_7d = []
+    for i in range(6, -1, -1):
+        dia = hoje - timedelta(days=i)
+        por_dia_7d.append({
+            "dia": dia.isoformat(),
+            "visitas": sum(1 for r in validos if _data_sp(r) == dia),
+        })
+
     return {
         "hoje": total(1),
+        "por_dia_7d": por_dia_7d,
         "ultimos_7_dias": total(7),
         "ultimos_30_dias": total(30),
         "registros_guardados": len(validos),
