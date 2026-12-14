@@ -170,6 +170,16 @@
     </div>
 
     <div class="card">
+      <h2 style="margin-top:0;">Visão de grupos</h2>
+      <p style="color:var(--muted); margin-top:0;">Grupos de empresas do LcA-ERP, espelhados pela ponte: empresas membros, segmento e quantidade de diretores. Só estrutura — nenhum dado pessoal de diretor aparece aqui.</p>
+      <p id="erro-grupos" style="display:none; color:#b91c1c;"></p>
+      <div id="box-grupos"><p style="color:var(--muted);">Carregando grupos…</p></div>
+      <div style="margin-top:12px;">
+        <button type="button" onclick="carregarGrupos()">Atualizar grupos</button>
+      </div>
+    </div>
+
+    <div class="card">
       <h2 style="margin-top:0;">Recuperação de senha — pedidos</h2>
       <p style="color:var(--muted); margin-top:0;">Quem perdeu a senha pede em /entrar ("Esqueci a senha ou o e-mail"). Aprove aqui e envie a senha temporária ao cliente no WhatsApp — ela expira em 24h e só vale até a troca.</p>
       <p id="erro-recuperacao" style="display:none; color:#b91c1c;"></p>
@@ -976,6 +986,46 @@
       }
     }
 
+
+    async function carregarGrupos() {
+      const box = document.getElementById('box-grupos');
+      const erroEl = document.getElementById('erro-grupos');
+      if (!box) return;
+      try {
+        const r = await fetch('/api/ponte-erp/grupos');
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.erro || 'Não foi possível carregar os grupos.');
+        if (erroEl) erroEl.style.display = 'none';
+        if (d.sem_dados) {
+          box.innerHTML = '<p style="color:var(--muted);">Sem dados de grupos no LcA-ERP — grupos ainda não ativados ou nenhum grupo registrado; índice não inventado.</p>';
+          return;
+        }
+        const grupos = Array.isArray(d.grupos) ? d.grupos : [];
+        if (!grupos.length) {
+          box.innerHTML = '<p style="color:var(--muted);">Nenhum grupo de empresas cadastrado no LcA-ERP ainda.</p>';
+          return;
+        }
+        let html = '<p style="margin:0 0 10px;"><strong>' + grupos.length + '</strong> grupo(s) · <strong>'
+          + (d.total_empresas_em_grupo || 0) + '</strong> empresa(s) em grupo · <strong>'
+          + (d.total_diretores || 0) + '</strong> diretor(es)</p>';
+        html += '<table><thead><tr><th>Grupo</th><th>Empresas membros</th><th>Diretores</th><th>Status</th></tr></thead><tbody>';
+        for (const g of grupos) {
+          const empresas = (Array.isArray(g.empresas) ? g.empresas : []).map(e =>
+            escHtml(e.nome || ('#' + e.empresa_id)) + (e.segmento ? ' (' + escHtml(e.segmento) + ')' : '')
+          ).join('<br>') || '<span style="color:var(--muted);">sem empresas</span>';
+          html += '<tr><td><strong>' + escHtml(g.nome || ('Grupo #' + g.id)) + '</strong></td>'
+            + '<td>' + empresas + '</td>'
+            + '<td>' + (g.diretores || 0) + '</td>'
+            + '<td>' + (g.ativo === false ? 'inativo' : 'ativo') + '</td></tr>';
+        }
+        html += '</tbody></table>';
+        box.innerHTML = html;
+      } catch (e) {
+        if (erroEl) { erroEl.textContent = e.message; erroEl.style.display = 'block'; }
+        box.innerHTML = '<p style="color:var(--muted);">Não foi possível carregar a visão de grupos agora.</p>';
+      }
+    }
+
     document.getElementById('vinculo-empresa-edras').addEventListener('change', mostrarVinculoAtual);
     atualizarSeloEcossistema();
     carregarCarteira();
@@ -983,6 +1033,7 @@
     carregarConfiguracoes();
     carregarVisitas();
     carregarAdminGeral();
+    carregarGrupos();
   </script>
 <script src="/static/i18n.js" defer></script>
 <script src="/static/pwa.js" defer></script>

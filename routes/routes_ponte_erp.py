@@ -1597,3 +1597,124 @@ def vinculo_ponte_erp():
     return jsonify({"ok": True, "empresa_id": empresa_id,
                     "vinculado": erp_empresa_id is not None,
                     "erp_empresa_id": erp_empresa_id}), 200
+
+
+GRUPOS_SEM_DADOS = {"ok": True, "sem_dados": True, "gerado_em": None,
+                    "total_grupos": None, "total_empresas_em_grupo": None,
+                    "total_diretores": None, "grupos": []}
+
+
+def sanitizar_grupos(bruto):
+    """Visão de grupos do ERP, validada (padrão acessos/eventos).
+
+    Contrato: {ok, sem_dados, gerado_em, total_grupos,
+    total_empresas_em_grupo, total_diretores,
+    grupos:[{id, nome, ativo, empresas:[{empresa_id, nome,
+    segmento}], diretores}]}. Sem fonte ou tipo errado = sem dados,
+    contagem nunca inventada. Campo fora do contrato (ex.: dado
+    pessoal de diretor) é descartado. Totais são recalculados da
+    lista sanitizada para nunca divergir do que é exibido.
+    """
+    if not isinstance(bruto, dict) or bruto.get("sem_dados") is not False:
+        return dict(GRUPOS_SEM_DADOS)
+    grupos_brutos = bruto.get("grupos")
+    if not isinstance(grupos_brutos, list):
+        return dict(GRUPOS_SEM_DADOS)
+    grupos = []
+    for grupo in grupos_brutos[:200]:
+        if not isinstance(grupo, dict):
+            continue
+        empresas_brutas = grupo.get("empresas")
+        if not isinstance(empresas_brutas, list):
+            continue
+        empresas = []
+        for empresa in empresas_brutas[:200]:
+            if not isinstance(empresa, dict):
+                continue
+            empresas.append({
+                "empresa_id": _inteiro_estrito(empresa.get("empresa_id")),
+                "nome": empresa.get("nome")[:160]
+                    if isinstance(empresa.get("nome"), str) else None,
+                "segmento": empresa.get("segmento")[:60]
+                    if isinstance(empresa.get("segmento"), str) else None,
+            })
+        diretores = _qtd(grupo.get("diretores"))
+        grupos.append({
+            "id": _inteiro_estrito(grupo.get("id")),
+            "nome": grupo.get("nome")[:160]
+                if isinstance(grupo.get("nome"), str) else None,
+            "ativo": grupo.get("ativo") is not False,
+            "empresas": empresas,
+            "diretores": diretores if diretores is not None else 0,
+        })
+    return {
+        "ok": True,
+        "sem_dados": False,
+        "gerado_em": bruto.get("gerado_em")[:40]
+            if isinstance(bruto.get("gerado_em"), str) else None,
+        "total_grupos": len(grupos),
+        "total_empresas_em_grupo": sum(len(g["empresas"]) for g in grupos),
+        "total_diretores": sum(g["diretores"] for g in grupos),
+        "grupos": grupos,
+    }
+
+
+@ponte_erp_bp.route("/api/ponte-erp/grupos", methods=["GET", "OPTIONS"])
+@admin_required_api
+def grupos_ponte_erp():
+    """Visão de grupos de empresas do LcA-ERP no Admin Geral.
+
+    Só ADMIN/SUPERADMIN/CONSULTOR (admin_required_api, mesmo padrão
+    do diagnóstico). Chama o ERP servidor-a-servidor com o segredo
+    da ponte; erro de conexão vira mensagem clara, sem quebrar o
+    painel.
+    """
+    segredo = os.getenv("PONTE_EDRAS_SECRET", "").strip()
+    if not segredo:
+        return jsonify({
+            "erro": "A ponte com o LcA-ERP está desligada: falta configurar "
+                    "PONTE_EDRAS_SECRET no EDRAS 360° (mesmo segredo nos dois sistemas).",
+            "codigo": "ponte_desligada",
+        }), 503
+    base = (os.getenv("ERP_BASE_URL") or ERP_BASE_URL_PADRAO).strip().rstrip("/")
+    try:
+        resp = requests.get(
+            f"{base}/api/ponte-edras/grupos",
+            headers={"X-Ponte-Secret": segredo},
+            timeout=TIMEOUT_SEGUNDOS,
+        )
+    except requests.RequestException as e:
+        current_app.logger.warning(f"ponte-erp grupos: falha ao falar com o ERP: {e}")
+        return jsonify({
+            "erro": "Não foi possível falar com o LcA-ERP agora. "
+                    "Confira se o ERP está no ar e tente novamente.",
+            "codigo": "erp_inacessivel",
+        }), 502
+    if resp.status_code == 401:
+        return jsonify({
+            "erro": "O LcA-ERP recusou o segredo da ponte. Confira se "
+                    "PONTE_EDRAS_SECRET é o mesmo nos dois sistemas.",
+            "codigo": "segredo_invalido",
+        }), 502
+    if resp.status_code == 503:
+        return jsonify({
+            "erro": "A ponte não está configurada no LcA-ERP "
+                    "(falta o segredo do lado do ERP).",
+            "codigo": "ponte_nao_configurada_erp",
+        }), 503
+    if resp.status_code != 200:
+        current_app.logger.warning(
+            f"ponte-erp grupos: ERP respondeu {resp.status_code}")
+        return jsonify({
+            "erro": "O LcA-ERP respondeu com erro ao listar os grupos. "
+                    "Tente novamente mais tarde.",
+            "codigo": "erro_erp",
+        }), 502
+    try:
+        dados = resp.json()
+    except ValueError:
+        return jsonify({
+            "erro": "O LcA-ERP devolveu uma resposta que não é uma lista de grupos válida.",
+            "codigo": "resposta_invalida",
+        }), 502
+    return jsonify(sanitizar_grupos(dados)), 200
