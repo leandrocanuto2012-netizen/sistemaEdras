@@ -71,6 +71,11 @@ Dois planos, lado a lado no site público (`#plano`) e no portal de cadastro:
 - A conversão lead → cliente (ADM) e a assinatura do contrato criam a conta em `usuarios` (e-mail + senha ou senha temporária, que o cliente troca em `/api/saas/alterar-senha`), para o cliente conseguir entrar em `/entrar`.
 - Sem credencial do provedor de pagamento, o fluxo **registra o consentimento e deixa o status aguardando configuração** — nunca finge uma cobrança ao vivo. A configuração é feita só por variáveis de ambiente (nomes na seção "Variáveis de ambiente"); nenhum segredo vai para o repositório.
 
+- **Provedor de pagamento escolhido: Mercado Pago** (Pix Automático na mensalidade e Pix na Compra Antecipada), configurado pelas variáveis genéricas `PAGAMENTO_*`; sem credencial configurada, o fluxo registra o consentimento e aguarda configuração, sem fingir cobrança.
+- **Produto separado do LcA-ERP:** EDRAS 360° e LcA-ERP são sistemas irmãos do Grupo LcAdvisory, com bancos e acessos próprios; a ligação entre eles é só a ponte autorizada descrita neste README.
+- **Lojas de aplicativo:** por enquanto, **somente Google Play** está no plano; App Store (Apple) fica para depois. O PWA instalável continua disponível.
+- **Pendências honestas:** concluir a configuração do provedor de pagamento e do bot de WhatsApp (parte da Meta), aplicar as migrações `sql/` no Supabase do EDRAS na ordem indicada abaixo (incluindo as colunas de usuário/login da `sql/06`) e validar o login de cliente de ponta a ponta em produção; enquanto isso, trate cadastro/login/assinatura como em validação, não como operação comercial plena.
+
 ## Bot de WhatsApp operacional
 
 Bot de atendimento no número WhatsApp Business da LcAdvisory, **implementado e publicado** (`routes/routes_whatsapp.py`, documentação completa em `docs/WHATSAPP_BOT.md`). Ele responde dúvidas sobre os planos, manda o link do site e **qualifica o lead**: saúda, pergunta qual é a necessidade do momento, qual o melhor horário para o consultor ligar e o nome/empresa. O lead cai na lista de leads do admin com origem WhatsApp, necessidade e horário anotados, e o bot avisa o celular do consultor por template aprovado na Meta (nome + necessidade + horário).
