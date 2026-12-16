@@ -412,3 +412,9 @@ Política completa em [`SECURITY.md`](SECURITY.md) (versão 1.0.x em produção,
 23. **LGPD**: aceite de termo e contrato de adesão eletrônico com registro de quem aceitou, quando e qual versão, e hash de integridade do aceite.
 24. **Cabeçalhos de segurança**: CSP, HSTS em HTTPS, anti-frame (`X-Frame-Options`), `X-Content-Type-Options: nosniff`, `Referrer-Policy` e `Permissions-Policy`.
 25. **Erros internos sem detalhe ao usuário** (resposta 500 genérica; o detalhe fica só no log do servidor) e **HTTPS** no ambiente oficial de hospedagem.
+
+## Parceiros Pay e Investimentos / Corretores
+
+Área de parceiros espelhando o LcA-ERP: o administrador cria o parceiro **Pay** (adquirente/maquininha) ou **Investimentos** (previdência, seguro de vida, corretor parceiro) com usuário próprio, escolhe a carteira **somente de clientes que permitiram ofertas (LGPD)** e libera a carteira após a compra com a senha do administrador. Carteira fechada mostra só resumo; ativar/desativar e trocar a carteira também pedem a senha do ADM, e o monitoramento mostra acessos, ofertas/indicações e última atividade.
+
+Minimização no servidor por tipo: **Pay** só vê faturamento, maquininha atual, ofertas que o cliente já tem, interesse, contato e responsável. **Investimentos** só vê investimento/previdência atual, saldo, conta mascarada, disponibilidade, perfil risco/retorno (Conservador/Moderado/Arrojado), saúde da empresa, planejamento de sucessão patrimonial, interesse, contato e responsável — sem documento, funcionários ou contabilidade. O parceiro registra oferta/indicação por cliente; se o cliente revogar o consentimento de ofertas, ele some da carteira e o acesso trava na hora (sigilo), com auditoria de tudo. Sem preços nas superfícies.

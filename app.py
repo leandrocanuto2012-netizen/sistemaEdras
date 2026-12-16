@@ -607,6 +607,16 @@ except Exception as e:
     app.logger.error(f"Falha ao registrar routes_planejamento: {e}")
 
 try:
+    # Parceiros Pay e Investimentos/Corretores: ADM cria usuario do
+    # parceiro, escolhe carteira so com LGPD de ofertas, libera apos a
+    # compra com senha do ADM; parceiro ve so dados minimizados do tipo
+    # dele, registra oferta/indicacao e revogacao trava na hora.
+    from routes.routes_parceiros import parceiros_bp
+    app.register_blueprint(parceiros_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_parceiros: {e}")
+
+try:
     # API SaaS em produção (psycopg): registro, login, sessão, planos,
     # alteração de senha, ativação do Pix Automático e webhook do
     # Mercado Pago. O blueprint SQLAlchemy antigo de services/saas.py
