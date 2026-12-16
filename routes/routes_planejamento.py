@@ -1957,6 +1957,7 @@ def listar_leads():
     if erro:
         return erro
     status = (request.args.get("status") or "").strip().upper()
+    origem = (request.args.get("origem") or "").strip().upper()
     busca = (request.args.get("busca") or "").strip()
     if status and status not in {"NOVO", "CONTATADO", "CONVERTIDO", "DESCARTADO"}:
         return jsonify({"erro": "Status inválido.", "campo": "status"}), 400
@@ -1982,12 +1983,26 @@ def listar_leads():
                 )
             else:
                 sql = "SELECT *, FALSE AS cadastro_completo, 0 AS qtd_documentos FROM public.leads_site"
-            params = []
+            # Origens reais gravadas + contagem (dinamico: qualquer origem
+            # nova aparece sozinha; vazio agrupa como SEM_ORIGEM).
+            cur.execute(
+                "SELECT COALESCE(NULLIF(UPPER(TRIM(origem)), ''), 'SEM_ORIGEM') AS origem, "
+                "COUNT(*) AS total FROM public.leads_site GROUP BY 1 ORDER BY total DESC, origem"
+            )
+            origens = [{"origem": r["origem"], "total": int(r["total"])} for r in cur.fetchall()]
+            condicoes, params = [], []
             if status:
                 # Status gravado pode vir com caixa/espacos diferentes de
                 # registros antigos: o filtro de convertidos precisa achar.
-                sql += " WHERE UPPER(TRIM(status)) = %s"
+                condicoes.append("UPPER(TRIM(status)) = %s")
                 params.append(status)
+            if origem == "SEM_ORIGEM":
+                condicoes.append("(origem IS NULL OR TRIM(origem) = '')")
+            elif origem:
+                condicoes.append("UPPER(TRIM(origem)) = %s")
+                params.append(origem)
+            if condicoes:
+                sql += " WHERE " + " AND ".join(condicoes)
             sql += " ORDER BY criado_em DESC LIMIT 500"
             cur.execute(sql, params)
             leads = cur.fetchall()
@@ -2001,7 +2016,7 @@ def listar_leads():
                 leads = [l for l in leads if _confere_busca(
                     busca, l.get("nome"), l.get("email"), l.get("whatsapp"),
                     l.get("empresa"), _doc(l))]
-            return jsonify({"ok": True, "leads": _s(leads[:200])}), 200
+            return jsonify({"ok": True, "leads": _s(leads[:200]), "origens": origens}), 200
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
 

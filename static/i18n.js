@@ -560,6 +560,9 @@
   ["Data/hora","Date/time","Fecha/hora"],
   ["Página","Page","Página"],
   ["Origem","Source","Origen"],
+  ["Todas as origens","All sources","Todos los orígenes"],
+  ["Site público","Public website","Sitio público"],
+  ["Sem origem registrada","No source recorded","Sin origen registrado"],
   ["Dispositivo","Device","Dispositivo"],
   /* Administrador Geral / Ecossistema */
   ["Administrador Geral — Ecossistema LcA Dash AI","General Administrator — LcA Dash AI Ecosystem","Administrador General — Ecosistema LcA Dash AI"],

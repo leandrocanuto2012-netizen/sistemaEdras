@@ -166,6 +166,9 @@
           <select id="filtro-lead" style="width:220px;" onchange="carregarLeads()">
             <option value="">Todos os status</option><option>NOVO</option><option>CONTATADO</option><option>CONVERTIDO</option><option>DESCARTADO</option>
           </select>
+          <select id="filtro-origem-lead" style="width:240px;" onchange="carregarLeads()">
+            <option value="">Todas as origens</option>
+          </select>
           <input id="busca-lead" type="search" placeholder="Buscar lead por nome, e-mail, WhatsApp ou empresa..." style="flex:1; min-width:220px;" oninput="carregarLeads()" />
           <button type="button" class="sec" onclick="carregarLeads()">Atualizar</button>
           <span id="msg-leads" class="msg"></span>
@@ -508,11 +511,20 @@
 
     async function carregarLeads() {
       const st = document.getElementById('filtro-lead').value;
+      const origemSel = document.getElementById('filtro-origem-lead');
+      const origem = origemSel.value;
       const busca = (document.getElementById('busca-lead').value || '').trim();
       const qs = new URLSearchParams();
       if (st) qs.set('status', st);
+      if (origem) qs.set('origem', origem);
       if (busca) qs.set('busca', busca);
       const d = await api('/api/planejamento/leads' + (qs.toString() ? '?' + qs.toString() : ''));
+      const rotuloOrigem = o => ({SITE_PUBLICO:'Site público', WHATSAPP:'WhatsApp', SEM_ORIGEM:'Sem origem registrada'}[String(o||'').trim().toUpperCase()] || String(o || 'Sem origem registrada').replace(/_/g,' '));
+      if (Array.isArray(d.origens)) {
+        const total = d.origens.reduce((a,o)=>a+(o.total||0),0);
+        origemSel.innerHTML = `<option value="">Todas as origens (${total})</option>` + d.origens.map(o=>`<option value="${escapar(o.origem)}">${escapar(rotuloOrigem(o.origem))} (${o.total})</option>`).join('');
+        origemSel.value = origem;
+      }
       document.getElementById('tabela-leads').innerHTML = d.leads.map(l => `
         <tr>
           <td><strong>${escapar(l.nome)}</strong></td>
@@ -521,7 +533,7 @@
           <td>${escapar(l.empresa || '-')}</td>
           <td>${escapar(l.segmento || '-')}</td>
           <td>${escapar(l.faturamento_faixa || '-')}</td>
-          <td>${l.origem === 'WHATSAPP' ? '<span class="badge badge-green">WhatsApp</span>' : '<span class="badge badge-grey">Site</span>'}</td>
+          <td><span class="badge ${String(l.origem||'').trim().toUpperCase()==='WHATSAPP' ? 'badge-green' : 'badge-grey'}">${escapar(rotuloOrigem(l.origem || 'SEM_ORIGEM'))}</span></td>
           <td>${l.cadastro_completo ? `<span class="badge badge-green">Completo</span>${l.qtd_documentos ? ` <span class="badge badge-grey">${l.qtd_documentos} doc(s)</span>` : ''}` : '<span class="badge badge-grey">Simples</span>'}</td>
           <td><span class="badge ${l.status === 'NOVO' ? 'badge-amber' : l.status === 'CONVERTIDO' ? 'badge-green' : 'badge-grey'}">${escapar(l.status)}</span></td>
           <td>${String(l.status || '').trim().toUpperCase() === 'CONVERTIDO' ? 'Cliente #' + (l.convertido_cliente_id || '') + ` <button type="button" class="sec" onclick="verLead(${l.id})">Ver</button> ` : `<button type="button" class="sec" onclick="verLead(${l.id})">Ver</button> <button type="button" onclick="converterLead(${l.id})">Converter em cliente</button> `}<button type="button" class="sec" style="color:#b91c1c; border-color:#fca5a5;" onclick="excluirLead(${l.id}, this)" data-nome="${escapar(l.nome)}" data-status="${escapar(l.status)}">Excluir lead</button></td>
