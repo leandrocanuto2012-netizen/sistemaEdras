@@ -210,6 +210,22 @@
       <div id="mov-resultado" style="margin-top:12px;"></div>
     </div>
 
+    <div class="card" id="card-bot-conhecimento-erp">
+      <h2 style="margin-top:0;">Base de conhecimento do bot — espelho do ERP</h2>
+      <p style="color:var(--muted); margin-top:0;">Conhecimento que vale para a empresa vinculada (segmento dela, específico dela e geral), espelhado na hora pela ponte autorizada. Só consulta: a inclusão continua somente no console geral do LcA-ERP e nada fica gravado aqui.</p>
+      <p id="erro-bot-conhecimento" style="display:none; color:#b91c1c;"></p>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:end;">
+        <label style="flex:1 1 260px;">Empresa vinculada
+          <select id="kb-empresa-edras"><option value="">Carregando empresas…</option></select>
+        </label>
+        <label style="flex:1 1 220px;">Buscar na base
+          <input id="kb-busca" type="text" placeholder="Ex.: contabilidade" />
+        </label>
+        <button type="button" id="btn-bot-conhecimento" onclick="carregarBotConhecimentoErp()">Consultar base</button>
+      </div>
+      <div id="kb-resultado" style="margin-top:12px;"></div>
+    </div>
+
     <div class="card">
       <h2 style="margin-top:0;">Visão de grupos</h2>
       <p style="color:var(--muted); margin-top:0;">Grupos de empresas do LcA-ERP, espelhados pela ponte: empresas membros, segmento e quantidade de diretores. Só estrutura — nenhum dado pessoal de diretor aparece aqui.</p>
@@ -338,6 +354,14 @@
           ? empresas.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.nome || c.id)}</option>`).join('')
           : '<option value="">Nenhuma empresa cadastrada</option>';
         if (atualMov) selMov.value = atualMov;
+      }
+      const selKb = document.getElementById('kb-empresa-edras');
+      if (selKb) {
+        const atualKb = selKb.value;
+        selKb.innerHTML = empresas.length
+          ? empresas.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.nome || c.id)}</option>`).join('')
+          : '<option value="">Nenhuma empresa cadastrada</option>';
+        if (atualKb) selKb.value = atualKb;
       }
       document.getElementById('total-empresas').textContent = empresas.length;
       document.getElementById('total-faturamento').textContent = formatarBRL(empresas.reduce((a, e) => a + (Number(e.faturamento_mensal) || 0), 0));
@@ -1223,6 +1247,46 @@
       } finally {
         btn.disabled = false;
         btn.textContent = 'Carregar movimentações';
+      }
+    }
+
+
+    async function carregarBotConhecimentoErp() {
+      const erroEl = document.getElementById('erro-bot-conhecimento');
+      const resultadoEl = document.getElementById('kb-resultado');
+      const btn = document.getElementById('btn-bot-conhecimento');
+      const empresaId = document.getElementById('kb-empresa-edras').value;
+      const busca = document.getElementById('kb-busca').value.trim();
+      erroEl.style.display = 'none'; erroEl.textContent = '';
+      if (!empresaId) {
+        erroEl.textContent = 'Informe a empresa vinculada para ver a base de conhecimento.';
+        erroEl.style.display = 'block';
+        return;
+      }
+      btn.disabled = true; btn.textContent = 'Carregando…';
+      try {
+        const r = await fetch(`/api/ponte-erp/bot-conhecimento?empresa_id=${encodeURIComponent(empresaId)}&q=${encodeURIComponent(busca)}`);
+        const d = await r.json().catch(() => ({}));
+        if (r.status === 401) throw new Error('Acesso restrito ao administrador. Entre como ADM em /entrar.');
+        if (!r.ok) throw new Error(d.erro || 'Não foi possível consultar a base de conhecimento.');
+        const itens = Array.isArray(d.itens) ? d.itens : [];
+        if (!itens.length) {
+          resultadoEl.innerHTML = '<p style="color:var(--muted);">Nenhum conhecimento ativo para esta empresa.</p>';
+          return;
+        }
+        const rotulo = (i) => i.escopo === 'empresa' ? 'Empresa' : (i.escopo === 'geral' ? 'Geral' : ('Segmento: ' + (i.segmento_rotulo || i.segmento || '')));
+        resultadoEl.innerHTML = itens.map(i => `
+          <div style="border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin:8px 0;">
+            <strong>${escHtml(i.titulo || '')}</strong>
+            <span style="color:var(--muted);"> — ${escHtml(rotulo(i))} · ${i.ativo ? 'Ativo' : 'Inativo'} · ${escHtml(String(i.caracteres ?? ''))} caracteres</span>
+            <p style="margin:8px 0 0; color:var(--muted);">${escHtml(i.trecho || '')}</p>
+          </div>`).join('');
+      } catch (e) {
+        resultadoEl.innerHTML = '';
+        erroEl.textContent = e.message;
+        erroEl.style.display = 'block';
+      } finally {
+        btn.disabled = false; btn.textContent = 'Consultar base';
       }
     }
 

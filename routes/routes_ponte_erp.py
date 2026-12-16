@@ -1945,3 +1945,162 @@ def movimentacoes_ponte_erp():
         "movimentacoes": movimentacoes,
         "fontes": _sanitizar_fontes_mov(dados.get("fontes")),
     }), 200
+
+
+def sanitizar_bot_conhecimento(bruto):
+    """Itens da base do bot espelhados do ERP: só metadados e trecho.
+
+    O conteúdo inteiro nunca vem nem é gravado no EDRAS — inclusão e
+    edição continuam só no console geral do LcA-ERP.
+    """
+    if not isinstance(bruto, list):
+        return []
+    saida = []
+    for item in bruto[:50]:
+        if not isinstance(item, dict):
+            continue
+        caracteres = _inteiro_estrito(item.get("caracteres"))
+        saida.append({
+            "id": _texto_mov(item.get("id"), 80),
+            "titulo": _texto_mov(item.get("titulo"), 160),
+            "escopo": _texto_mov(item.get("escopo"), 20),
+            "segmento": _texto_mov(item.get("segmento"), 60),
+            "segmento_rotulo": _texto_mov(item.get("segmento_rotulo"), 120),
+            "ativo": item.get("ativo") is not False,
+            "fonte_tipo": _texto_mov(item.get("fonte_tipo"), 20),
+            "caracteres": caracteres if caracteres is not None and caracteres >= 0 else None,
+            "trecho": _texto_mov(item.get("trecho"), 1200),
+            "atualizado_em": _texto_mov(item.get("atualizado_em"), 40),
+        })
+    return saida
+
+
+@ponte_erp_bp.route("/api/ponte-erp/bot-conhecimento", methods=["GET", "OPTIONS"])
+@admin_required_api
+def bot_conhecimento_ponte_erp():
+    """Base de conhecimento do bot da empresa vinculada, espelhada.
+
+    GET ?empresa_id=<id do EDRAS ou código do LcA-ERP>&q=<busca>
+    Só admin. Lê do ERP pela ponte autorizada e descarta — nada é
+    gravado no EDRAS e não há inclusão por aqui.
+    """
+    empresa_param = (request.args.get("empresa_id")
+                     or request.args.get("erp_empresa_id") or "").strip()
+    if not empresa_param:
+        return jsonify({
+            "erro": "Informe a empresa vinculada para ver a base de conhecimento.",
+            "codigo": "empresa_id_invalido",
+        }), 400
+    busca = (request.args.get("q") or "").strip()[:200]
+    if re.fullmatch(r"[0-9]+", empresa_param):
+        if int(empresa_param) <= 0:
+            return jsonify({
+                "erro": "Informe a empresa vinculada para ver a base de conhecimento.",
+                "codigo": "empresa_id_invalido",
+            }), 400
+        erp_empresa_id = int(empresa_param)
+    else:
+        try:
+            with _get_db() as conn, conn.cursor() as cur:
+                erp_empresa_id = _vinculo_da_empresa(cur, empresa_param)
+                conn.commit()
+        except Exception as e:
+            current_app.logger.warning(
+                f"ponte-erp bot-conhecimento vinculo: {e}")
+            return jsonify({
+                "erro": "Não foi possível consultar o vínculo da empresa agora.",
+                "codigo": "vinculo_indisponivel",
+            }), 503
+        if not erp_empresa_id:
+            return jsonify({
+                "erro": "Esta empresa ainda não está vinculada a uma empresa "
+                        "do LcA-ERP. Vincule no card da ponte para ver a "
+                        "base de conhecimento.",
+                "codigo": "sem_vinculo",
+            }), 404
+    segredo = os.getenv("PONTE_EDRAS_SECRET", "").strip()
+    if not segredo:
+        return jsonify({
+            "erro": "A ponte com o LcA-ERP está desligada: falta configurar "
+                    "PONTE_EDRAS_SECRET no EDRAS 360° (mesmo segredo nos dois sistemas).",
+            "codigo": "ponte_desligada",
+        }), 503
+    base = (os.getenv("ERP_BASE_URL") or ERP_BASE_URL_PADRAO).strip().rstrip("/")
+    try:
+        resp = requests.get(
+            f"{base}/api/ponte-edras/bot-conhecimento",
+            params={"empresa_id": erp_empresa_id, "q": busca},
+            headers={"X-Ponte-Secret": segredo},
+            timeout=TIMEOUT_SEGUNDOS,
+        )
+    except requests.RequestException as e:
+        current_app.logger.warning(
+            f"ponte-erp bot-conhecimento: falha ao falar com o ERP: {e}")
+        return jsonify({
+            "erro": "Não foi possível falar com o LcA-ERP agora. "
+                    "Confira se o ERP está no ar e tente novamente.",
+            "codigo": "erp_inacessivel",
+        }), 502
+    if resp.status_code == 403:
+        return jsonify({
+            "erro": "Esta empresa ainda não autorizou o EDRAS 360°. "
+                    "A empresa precisa autorizar no painel do LcA-ERP "
+                    "para a base de conhecimento ser exibida.",
+            "codigo": "sem_autorizacao",
+        }), 403
+    if resp.status_code == 401:
+        return jsonify({
+            "erro": "O LcA-ERP recusou o segredo da ponte. Confira se "
+                    "PONTE_EDRAS_SECRET é o mesmo nos dois sistemas.",
+            "codigo": "segredo_invalido",
+        }), 502
+    if resp.status_code == 503:
+        return jsonify({
+            "erro": "A ponte não está configurada no LcA-ERP "
+                    "(falta o segredo do lado do ERP).",
+            "codigo": "ponte_nao_configurada_erp",
+        }), 503
+    if resp.status_code == 404:
+        return jsonify({
+            "erro": "Empresa não encontrada no LcA-ERP. Confira o código da empresa.",
+            "codigo": "empresa_nao_encontrada",
+        }), 404
+    if resp.status_code != 200:
+        current_app.logger.warning(
+            "ponte-erp bot-conhecimento: ERP respondeu %s para empresa %s",
+            resp.status_code, erp_empresa_id)
+        return jsonify({
+            "erro": "O LcA-ERP respondeu com erro ao listar a base de conhecimento. "
+                    "Tente novamente mais tarde.",
+            "codigo": "erro_erp",
+        }), 502
+    try:
+        dados = resp.json()
+    except ValueError:
+        dados = None
+    if not isinstance(dados, dict) or not isinstance(dados.get("itens"), list):
+        return jsonify({
+            "erro": "O LcA-ERP devolveu uma resposta que não é uma lista "
+                    "de conhecimento válida.",
+            "codigo": "resposta_invalida",
+        }), 502
+    itens = sanitizar_bot_conhecimento(dados.get("itens"))
+    empresa_bruta = dados.get("empresa")
+    if isinstance(empresa_bruta, dict):
+        empresa = {
+            "id": _inteiro_estrito(empresa_bruta.get("id")) or erp_empresa_id,
+            "nome": _texto_mov(empresa_bruta.get("nome"), 160),
+            "segmento": _texto_mov(empresa_bruta.get("segmento"), 60),
+        }
+    else:
+        empresa = {"id": erp_empresa_id, "nome": None, "segmento": None}
+    return jsonify({
+        "ok": True,
+        "sucesso": True,
+        "empresa": empresa,
+        "empresa_id": empresa_param,
+        "erp_empresa_id": erp_empresa_id,
+        "busca": busca or None,
+        "total": len(itens),
+        "itens": itens,
+    }), 200
