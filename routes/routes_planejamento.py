@@ -140,7 +140,7 @@ def _confirmar_senha_adm(cur, ctx):
     Senha nunca vai no corpo JSON nem e registrada."""
     senha = request.headers.get("X-Confirm-Password") or ""
     if not senha:
-        return jsonify({"erro": "Confirme sua senha para converter o lead.",
+        return jsonify({"erro": "Confirme sua senha para continuar.",
                         "erro_codigo": "senha-confirmacao-ausente"}), 403
     usuario_id = str(ctx.get("usuario_id") or ctx.get("id") or "")
     email = (ctx.get("email") or "").strip().lower()
@@ -1014,6 +1014,148 @@ def listar_clientes():
         return jsonify({"erro": str(e)}), 500
 
 
+
+def _garantir_carteiras(cur):
+    """Carteiras criadas pelo ADM: tabela propria + carteira_id no cliente.
+    Modelo: um cliente em UMA carteira por vez (mover = trocar)."""
+    cur.execute(
+        "CREATE TABLE IF NOT EXISTS public.carteiras_clientes ("
+        "id BIGSERIAL PRIMARY KEY, empresa_id TEXT NOT NULL, "
+        "nome TEXT NOT NULL, criado_por TEXT, "
+        "criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW())")
+    cur.execute(
+        "ALTER TABLE public.clientes_consultoria "
+        "ADD COLUMN IF NOT EXISTS carteira_id BIGINT")
+
+
+@planejamento_bp.route("/api/planejamento/carteiras", methods=["GET", "POST", "OPTIONS"])
+@login_required_api
+def carteiras():
+    ctx, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            _garantir_carteiras(cur)
+            empresa_id = _resolver_empresa_id(cur)
+            if request.method == "POST":
+                data = request.get_json(silent=True) or {}
+                nome = str(data.get("nome") or "").strip()[:120]
+                if len(nome) < 2:
+                    return jsonify({"erro": "Informe o nome da carteira.",
+                                    "erro_codigo": "nome-obrigatorio"}), 400
+                cur.execute(
+                    "SELECT id FROM public.carteiras_clientes WHERE empresa_id=%s "
+                    "AND LOWER(TRIM(nome))=LOWER(TRIM(%s)) LIMIT 1", (empresa_id, nome))
+                if cur.fetchone():
+                    return jsonify({"erro": "Já existe uma carteira com esse nome.",
+                                    "erro_codigo": "carteira-duplicada"}), 409
+                cur.execute(
+                    "INSERT INTO public.carteiras_clientes (empresa_id, nome, criado_por) "
+                    "VALUES (%s,%s,%s) RETURNING id, nome, criado_em",
+                    (empresa_id, nome, ctx.get("email")))
+                nova = cur.fetchone()
+                conn.commit()
+                return jsonify({"ok": True, "carteira": _s(dict(nova))}), 201
+            cur.execute(
+                "SELECT ct.id, ct.nome, ct.criado_em, COUNT(c.id) AS total "
+                "FROM public.carteiras_clientes ct "
+                "LEFT JOIN public.clientes_consultoria c "
+                "ON c.carteira_id = ct.id AND c.empresa_id::text = %s "
+                "WHERE ct.empresa_id = %s GROUP BY ct.id, ct.nome, ct.criado_em "
+                "ORDER BY ct.nome ASC", (empresa_id, empresa_id))
+            lista = [dict(r) for r in cur.fetchall()]
+            cur.execute(
+                "SELECT COUNT(*) AS total FROM public.clientes_consultoria "
+                "WHERE empresa_id::text=%s AND carteira_id IS NULL", (empresa_id,))
+            sem = cur.fetchone()["total"]
+            conn.commit()
+            return jsonify({"ok": True, "carteiras": _s(lista),
+                            "sem_carteira": sem}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/carteiras/<int:carteira_id>",
+                       methods=["DELETE", "OPTIONS"])
+@login_required_api
+def excluir_carteira(carteira_id):
+    ctx, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            _garantir_carteiras(cur)
+            erro_senha = _confirmar_senha_adm(cur, ctx)
+            if erro_senha:
+                return erro_senha
+            empresa_id = _resolver_empresa_id(cur)
+            cur.execute(
+                "SELECT id, nome FROM public.carteiras_clientes "
+                "WHERE id=%s AND empresa_id=%s", (carteira_id, empresa_id))
+            if not cur.fetchone():
+                return jsonify({"erro": "Carteira não encontrada.",
+                                "erro_codigo": "nao-encontrada"}), 404
+            # Excluir a carteira NUNCA apaga clientes: voltam a sem carteira.
+            cur.execute(
+                "UPDATE public.clientes_consultoria SET carteira_id=NULL "
+                "WHERE carteira_id=%s AND empresa_id::text=%s",
+                (carteira_id, empresa_id))
+            cur.execute("DELETE FROM public.carteiras_clientes WHERE id=%s",
+                        (carteira_id,))
+            conn.commit()
+            return jsonify({"ok": True}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@planejamento_bp.route("/api/planejamento/carteiras/clientes",
+                       methods=["POST", "OPTIONS"])
+@login_required_api
+def mover_clientes_carteira():
+    """Enviar/remover clientes escolhidos: {carteira_id|null, cliente_ids[]}.
+    carteira_id nulo remove da carteira; um cliente fica em uma so."""
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    data = request.get_json(silent=True) or {}
+    ids = data.get("cliente_ids") or []
+    ids = [int(i) for i in ids if str(i).isdigit()][:500]
+    carteira_id = data.get("carteira_id")
+    if not ids:
+        return jsonify({"erro": "Escolha pelo menos um cliente.",
+                        "erro_codigo": "sem-clientes"}), 400
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            _garantir_carteiras(cur)
+            empresa_id = _resolver_empresa_id(cur)
+            if carteira_id is not None:
+                cur.execute(
+                    "SELECT id FROM public.carteiras_clientes "
+                    "WHERE id=%s AND empresa_id=%s", (carteira_id, empresa_id))
+                if not cur.fetchone():
+                    return jsonify({"erro": "Carteira não encontrada.",
+                                    "erro_codigo": "nao-encontrada"}), 404
+            cur.execute(
+                "UPDATE public.clientes_consultoria SET carteira_id=%s "
+                "WHERE id = ANY(%s) AND empresa_id::text=%s",
+                (carteira_id, ids, empresa_id))
+            afetados = cur.rowcount
+            conn.commit()
+            return jsonify({"ok": True, "afetados": afetados}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
 @planejamento_bp.route("/api/planejamento/carteira-clientes", methods=["GET", "OPTIONS"])
 @login_required_api
 def carteira_clientes():
@@ -1026,11 +1168,13 @@ def carteira_clientes():
     busca = (request.args.get("busca") or "").strip()
     status = (request.args.get("status") or "").strip().upper()
     origem = (request.args.get("origem") or "").strip().upper()
+    carteira = (request.args.get("carteira_id") or "").strip()
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
             if not ok:
                 return jsonify({"erro": msg}), 503
+            _garantir_carteiras(cur)
             empresa_id = _resolver_empresa_id(cur)
             cols = _colunas(cur, "clientes_consultoria")
             score_expr = "c.score" if "score" in cols else "NULL"
@@ -1041,11 +1185,13 @@ def carteira_clientes():
                 "c.whatsapp, c.telefone, c.status, c.empresa_trabalho, "
                 f"{score_expr} AS score, {risco_expr} AS risco, "
                 f"COALESCE({criado_expr}, l.criado_em) AS cadastrado_em, "
+                "c.carteira_id, ct.nome AS carteira_nome, "
                 "COALESCE(NULLIF(UPPER(TRIM(l.origem)), ''), "
                 "CASE WHEN l.id IS NULL THEN 'CADASTRO_MANUAL' ELSE 'SEM_ORIGEM' END) AS origem "
                 "FROM public.clientes_consultoria c "
                 "LEFT JOIN LATERAL (SELECT id, origem, criado_em FROM public.leads_site "
                 "WHERE convertido_cliente_id = c.id ORDER BY criado_em DESC LIMIT 1) l ON TRUE "
+                "LEFT JOIN public.carteiras_clientes ct ON ct.id = c.carteira_id "
                 "WHERE c.empresa_id::text = %s ORDER BY c.nome ASC LIMIT 500",
                 (empresa_id,))
             clientes = [dict(c) for c in cur.fetchall()]
@@ -1059,6 +1205,11 @@ def carteira_clientes():
                             if (c.get("status") or "").strip().upper() == status]
             if origem:
                 clientes = [c for c in clientes if c.get("origem") == origem]
+            if carteira == "sem":
+                clientes = [c for c in clientes if not c.get("carteira_id")]
+            elif carteira.isdigit():
+                clientes = [c for c in clientes
+                            if str(c.get("carteira_id") or "") == carteira]
             if busca:
                 clientes = [c for c in clientes if _confere_busca(
                     busca, c.get("nome"), c.get("documento"), c.get("email"),

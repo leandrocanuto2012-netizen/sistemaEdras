@@ -71,11 +71,27 @@
         <div class="row" style="justify-content:space-between;">
           <div>
             <h2>Carteira de Clientes</h2>
-            <p class="muted" style="margin:0;">Clientes convertidos e cadastrados, com origem, status e data de cadastro. Clique num cliente para ver o detalhe. Separada da Carteira de Empresas.</p>
+            <p class="muted" style="margin:0;">Crie carteiras (ex.: do vendedor ou gerente) e escolha quais clientes enviar para cada uma. Um cliente fica em uma carteira por vez. Clique num cliente para ver o detalhe.</p>
           </div>
           <button type="button" onclick="novoCliente()">+ Novo cliente</button>
         </div>
+        <div class="row" style="margin-top:14px; align-items:center;">
+          <strong>Carteiras:</strong>
+          <span id="lista-carteiras" class="row" style="gap:6px;"></span>
+          <input id="nova-carteira-nome" placeholder="Nome da nova carteira" maxlength="120" style="width:220px;" />
+          <button type="button" onclick="criarCarteira()">Criar carteira</button>
+          <span id="msg-carteiras" class="msg"></span>
+        </div>
+        <div class="row" style="margin-top:10px; align-items:center;">
+          <span class="muted">Clientes escolhidos:</span>
+          <select id="destino-carteira" style="width:240px;"></select>
+          <button type="button" onclick="enviarSelecionados()">Enviar para a carteira</button>
+          <button type="button" onclick="removerSelecionados()">Remover da carteira</button>
+        </div>
         <div class="row" style="margin-top:14px;">
+          <select id="filtro-carteira-cliente" style="width:240px;" onchange="carregarClientes()">
+            <option value="">Todas as carteiras</option>
+          </select>
           <select id="filtro-status-cliente" style="width:200px;" onchange="carregarClientes()">
             <option value="">Todos os status</option><option>ATIVO</option><option>INATIVO</option><option>ARQUIVADO</option>
           </select>
@@ -87,7 +103,7 @@
         </div>
         <div style="overflow-x:auto; margin-top:10px;">
           <table>
-            <thead><tr><th>Nome</th><th>Documento</th><th>Contato</th><th>Origem</th><th>Score/Risco</th><th>Cadastro</th><th>Status</th></tr></thead>
+            <thead><tr><th></th><th>Nome</th><th>Carteira</th><th>Documento</th><th>Contato</th><th>Origem</th><th>Score/Risco</th><th>Cadastro</th><th>Status</th></tr></thead>
             <tbody id="tabela-clientes"></tbody>
           </table>
         </div>
@@ -287,6 +303,87 @@
       if (isNaN(d)) return '—';
       return d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
     }
+    let carteirasCache = [];
+    async function carregarCarteiras() {
+      const d = await api('/api/planejamento/carteiras');
+      carteirasCache = d.carteiras || [];
+      document.getElementById('lista-carteiras').innerHTML =
+        carteirasCache.map(ct => `<span class="badge badge-grey">${escapar(ct.nome)} (${ct.total}) <a href="#" title="Excluir carteira" onclick="excluirCarteira(${ct.id},'${escapar(ct.nome).replace(/'/g,"")}');return false;">✕</a></span>`).join('')
+        + `<span class="badge badge-grey">Sem carteira (${d.sem_carteira ?? 0})</span>`;
+      const filtro = document.getElementById('filtro-carteira-cliente');
+      const atual = filtro.value;
+      filtro.innerHTML = '<option value="">Todas as carteiras</option>'
+        + carteirasCache.map(ct => `<option value="${ct.id}">${escapar(ct.nome)} (${ct.total})</option>`).join('')
+        + `<option value="sem">Sem carteira (${d.sem_carteira ?? 0})</option>`;
+      filtro.value = atual;
+      document.getElementById('destino-carteira').innerHTML =
+        carteirasCache.map(ct => `<option value="${ct.id}">${escapar(ct.nome)}</option>`).join('')
+        || '<option value="">Crie uma carteira primeiro</option>';
+    }
+    async function criarCarteira() {
+      const nome = document.getElementById('nova-carteira-nome').value.trim();
+      const msg = document.getElementById('msg-carteiras');
+      if (!nome) { msg.textContent = 'Informe o nome da carteira.'; return; }
+      try {
+        await api('/api/planejamento/carteiras', 'POST', { nome });
+        document.getElementById('nova-carteira-nome').value = '';
+        msg.textContent = 'Carteira criada. Escolha os clientes e envie.';
+        await carregarCarteiras(); await carregarClientes();
+      } catch (e) { msg.textContent = e.message; }
+    }
+    function selecionados() {
+      return [...document.querySelectorAll('.sel-cliente:checked')].map(x => Number(x.value));
+    }
+    async function enviarSelecionados() {
+      const ids = selecionados();
+      const destino = document.getElementById('destino-carteira').value;
+      const msg = document.getElementById('msg-carteiras');
+      if (!ids.length) { msg.textContent = 'Escolha pelo menos um cliente.'; return; }
+      if (!destino) { msg.textContent = 'Crie uma carteira primeiro.'; return; }
+      try {
+        const d = await api('/api/planejamento/carteiras/clientes', 'POST', { carteira_id: Number(destino), cliente_ids: ids });
+        msg.textContent = d.afetados + ' cliente(s) enviado(s) para a carteira.';
+        await carregarCarteiras(); await carregarClientes();
+      } catch (e) { msg.textContent = e.message; }
+    }
+    async function removerSelecionados() {
+      const ids = selecionados();
+      const msg = document.getElementById('msg-carteiras');
+      if (!ids.length) { msg.textContent = 'Escolha pelo menos um cliente.'; return; }
+      try {
+        const d = await api('/api/planejamento/carteiras/clientes', 'POST', { carteira_id: null, cliente_ids: ids });
+        msg.textContent = d.afetados + ' cliente(s) removido(s) da carteira.';
+        await carregarCarteiras(); await carregarClientes();
+      } catch (e) { msg.textContent = e.message; }
+    }
+    async function excluirCarteira(id, nome) {
+      const senha = await pedirSenha('Excluir a carteira "' + nome + '"? Os clientes não são apagados, voltam a ficar sem carteira.');
+      if (!senha) return;
+      const msg = document.getElementById('msg-carteiras');
+      try {
+        await api('/api/planejamento/carteiras/' + id, 'DELETE', null, { 'X-Confirm-Password': senha });
+        msg.textContent = 'Carteira excluída. Clientes mantidos, sem carteira.';
+        await carregarCarteiras(); await carregarClientes();
+      } catch (e) { msg.textContent = e.message; }
+    }
+    function pedirSenha(texto) {
+      return new Promise(resolve => {
+        const fundo = document.createElement('div');
+        fundo.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:9999;';
+        fundo.innerHTML = `<div style="background:#fff;color:#111;border-radius:12px;padding:20px;max-width:380px;width:92%;">
+          <p style="margin-top:0;">${escapar(texto)}</p>
+          <label>Confirme sua senha <input type="password" id="senha-modal" style="width:100%;" /></label>
+          <div class="row" style="margin-top:14px;justify-content:flex-end;gap:8px;">
+            <button type="button" id="senha-cancelar">Cancelar</button>
+            <button type="button" id="senha-ok">Confirmar</button>
+          </div></div>`;
+        document.body.appendChild(fundo);
+        const fechar = v => { fundo.remove(); resolve(v); };
+        fundo.querySelector('#senha-cancelar').onclick = () => fechar(null);
+        fundo.querySelector('#senha-ok').onclick = () => fechar(fundo.querySelector('#senha-modal').value || null);
+        fundo.querySelector('#senha-modal').focus();
+      });
+    }
     async function carregarClientes() {
       const busca = document.getElementById('busca').value.trim();
       const status = document.getElementById('filtro-status-cliente').value;
@@ -296,6 +393,8 @@
       if (busca) qs.set('busca', busca);
       if (status) qs.set('status', status);
       if (origem) qs.set('origem', origem);
+      const carteira = document.getElementById('filtro-carteira-cliente').value;
+      if (carteira) qs.set('carteira_id', carteira);
       const d = await api('/api/planejamento/carteira-clientes' + (qs.toString() ? '?' + qs.toString() : ''));
       if (Array.isArray(d.origens)) {
         const total = d.origens.reduce((a,o)=>a+(o.total||0),0);
@@ -304,15 +403,17 @@
       }
       document.getElementById('msg-carteira').textContent = (d.total ?? d.clientes.length) + ' cliente(s)';
       document.getElementById('tabela-clientes').innerHTML = d.clientes.map(c => `
-        <tr class="cliente-linha ${c.id === clienteId ? 'sel' : ''}" onclick="abrirCliente(${c.id})">
-          <td><strong>${escapar(c.nome)}</strong><br><span class="muted">${escapar(c.tipo_pessoa || '')}</span></td>
+        <tr class="cliente-linha ${c.id === clienteId ? 'sel' : ''}">
+          <td><input type="checkbox" class="sel-cliente" value="${c.id}" /></td>
+          <td onclick="abrirCliente(${c.id})"><strong>${escapar(c.nome)}</strong><br><span class="muted">${escapar(c.tipo_pessoa || '')}</span></td>
+          <td>${c.carteira_nome ? `<span class="badge badge-green">${escapar(c.carteira_nome)}</span>` : '<span class="muted">Sem carteira</span>'}</td>
           <td>${escapar(c.documento || '—')}</td>
           <td>${escapar(c.email || '—')}<br><span class="muted">${escapar(c.whatsapp || c.telefone || '—')}</span></td>
           <td><span class="badge ${String(c.origem||'').trim().toUpperCase()==='WHATSAPP' ? 'badge-green' : 'badge-grey'}">${escapar(rotuloOrigemCliente(c.origem))}</span></td>
           <td>${c.score != null ? escapar(c.score) : '—'}${c.risco ? `<br><span class="muted">${escapar(c.risco)}</span>` : ''}</td>
           <td>${escapar(fmtDataSP(c.cadastrado_em))}</td>
           <td><span class="badge ${c.status === 'ATIVO' ? 'badge-green' : 'badge-grey'}">${escapar(c.status || '')}</span></td>
-        </tr>`).join('') || '<tr><td colspan="7" class="muted">Nenhum cliente na carteira.</td></tr>';
+        </tr>`).join('') || '<tr><td colspan="9" class="muted">Nenhum cliente na carteira.</td></tr>';
     }
 
     function novoCliente() {
@@ -732,6 +833,7 @@
       }
       document.getElementById('conteudo').style.display = 'grid';
       try {
+        await carregarCarteiras();
         await carregarClientes();
         await carregarLeads();
       } catch (e) {
