@@ -32,7 +32,7 @@ class Usuario(db.Model):
     nome = db.Column(db.String(120), nullable=False)
     email = db.Column(db.String(160), unique=True, nullable=False, index=True)
     senha_hash = db.Column(db.String(255), nullable=False)
-    perfil = db.Column(db.String(30), nullable=False, default="ADMIN_CLIENTE")  # SUPERADMIN, CONSULTOR, ADMIN_CLIENTE, GESTOR
+    perfil = db.Column(db.String(30), nullable=False, default="CLIENTE")  # SUPERADMIN, CONSULTOR, ADMIN_CLIENTE, GESTOR, CLIENTE (padrão seguro)
     ativo = db.Column(db.Boolean, default=True)
     criado_em = db.Column(db.DateTime, default=datetime.utcnow)
 

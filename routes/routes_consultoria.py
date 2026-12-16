@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import os
 import re
 from functools import wraps
@@ -664,6 +666,107 @@ def admin_carteira_360():
 # ============================================================================
 # CONSULTA DE PARCEIRO (BANCO) — POSIÇÃO DO CLIENTE PELO NÚMERO DA CONTA
 # ============================================================================
+# Autenticação obrigatória por chave de integração: o parceiro envia
+# "X-API-Key: <chave>" (ou "Authorization: Bearer <chave>"). As chaves
+# válidas ficam SÓ no ambiente do servidor, em EDRAS_PARCEIRO_API_KEYS
+# (uma ou mais, separadas por vírgula, cada uma com 32+ caracteres —
+# várias permitem rotação sem parar o parceiro). Sem a variável, o
+# endpoint responde 503 (integração desligada, falha fechado); sem
+# chave ou com chave inválida, 401 limpo, sem revelar se a conta
+# existe. Comparação em tempo constante; a chave nunca é registrada.
+# TODA consulta (aceita, negada, não encontrada ou com erro) é gravada
+# em public.parceiro_consultas_auditoria (DDL espelhado em
+# sql/14-parceiro-consultas-auditoria.sql): quando, número consultado,
+# resultado, IP e impressão digital da chave (SHA-256 truncado, não a
+# chave). Se a auditoria falhar, nenhum dado é entregue (503).
+# Tentativas com chave inválida também têm teto por IP (429).
+
+_MENSAGENS_PARCEIRO = {
+    "sem_chave": {
+        "pt": "Chave de integração ausente ou inválida.",
+        "en": "Missing or invalid integration key.",
+        "es": "Clave de integración ausente o no válida.",
+    },
+    "nao_configurado": {
+        "pt": "Integração de parceiro não configurada.",
+        "en": "Partner integration is not configured.",
+        "es": "Integración de socio no configurada.",
+    },
+    "nao_encontrado": {
+        "pt": "Cliente não encontrado.",
+        "en": "Client not found.",
+        "es": "Cliente no encontrado.",
+    },
+    "erro": {
+        "pt": "Não foi possível concluir a consulta. Tente novamente mais tarde.",
+        "en": "The query could not be completed. Try again later.",
+        "es": "No fue posible completar la consulta. Inténtelo de nuevo más tarde.",
+    },
+    "muitas_tentativas": {
+        "pt": "Muitas tentativas. Aguarde alguns minutos e tente novamente.",
+        "en": "Too many attempts. Wait a few minutes and try again.",
+        "es": "Demasiados intentos. Espere unos minutos e inténtelo de nuevo.",
+    },
+}
+
+
+def _resposta_parceiro(chave_msg, status):
+    mensagens = _MENSAGENS_PARCEIRO[chave_msg]
+    return jsonify({"erro": mensagens["pt"], "mensagens": mensagens}), status
+
+
+def _chaves_parceiro_configuradas():
+    bruto = os.getenv("EDRAS_PARCEIRO_API_KEYS", "")
+    return [c.strip() for c in bruto.split(",") if len(c.strip()) >= 32]
+
+
+def _chave_parceiro_apresentada():
+    chave = (request.headers.get("X-API-Key") or "").strip()
+    if chave:
+        return chave
+    auth = request.headers.get("Authorization", "")
+    if auth.startswith("Bearer "):
+        return auth.split(" ", 1)[1].strip()
+    return ""
+
+
+def _impressao_chave(chave):
+    if not chave:
+        return None
+    return hashlib.sha256(chave.encode("utf-8")).hexdigest()[:12]
+
+
+def _auditar_consulta_parceiro(numero, resultado, impressao):
+    """Grava a auditoria; levanta exceção se não conseguir gravar."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS public.parceiro_consultas_auditoria (
+                    id BIGSERIAL PRIMARY KEY,
+                    consultado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    numero_conta TEXT,
+                    resultado TEXT NOT NULL,
+                    ip TEXT,
+                    chave_impressao TEXT
+                )""")
+            cur.execute(
+                "INSERT INTO public.parceiro_consultas_auditoria "
+                "(numero_conta, resultado, ip, chave_impressao) "
+                "VALUES (%s, %s, %s, %s)",
+                ((numero or "")[:128] or None, resultado,
+                 request.remote_addr, impressao),
+            )
+        conn.commit()
+
+
+def _auditar_melhor_esforco(numero, resultado, impressao):
+    try:
+        _auditar_consulta_parceiro(numero, resultado, impressao)
+    except Exception as e:
+        current_app.logger.warning(
+            "parceiro: auditoria não gravada (%s): %s", resultado, e)
+
+
 @consultoria_bp.route("/api/parceiro/cliente/<numero>", methods=["GET"])
 def parceiro_consultar_cliente(numero):
     """Consulta de parceiro (banco) pela posição do cliente — por número.
@@ -671,29 +774,53 @@ def parceiro_consultar_cliente(numero):
     O número é o identificador da conta do cliente no EDRAS (o
     ``empresa_id``) — nunca um número inventado. O cliente baixa o
     relatório 360 e o encaminha ao banco com esse número; o banco
-    parceiro consulta aqui a posição (nível de confiança + score) sem
-    receber valores financeiros, documentos ou dados sensíveis.
-
-    Sem autenticação de parceiro nesta versão — o número (UUID) não é
-    adivinhável. Antes do uso em produção com bancos reais, exigir
-    chave de API do parceiro (TODO) e registrar a consulta em auditoria.
+    parceiro, com a chave de integração, consulta aqui a posição
+    (nível de confiança + score) sem receber valores financeiros,
+    documentos ou dados sensíveis. Cada consulta é auditada.
     """
+    from services.login_seguranca import (
+        parceiro_registrar_falha, parceiro_segundos_bloqueio)
     numero = (numero or "").strip()
-    if not numero:
-        return jsonify({"erro": "Informe o número da conta do cliente."}), 400
+    ip_cliente = request.remote_addr or "sem-ip"
+    espera = parceiro_segundos_bloqueio(ip_cliente)
+    if espera:
+        resp, status = _resposta_parceiro("muitas_tentativas", 429)
+        resp.headers["Retry-After"] = str(espera)
+        return resp, status
+    configuradas = _chaves_parceiro_configuradas()
+    apresentada = _chave_parceiro_apresentada()
+    impressao = _impressao_chave(apresentada)
+    if not configuradas:
+        _auditar_melhor_esforco(numero, "NAO_CONFIGURADO", impressao)
+        return _resposta_parceiro("nao_configurado", 503)
+    valida = bool(apresentada) and any(
+        hmac.compare_digest(apresentada, chave) for chave in configuradas)
+    if not valida:
+        parceiro_registrar_falha(ip_cliente)
+        _auditar_melhor_esforco(numero, "NEGADO_CHAVE_INVALIDA", impressao)
+        resp, status = _resposta_parceiro("sem_chave", 401)
+        resp.headers["WWW-Authenticate"] = 'ApiKey realm="EDRAS 360 parceiro"'
+        return resp, status
+    if not numero or len(numero) > 128:
+        _auditar_melhor_esforco(numero, "NUMERO_INVALIDO", impressao)
+        return _resposta_parceiro("nao_encontrado", 404)
     try:
         with get_db() as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT to_regclass('public.empresas') AS reg")
                 if not cur.fetchone()["reg"]:
-                    return jsonify({"erro": "Cliente não encontrado."}), 404
+                    _auditar_consulta_parceiro(
+                        numero, "NAO_ENCONTRADO", impressao)
+                    return _resposta_parceiro("nao_encontrado", 404)
                 cur.execute(
                     "SELECT * FROM public.empresas WHERE id::text = %s LIMIT 1",
                     (numero,),
                 )
                 emp = cur.fetchone()
                 if not emp:
-                    return jsonify({"erro": "Cliente não encontrado."}), 404
+                    _auditar_consulta_parceiro(
+                        numero, "NAO_ENCONTRADO", impressao)
+                    return _resposta_parceiro("nao_encontrado", 404)
             engine = DiagnosticoEngine(
                 conn, str(emp["id"]), "2026-09-01",
                 datetime.now().strftime("%Y-%m-%d"),
@@ -701,7 +828,7 @@ def parceiro_consultar_cliente(numero):
             resultado = engine.executar_diagnostico_360()
             nivel = resultado.get("nivel_confianca") or {}
             fontes = nivel.get("fontes") or {}
-            return jsonify({
+            corpo = {
                 "numero": str(emp["id"]),
                 "empresa": emp.get("nome") or emp.get("razao_social"),
                 "nivel_confianca": nivel.get("nivel", "BRONZE"),
@@ -713,6 +840,12 @@ def parceiro_consultar_cliente(numero):
                     for chave, valor in fontes.items()
                 },
                 "atualizado_em": datetime.now(timezone.utc).isoformat(),
-            }), 200
+            }
+        # Auditoria ANTES de entregar: se não gravar, não entrega.
+        _auditar_consulta_parceiro(numero, "OK", impressao)
+        return jsonify(corpo), 200
     except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+        current_app.logger.exception(
+            "parceiro: consulta falhou para o número informado")
+        _auditar_melhor_esforco(numero, "ERRO", impressao)
+        return _resposta_parceiro("erro", 503)

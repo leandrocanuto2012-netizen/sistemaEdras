@@ -436,7 +436,7 @@ def _ctx_usuario():
             "usuario_id": session.get("usuario_id"),
             "empresa_id": session.get("empresa_id"),
             "email": session.get("email"),
-            "role": session.get("role"),
+            "role": session.get("role") or "CLIENTE",
         }
     return ctx
 

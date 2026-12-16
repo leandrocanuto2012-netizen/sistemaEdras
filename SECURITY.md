@@ -67,7 +67,18 @@ Em alto nível, o EDRAS 360 adota:
 - **Auditoria** de eventos de 2FA, integrações e ações administrativas
   relevantes.
 - **Segredos só por ambiente** e **HTTPS** no ambiente oficial de
-  hospedagem.
+  hospedagem. A chave de sessão (`SECRET_KEY`) não tem valor padrão no
+  código: sem ela configurada no ambiente, o sistema não sobe.
+- **Papel padrão mínimo**: usuário sem papel registrado entra como
+  cliente, nunca como administrador.
+- **Limite de tentativas no login por senha** por IP e por conta, com
+  bloqueio temporário após falhas repetidas.
+- **Consulta de parceiro autenticada**: a posição do cliente pelo
+  número da conta exige chave de integração válida e cada consulta é
+  registrada em auditoria.
+- **Cabeçalhos de segurança** (CSP, HSTS em HTTPS, anti-frame,
+  `nosniff`, política de referrer e de permissões) e **erros internos
+  sem detalhe** ao usuário — o detalhe fica só no log do servidor.
 
 ## Fora do escopo
 

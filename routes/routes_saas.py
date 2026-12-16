@@ -141,7 +141,8 @@ def _sessao_ctx():
         "usuario_id": session.get("usuario_id"),
         "empresa_id": session.get("empresa_id"),
         "email": session.get("email"),
-        "role": session.get("role"),
+        # Sessão sem papel é CLIENTE — nunca administrador.
+        "role": session.get("role") or "CLIENTE",
     }
 
 
@@ -639,6 +640,19 @@ def login_saas():
         return jsonify(corpo), status
     if not email or not senha:
         return jsonify({"ok": False, "erro": "Informe e-mail e senha."}), 400
+    # Rate limit por IP/conta (mesmo limitador do /api/login): força
+    # bruta trava com bloqueio temporário e mensagem limpa.
+    from services.login_seguranca import (
+        MENSAGEM_BLOQUEIO, MENSAGENS_BLOQUEIO, login_registrar_falha,
+        login_registrar_sucesso, login_segundos_bloqueio, senha_confere)
+    ip_cliente = request.remote_addr or "sem-ip"
+    espera = login_segundos_bloqueio(ip_cliente, email)
+    if espera:
+        resp = jsonify({"ok": False, "erro": MENSAGEM_BLOQUEIO,
+                        "mensagens": MENSAGENS_BLOQUEIO,
+                        "retry_after": espera})
+        resp.headers["Retry-After"] = str(espera)
+        return resp, 429
     try:
         with get_db() as conn, conn.cursor() as cur:
             cur.execute(
@@ -647,19 +661,21 @@ def login_saas():
             )
             user_row = cur.fetchone()
     except Exception as e:
-        return jsonify({"ok": False, "erro": str(e)}), 503
+        # Detalhe só no log; ao usuário, mensagem genérica.
+        current_app.logger.warning("login SaaS: falha ao consultar banco: %s", e)
+        return jsonify({"ok": False, "erro": "Não foi possível validar o acesso. Tente novamente mais tarde."}), 503
     senha_hash = (user_row or {}).get("senha_hash") or ""
     ativo = (user_row or {}).get("ativo")
-    if not user_row or ativo is False or not senha_hash:
+    # Hash fictício quando a conta não existe: mesmo tempo, mesmo erro.
+    senha_ok = senha_confere(senha_hash, senha)
+    if not user_row or ativo is False or not senha_hash or not senha_ok:
+        login_registrar_falha(ip_cliente, email)
         return jsonify({"ok": False, "erro": "E-mail ou senha inválidos."}), 401
-    try:
-        senha_ok = check_password_hash(senha_hash, senha)
-    except Exception:
-        senha_ok = False
-    if not senha_ok:
-        return jsonify({"ok": False, "erro": "E-mail ou senha inválidos."}), 401
+    login_registrar_sucesso(ip_cliente, email)
 
-    role = user_row.get("role") or user_row.get("perfil") or "ADMIN_CLIENTE"
+    # Sem role/perfil no banco o papel é CLIENTE — nunca ADMIN nem
+    # ADMIN_CLIENTE (responsável da empresa só com papel gravado).
+    role = user_row.get("role") or user_row.get("perfil") or "CLIENTE"
     # Verificação em 2 etapas (mesma regra do /api/login): senha certa
     # de quem ativou NÃO cria sessão — desafio pendente pede o código.
     # Exigência vencida sem 2FA: sessão restrita à tela de ativação.
@@ -755,10 +771,12 @@ def status_sessao():
                 except Exception:
                     nivel_confianca = None
     except Exception as e:
-        return jsonify({"autenticado": False, "erro": str(e)}), 503
+        current_app.logger.warning("sessao SaaS: falha ao consultar banco: %s", e)
+        return jsonify({"autenticado": False, "erro": "Não foi possível validar o acesso. Tente novamente mais tarde."}), 503
     if not user_row:
         return jsonify({"autenticado": False}), 200
-    role = user_row.get("role") or user_row.get("perfil") or ctx["role"] or "ADMIN_CLIENTE"
+    role = (user_row.get("role") or user_row.get("perfil")
+            or ctx["role"] or "CLIENTE")
     return jsonify({
         "autenticado": True,
         "usuario": {

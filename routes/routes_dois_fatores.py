@@ -142,7 +142,7 @@ def login_required_api(fn):
             "usuario_id": session.get("usuario_id"),
             "empresa_id": session.get("empresa_id"),
             "email": session.get("email"),
-            "role": session.get("role"),
+            "role": session.get("role") or "CLIENTE",
         }
         return fn(*args, **kwargs)
     return wrapper

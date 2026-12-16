@@ -17,3 +17,8 @@ services:
         sync: false
       - key: PAGAMENTO_WEBHOOK_SECRET
         sync: false
+      # Chave(s) de integração do parceiro (banco): preencher no
+      # Render com valor longo e aleatório; sem ela a consulta de
+      # parceiro responde 503 (desligada).
+      - key: EDRAS_PARCEIRO_API_KEYS
+        sync: false

@@ -1,10 +1,12 @@
 import base64
+import hashlib
+import json
 import os
 import secrets
 from datetime import timedelta
 from functools import wraps
 from flask import Flask, request, jsonify, session, send_from_directory
-from werkzeug.security import check_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
 from dotenv import load_dotenv
 import psycopg
 from psycopg.rows import dict_row
@@ -13,7 +15,38 @@ load_dotenv()
 
 app = Flask(__name__, static_folder="static", static_url_path="/static")
 
-app.secret_key = os.getenv("SECRET_KEY", "edras-saas-prod-secret-key-2026-fixed")
+# SECRET_KEY SEM fallback no código (falha fechado): a chave assina a
+# sessão — um valor fixo conhecido permitiria forjar sessão de qualquer
+# usuário, inclusive administrador. Sem a variável (ou com o antigo
+# valor fixo/placeholder), o app NÃO sobe e o log diz exatamente o que
+# conferir no Render (Environment -> SECRET_KEY, valor longo e
+# aleatório; o render.yaml já pede generateValue). Quem já tem a
+# variável configurada não é afetado.
+_SECRET_KEY = (os.getenv("SECRET_KEY") or "").strip()
+# SHA-256 do antigo fallback fixo que existia no código (não republicar
+# o valor): se ele estiver no ambiente, é tratado como não configurado.
+_DIGEST_FALLBACK_ANTIGO = (
+    "d849cca54b12833a171c3acbbd8a6d954340166e5b8ab293063fce5e7827f576")
+if (not _SECRET_KEY
+        or hashlib.sha256(_SECRET_KEY.encode("utf-8")).hexdigest()
+        == _DIGEST_FALLBACK_ANTIGO
+        or _SECRET_KEY.lower().startswith(("troque", "change-me", "changeme"))):
+    raise RuntimeError(
+        "SECRET_KEY não configurada (ou com valor fixo/placeholder). "
+        "Defina SECRET_KEY nas variáveis de ambiente do Render "
+        "(Environment) com um valor longo e aleatório e reinicie o "
+        "serviço. Sem ela o EDRAS 360 não sobe, por segurança.")
+app.secret_key = _SECRET_KEY
+if len(_SECRET_KEY) < 32:
+    app.logger.warning(
+        "SECRET_KEY curta (menos de 32 caracteres): troque por um valor "
+        "longo e aleatório no Render; trocar invalida as sessões atuais.")
+
+# Atrás do proxy do Render, confiar em UM salto de X-Forwarded-For/
+# Proto para o IP real do cliente (rate limit/auditoria) e para saber
+# que a requisição é HTTPS. Fora do Render, nenhum header é confiável.
+if os.getenv("RENDER"):
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
@@ -33,8 +66,78 @@ def get_db():
     return psycopg.connect(DATABASE_URL, row_factory=dict_row)
 
 
+# CSP compatível com as telas atuais: elas usam script/style inline e
+# handlers inline, e o painel carrega Chart.js do cdn.jsdelivr.net —
+# por isso 'unsafe-inline' em script/style (retirar exige refatorar as
+# telas). Mesmo assim a política trava o resto: nada de objeto/embed,
+# base/form só na própria origem, conexão só na própria origem,
+# imagem/fonte/mídia só próprias ou data:/blob: e ninguém emoldura o
+# EDRAS fora da própria origem.
+_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "media-src 'self' data: blob:; "
+    "worker-src 'self'; "
+    "manifest-src 'self'; "
+    "frame-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'self'"
+)
+
+MENSAGEM_ERRO_INTERNO = "Erro interno. Tente novamente mais tarde."
+
+
+def _aplicar_headers_seguranca(response):
+    response.headers.setdefault("Content-Security-Policy", _CSP)
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault(
+        "Referrer-Policy", "strict-origin-when-cross-origin")
+    # Microfone só na própria origem (reconhecimento de voz); câmera,
+    # localização, pagamento e sensores desligados.
+    response.headers.setdefault(
+        "Permissions-Policy",
+        "accelerometer=(), camera=(), geolocation=(), gyroscope=(), "
+        "magnetometer=(), microphone=(self), payment=(), usb=()")
+    if request.is_secure or os.getenv("RENDER"):
+        response.headers.setdefault(
+            "Strict-Transport-Security",
+            "max-age=31536000; includeSubDomains")
+    return response
+
+
 @app.after_request
 def adicionar_headers_cors(response):
+    # Erro 500 nunca leva detalhe interno ao usuário (nem SQL, nem
+    # caminho de arquivo, nem mensagem de exceção): o corpo original
+    # vai só para o log do servidor e a resposta vira a mensagem
+    # genérica. Vale para TODAS as rotas/blueprints, inclusive as que
+    # ainda retornam str(e) com 500.
+    if response.status_code == 500:
+        try:
+            detalhe = response.get_data(as_text=True)[:2000]
+        except Exception:
+            detalhe = "<corpo ilegível>"
+        app.logger.error(
+            "erro interno 500 em %s %s: %s",
+            request.method, request.path, detalhe)
+        if request.path.startswith("/api/"):
+            response.set_data(json.dumps(
+                {"erro": MENSAGEM_ERRO_INTERNO}, ensure_ascii=False))
+            response.content_type = "application/json; charset=utf-8"
+        else:
+            response.set_data(
+                "<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\">"
+                "<title>EDRAS 360</title><p>" + MENSAGEM_ERRO_INTERNO + "</p>")
+            response.content_type = "text/html; charset=utf-8"
+        response.headers.pop("Content-Length", None)
+    _aplicar_headers_seguranca(response)
     # CORS restrito: o front é servido pela mesma origem, então nenhum
     # cabeçalho é necessário para ele. Origens externas só entram quando
     # listadas em ALLOWED_ORIGINS (ex.: o site público em outro domínio).
@@ -317,10 +420,12 @@ def erro_405(e):
 
 @app.errorhandler(500)
 def erro_500(e):
+    # Detalhe só no log do servidor; ao usuário, sempre o genérico.
+    app.logger.exception("erro interno em %s", request.path)
     if request.path.startswith("/api/"):
-        app.logger.warning(f"erro interno em {request.path}: {e}")
-        return jsonify({"erro": "Erro interno. Tente novamente mais tarde."}), 500
-    return e
+        return jsonify({"erro": MENSAGEM_ERRO_INTERNO}), 500
+    return ("<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\">"
+            "<title>EDRAS 360</title><p>" + MENSAGEM_ERRO_INTERNO + "</p>"), 500
 
 
 @app.route("/api/login", methods=["POST", "OPTIONS"])
@@ -342,6 +447,21 @@ def api_login():
     if not email or not senha:
         return jsonify({"erro": "Informe e-mail e senha."}), 400
 
+    # Rate limit por IP/conta: força bruta trava com bloqueio
+    # temporário e mensagem limpa (Retry-After), sem revelar se a
+    # conta existe.
+    from services.login_seguranca import (
+        MENSAGEM_BLOQUEIO, MENSAGENS_BLOQUEIO, login_registrar_falha,
+        login_registrar_sucesso, login_segundos_bloqueio, senha_confere)
+    ip_cliente = request.remote_addr or "sem-ip"
+    espera = login_segundos_bloqueio(ip_cliente, email)
+    if espera:
+        resp = jsonify({"erro": MENSAGEM_BLOQUEIO,
+                        "mensagens": MENSAGENS_BLOQUEIO,
+                        "retry_after": espera})
+        resp.headers["Retry-After"] = str(espera)
+        return resp, 429
+
     # Login genérico: vale para qualquer empresa e perfil — a senha é sempre
     # conferida contra o hash gravado no banco. Sem usuário, sem hash ou com
     # senha errada, não há sessão nem token (erro genérico, sem dizer o quê).
@@ -358,13 +478,13 @@ def api_login():
 
     senha_hash = (user_row or {}).get("senha_hash") or ""
     ativo = (user_row or {}).get("ativo")
+    # senha_confere confere contra hash fictício quando a conta não
+    # existe/não tem hash: mesmo tempo, mesmo erro genérico.
+    senha_ok = senha_confere(senha_hash, senha)
     if not user_row or ativo is False or not senha_hash:
+        login_registrar_falha(ip_cliente, email)
         return jsonify({"erro": "E-mail ou senha inválidos."}), 401
     usuario_id = str(user_row.get("id"))
-    try:
-        senha_ok = check_password_hash(senha_hash, senha)
-    except Exception:
-        senha_ok = False
     # Recuperação de senha: a senha temporária aprovada (hash guardado no
     # pedido, nunca o texto) vale como credencial alternativa enquanto o
     # pedido estiver APROVADO, sem uso e sem expirar — e o login devolve
@@ -382,10 +502,14 @@ def api_login():
         except Exception:
             troca_obrigatoria = False
         if not troca_obrigatoria:
+            login_registrar_falha(ip_cliente, email)
             return jsonify({"erro": "E-mail ou senha inválidos."}), 401
 
+    # Senha conferida: limpa os contadores de falha da conta.
+    login_registrar_sucesso(ip_cliente, email)
     empresa_id = str(user_row.get("empresa_id") or "")
-    role = user_row.get("role") or user_row.get("perfil") or "ADMIN"
+    # Sem role/perfil no banco o papel é CLIENTE — nunca ADMIN.
+    role = user_row.get("role") or user_row.get("perfil") or "CLIENTE"
 
     # Verificação em 2 etapas: senha certa de quem ativou NÃO cria
     # sessão nem token — nasce um desafio pendente e a tela pede o
