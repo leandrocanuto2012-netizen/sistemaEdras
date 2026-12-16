@@ -174,6 +174,42 @@
       <div id="resultado-ponte" style="margin-top:16px;"></div>
     </div>
 
+
+    <div class="card" id="card-movimentacoes-erp">
+      <h2 style="margin-top:0;">Relatório detalhado — movimentações do ERP</h2>
+      <p style="color:var(--muted); margin-top:0;">Movimentações do dia da empresa vinculada no LcA-ERP, espelhadas na hora pela ponte autorizada: quem movimentou, em qual módulo, o que fez e o valor quando houver. Nada fica gravado aqui; sem vínculo ou sem autorização no painel do LcA-ERP, nenhuma movimentação é exibida. Horários em America/Sao_Paulo.</p>
+      <p id="erro-movimentacoes" style="display:none; color:#b91c1c;"></p>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:end;">
+        <label style="flex:1 1 260px;">Empresa vinculada
+          <select id="mov-empresa-edras"><option value="">Carregando empresas…</option></select>
+        </label>
+        <label style="flex:0 1 180px;">Dia
+          <input id="mov-data" type="date" />
+        </label>
+        <button type="button" id="btn-movimentacoes" onclick="carregarMovimentacoesErp()">Carregar movimentações</button>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:end; margin-top:12px;">
+        <label style="flex:1 1 220px;">Pessoa
+          <select id="mov-pessoa" onchange="renderizarMovimentacoesErp()"><option value="">Todas as pessoas</option></select>
+        </label>
+        <label style="flex:1 1 220px;">Buscar pessoa
+          <input id="mov-pessoa-texto" type="text" placeholder="Nome da pessoa" oninput="renderizarMovimentacoesErp()" />
+        </label>
+        <label style="flex:1 1 220px;">Módulo
+          <select id="mov-modulo" onchange="renderizarMovimentacoesErp()"><option value="">Todos os módulos</option></select>
+        </label>
+        <label style="flex:0 1 200px;">Agrupar
+          <select id="mov-agrupar" onchange="renderizarMovimentacoesErp()">
+            <option value="">Sem agrupar</option>
+            <option value="modulo">Por módulo</option>
+            <option value="pessoa">Por pessoa</option>
+          </select>
+        </label>
+      </div>
+      <div id="mov-resumo" style="margin-top:14px;"></div>
+      <div id="mov-resultado" style="margin-top:12px;"></div>
+    </div>
+
     <div class="card">
       <h2 style="margin-top:0;">Visão de grupos</h2>
       <p style="color:var(--muted); margin-top:0;">Grupos de empresas do LcA-ERP, espelhados pela ponte: empresas membros, segmento e quantidade de diretores. Só estrutura — nenhum dado pessoal de diretor aparece aqui.</p>
@@ -294,6 +330,14 @@
           : '<option value="">Nenhuma empresa cadastrada</option>';
         if (atual) selVinculo.value = atual;
         mostrarVinculoAtual();
+      }
+      const selMov = document.getElementById('mov-empresa-edras');
+      if (selMov) {
+        const atualMov = selMov.value;
+        selMov.innerHTML = empresas.length
+          ? empresas.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.nome || c.id)}</option>`).join('')
+          : '<option value="">Nenhuma empresa cadastrada</option>';
+        if (atualMov) selMov.value = atualMov;
       }
       document.getElementById('total-empresas').textContent = empresas.length;
       document.getElementById('total-faturamento').textContent = formatarBRL(empresas.reduce((a, e) => a + (Number(e.faturamento_mensal) || 0), 0));
@@ -1042,7 +1086,148 @@
       }
     }
 
+
+    // Relatório detalhado — movimentações do ERP (espelho na hora,
+    // nada gravado aqui). Filtros de pessoa/módulo e contagens são
+    // calculados só do que o ERP devolveu para o dia escolhido.
+    let movimentacoesDia = [];
+
+    function hojeSaoPaulo() {
+      try {
+        return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo',
+          year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      } catch (e) { return new Date().toISOString().slice(0, 10); }
+    }
+
+    function horaMovimentacao(m) {
+      if (m.quando) {
+        const d = new Date(m.quando);
+        if (!isNaN(d)) return d.toLocaleTimeString('pt-BR',
+          { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      }
+      return m.hora || '—';
+    }
+
+    function preencherFiltroMov(id, valores, rotuloTodos) {
+      const sel = document.getElementById(id);
+      const atual = sel.value;
+      sel.innerHTML = `<option value="">${escHtml(rotuloTodos)}</option>`
+        + valores.map(v => `<option value="${escHtml(v)}">${escHtml(v)}</option>`).join('');
+      if (valores.includes(atual)) sel.value = atual;
+    }
+
+    function contagemMov(chave) {
+      const mapa = new Map();
+      for (const m of movimentacoesDia) {
+        const nome = m[chave] || '—';
+        mapa.set(nome, (mapa.get(nome) || 0) + 1);
+      }
+      return [...mapa.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    }
+
+    function renderizarMovimentacoesErp() {
+      const resumoEl = document.getElementById('mov-resumo');
+      const resultadoEl = document.getElementById('mov-resultado');
+      if (!resumoEl || !resultadoEl) return;
+      if (!movimentacoesDia.length) { resumoEl.innerHTML = ''; resultadoEl.innerHTML = ''; return; }
+      const porModulo = contagemMov('modulo');
+      const porPessoa = contagemMov('pessoa');
+      const linhasContagem = itens => itens.map(([nome, n]) =>
+        `<tr><td>${escHtml(nome)}</td><td style="text-align:right;"><strong>${n}</strong></td></tr>`).join('');
+      resumoEl.innerHTML = `
+        <p style="margin:0 0 10px;"><span>Movimentações no dia:</span> <strong>${movimentacoesDia.length}</strong></p>
+        <div class="grid-2">
+          <div><strong>Contagem por módulo</strong><table><tbody>${linhasContagem(porModulo)}</tbody></table></div>
+          <div><strong>Contagem por pessoa</strong><table><tbody>${linhasContagem(porPessoa)}</tbody></table></div>
+        </div>`;
+      const pessoaSel = document.getElementById('mov-pessoa').value;
+      const pessoaTexto = document.getElementById('mov-pessoa-texto').value.trim().toLowerCase();
+      const moduloSel = document.getElementById('mov-modulo').value;
+      const agrupar = document.getElementById('mov-agrupar').value;
+      let lista = movimentacoesDia.filter(m =>
+        (!pessoaSel || (m.pessoa || '') === pessoaSel)
+        && (!pessoaTexto || (m.pessoa || '').toLowerCase().includes(pessoaTexto))
+        && (!moduloSel || (m.modulo || '') === moduloSel));
+      if (!lista.length) {
+        resultadoEl.innerHTML = '<p style="color:var(--muted);">Nenhuma movimentação com esses filtros neste dia.</p>';
+        return;
+      }
+      if (agrupar) {
+        lista = [...lista].sort((a, b) =>
+          String(a[agrupar] || '').localeCompare(String(b[agrupar] || ''))
+          || horaMovimentacao(a).localeCompare(horaMovimentacao(b)));
+      }
+      let grupoAtual = null;
+      const linhas = lista.map(m => {
+        let cabecalho = '';
+        if (agrupar && (m[agrupar] || '—') !== grupoAtual) {
+          grupoAtual = m[agrupar] || '—';
+          const n = lista.filter(x => (x[agrupar] || '—') === grupoAtual).length;
+          cabecalho = `<tr><td colspan="5" style="background:#f1f5f9;"><strong>${escHtml(grupoAtual)}</strong> <span style="color:var(--muted);">(${n})</span></td></tr>`;
+        }
+        const acaoDescricao = [m.acao, m.descricao].filter(Boolean).join(' — ') || '—';
+        return cabecalho + `<tr>
+          <td>${escHtml(horaMovimentacao(m))}</td>
+          <td>${escHtml(m.pessoa || '—')}</td>
+          <td>${escHtml(m.modulo || '—')}</td>
+          <td>${escHtml(acaoDescricao)}</td>
+          <td style="text-align:right;">${m.valor === null || m.valor === undefined ? '—' : escHtml(formatarBRL(m.valor))}</td>
+        </tr>`;
+      }).join('');
+      resultadoEl.innerHTML = `
+        <p style="margin:0 0 8px;"><span>Exibindo</span> <strong>${lista.length}</strong> <span>de</span> <strong>${movimentacoesDia.length}</strong> <span>movimentações</span></p>
+        <table>
+          <thead><tr><th>Hora</th><th>Pessoa</th><th>Módulo</th><th>Ação / descrição</th><th style="text-align:right;">Valor</th></tr></thead>
+          <tbody>${linhas}</tbody>
+        </table>`;
+    }
+
+    async function carregarMovimentacoesErp() {
+      const erroEl = document.getElementById('erro-movimentacoes');
+      const resultadoEl = document.getElementById('mov-resultado');
+      const btn = document.getElementById('btn-movimentacoes');
+      const empresaId = document.getElementById('mov-empresa-edras').value;
+      const dataEl = document.getElementById('mov-data');
+      if (!dataEl.value) dataEl.value = hojeSaoPaulo();
+      erroEl.style.display = 'none';
+      erroEl.textContent = '';
+      if (!empresaId) {
+        erroEl.textContent = 'Informe a empresa vinculada para ver as movimentações.';
+        erroEl.style.display = 'block';
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = 'Carregando…';
+      try {
+        const r = await fetch(`/api/ponte-erp/movimentacoes?empresa_id=${encodeURIComponent(empresaId)}&data=${encodeURIComponent(dataEl.value)}`);
+        const d = await r.json().catch(() => ({}));
+        if (r.status === 401) throw new Error('Acesso restrito ao administrador. Entre como ADM em /entrar.');
+        if (!r.ok) throw new Error(d.erro || 'Não foi possível carregar as movimentações.');
+        movimentacoesDia = Array.isArray(d.movimentacoes) ? d.movimentacoes : [];
+        preencherFiltroMov('mov-pessoa',
+          [...new Set(movimentacoesDia.map(m => m.pessoa).filter(Boolean))].sort(), 'Todas as pessoas');
+        preencherFiltroMov('mov-modulo',
+          [...new Set(movimentacoesDia.map(m => m.modulo).filter(Boolean))].sort(), 'Todos os módulos');
+        if (!movimentacoesDia.length) {
+          document.getElementById('mov-resumo').innerHTML = '';
+          resultadoEl.innerHTML = '<p style="color:var(--muted);">Nenhuma movimentação registrada neste dia para esta empresa.</p>';
+          return;
+        }
+        renderizarMovimentacoesErp();
+      } catch (e) {
+        movimentacoesDia = [];
+        document.getElementById('mov-resumo').innerHTML = '';
+        resultadoEl.innerHTML = '';
+        erroEl.textContent = e.message;
+        erroEl.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Carregar movimentações';
+      }
+    }
+
     document.getElementById('vinculo-empresa-edras').addEventListener('change', mostrarVinculoAtual);
+    document.getElementById('mov-data').value = hojeSaoPaulo();
     atualizarSeloEcossistema();
     carregarCarteira();
     carregarRecuperacao();

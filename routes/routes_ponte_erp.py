@@ -73,6 +73,17 @@ Regras da rota de diagnóstico (GET /api/ponte-erp/diagnostico):
     avaliado é do ERP; aqui nada é enviado nem fingido. Sem opt-in
     ou após revogação, o ERP responde 403 e nenhum número (nem
     velho: diagnóstico não tem cache) é devolvido.
+
+Relatório detalhado de movimentações (GET /api/ponte-erp/movimentacoes,
+só admin): espelho na hora, por dia, das movimentações da empresa
+vinculada no LcA-ERP — GET {ERP_BASE_URL}/api/ponte-edras/movimentacoes
+?empresa_id=<código ERP>&data=YYYY-MM-DD com X-Ponte-Secret. Aceita
+empresa_id do EDRAS (resolve pelo vínculo ponte_erp_vinculos; sem
+vínculo = erro claro, sem chamar o ERP) ou o código numérico do ERP.
+403 = sem autorização no ERP, 401/503 = ponte desligada/não
+configurada. Nada é gravado no banco do EDRAS: a lista é sanitizada
+(só quando/hora/pessoa/módulo/ação/descrição/valor), devolvida ao
+console e descartada, como o diagnóstico.
 """
 
 import datetime
@@ -1718,3 +1729,219 @@ def grupos_ponte_erp():
             "codigo": "resposta_invalida",
         }), 502
     return jsonify(sanitizar_grupos(dados)), 200
+
+
+# ============================================================================
+# RELATÓRIO DETALHADO — movimentações do ERP por módulo/pessoa/dia.
+# Espelho na hora (como o diagnóstico): nada é gravado no EDRAS.
+# ============================================================================
+
+def _texto_mov(valor, limite):
+    return valor.strip()[:limite] if isinstance(valor, str) and valor.strip() else None
+
+
+def sanitizar_movimentacoes(bruto):
+    """Lista de movimentações do ERP, só os campos do contrato.
+
+    Contrato: movimentacoes:[{quando, hora, pessoa, modulo, acao,
+    descricao, valor}]. Item que não é dict é descartado; texto fora
+    de string vira None; valor só número válido (_num), senão None —
+    valor nunca inventado. Campo extra (ex.: dado pessoal além do
+    nome da pessoa que movimentou) é descartado.
+    """
+    if not isinstance(bruto, list):
+        return []
+    saida = []
+    for item in bruto[:2000]:
+        if not isinstance(item, dict):
+            continue
+        saida.append({
+            "quando": _texto_mov(item.get("quando"), 40),
+            "hora": _texto_mov(item.get("hora"), 20),
+            "pessoa": _texto_mov(item.get("pessoa"), 160),
+            "modulo": _texto_mov(item.get("modulo"), 80),
+            "acao": _texto_mov(item.get("acao"), 160),
+            "descricao": _texto_mov(item.get("descricao"), 500),
+            "valor": _num(item.get("valor")),
+        })
+    return saida
+
+
+def _sanitizar_fontes_mov(bruto):
+    """Fontes declaradas pelo ERP: só nome/módulo e contagem, se houver."""
+    if not isinstance(bruto, list):
+        return []
+    saida = []
+    for fonte in bruto[:50]:
+        if isinstance(fonte, str) and fonte.strip():
+            saida.append(fonte.strip()[:120])
+        elif isinstance(fonte, dict):
+            item = {}
+            for chave in ("nome", "modulo", "fonte"):
+                texto = _texto_mov(fonte.get(chave), 120)
+                if texto:
+                    item[chave] = texto
+            for chave in ("total", "qtd", "quantidade"):
+                numero = _inteiro_estrito(fonte.get(chave))
+                if numero is not None and numero >= 0:
+                    item[chave] = numero
+            if item:
+                saida.append(item)
+    return saida
+
+
+def _hoje_sao_paulo():
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+    except Exception:
+        return datetime.datetime.now(
+            datetime.timezone(datetime.timedelta(hours=-3))).date()
+
+
+@ponte_erp_bp.route("/api/ponte-erp/movimentacoes", methods=["GET", "OPTIONS"])
+@admin_required_api
+def movimentacoes_ponte_erp():
+    """Movimentações do dia da empresa vinculada, espelhadas do ERP.
+
+    GET ?empresa_id=<id do EDRAS ou código do LcA-ERP>&data=YYYY-MM-DD
+    (data opcional: padrão hoje em America/Sao_Paulo). Só admin.
+    Empresa do EDRAS sem vínculo = 404 sem_vinculo, sem chamar o ERP.
+    """
+    empresa_param = (request.args.get("empresa_id")
+                     or request.args.get("erp_empresa_id") or "").strip()
+    if not empresa_param:
+        return jsonify({
+            "erro": "Informe a empresa vinculada para ver as movimentações.",
+            "codigo": "empresa_id_invalido",
+        }), 400
+    data_param = (request.args.get("data") or "").strip()
+    if data_param:
+        ok, data_iso = _data_iso(data_param)
+        if not ok:
+            return jsonify({
+                "erro": "Informe o dia no formato AAAA-MM-DD.",
+                "codigo": "data_invalida",
+            }), 400
+    else:
+        data_iso = _hoje_sao_paulo().isoformat()
+
+    if re.fullmatch(r"[0-9]+", empresa_param):
+        if int(empresa_param) <= 0:
+            return jsonify({
+                "erro": "Informe a empresa vinculada para ver as movimentações.",
+                "codigo": "empresa_id_invalido",
+            }), 400
+        erp_empresa_id = int(empresa_param)
+    else:
+        try:
+            with _get_db() as conn, conn.cursor() as cur:
+                erp_empresa_id = _vinculo_da_empresa(cur, empresa_param)
+                conn.commit()
+        except Exception as e:
+            current_app.logger.warning(
+                f"ponte-erp movimentacoes vinculo: {e}")
+            return jsonify({
+                "erro": "Não foi possível consultar o vínculo da empresa agora.",
+                "codigo": "vinculo_indisponivel",
+            }), 503
+        if not erp_empresa_id:
+            return jsonify({
+                "erro": "Esta empresa ainda não está vinculada a uma empresa "
+                        "do LcA-ERP. Vincule no card da ponte para ver as "
+                        "movimentações.",
+                "codigo": "sem_vinculo",
+            }), 404
+
+    segredo = os.getenv("PONTE_EDRAS_SECRET", "").strip()
+    if not segredo:
+        return jsonify({
+            "erro": "A ponte com o LcA-ERP está desligada: falta configurar "
+                    "PONTE_EDRAS_SECRET no EDRAS 360° (mesmo segredo nos dois sistemas).",
+            "codigo": "ponte_desligada",
+        }), 503
+    base = (os.getenv("ERP_BASE_URL") or ERP_BASE_URL_PADRAO).strip().rstrip("/")
+    try:
+        resp = requests.get(
+            f"{base}/api/ponte-edras/movimentacoes",
+            params={"empresa_id": erp_empresa_id, "data": data_iso},
+            headers={"X-Ponte-Secret": segredo},
+            timeout=TIMEOUT_SEGUNDOS,
+        )
+    except requests.RequestException as e:
+        current_app.logger.warning(
+            f"ponte-erp movimentacoes: falha ao falar com o ERP: {e}")
+        return jsonify({
+            "erro": "Não foi possível falar com o LcA-ERP agora. "
+                    "Confira se o ERP está no ar e tente novamente.",
+            "codigo": "erp_inacessivel",
+        }), 502
+    if resp.status_code == 403:
+        return jsonify({
+            "erro": "Esta empresa ainda não autorizou o EDRAS 360°. "
+                    "A empresa precisa autorizar no painel do LcA-ERP "
+                    "(autorização registrada e revogável) para as "
+                    "movimentações serem exibidas.",
+            "codigo": "sem_autorizacao",
+        }), 403
+    if resp.status_code == 401:
+        return jsonify({
+            "erro": "O LcA-ERP recusou o segredo da ponte. Confira se "
+                    "PONTE_EDRAS_SECRET é o mesmo nos dois sistemas.",
+            "codigo": "segredo_invalido",
+        }), 502
+    if resp.status_code == 503:
+        return jsonify({
+            "erro": "A ponte não está configurada no LcA-ERP "
+                    "(falta o segredo do lado do ERP).",
+            "codigo": "ponte_nao_configurada_erp",
+        }), 503
+    if resp.status_code == 404:
+        return jsonify({
+            "erro": "Empresa não encontrada no LcA-ERP. Confira o código da empresa.",
+            "codigo": "empresa_nao_encontrada",
+        }), 404
+    if resp.status_code != 200:
+        current_app.logger.warning(
+            "ponte-erp movimentacoes: ERP respondeu %s para empresa %s",
+            resp.status_code, erp_empresa_id)
+        return jsonify({
+            "erro": "O LcA-ERP respondeu com erro ao listar as movimentações. "
+                    "Tente novamente mais tarde.",
+            "codigo": "erro_erp",
+        }), 502
+    try:
+        dados = resp.json()
+    except ValueError:
+        dados = None
+    if not isinstance(dados, dict) \
+            or not isinstance(dados.get("movimentacoes"), list):
+        return jsonify({
+            "erro": "O LcA-ERP devolveu uma resposta que não é uma lista "
+                    "de movimentações válida.",
+            "codigo": "resposta_invalida",
+        }), 502
+
+    movimentacoes = sanitizar_movimentacoes(dados.get("movimentacoes"))
+    empresa_bruta = dados.get("empresa")
+    if isinstance(empresa_bruta, dict):
+        empresa = {
+            "id": _inteiro_estrito(empresa_bruta.get("id")) or erp_empresa_id,
+            "nome": _texto_mov(empresa_bruta.get("nome"), 160)
+                    or _texto_mov(empresa_bruta.get("razao_social"), 160),
+        }
+    else:
+        empresa = {"id": erp_empresa_id,
+                   "nome": _texto_mov(empresa_bruta, 160)}
+    # Espelho na hora: devolve e descarta — nada é gravado no EDRAS.
+    return jsonify({
+        "ok": True,
+        "sucesso": True,
+        "empresa": empresa,
+        "empresa_id": empresa_param,
+        "erp_empresa_id": erp_empresa_id,
+        "data": data_iso,
+        "total": len(movimentacoes),
+        "movimentacoes": movimentacoes,
+        "fontes": _sanitizar_fontes_mov(dados.get("fontes")),
+    }), 200
