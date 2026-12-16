@@ -586,6 +586,9 @@
   ["Cancelar","Cancel","Cancelar"],
   ["Confirmar","Confirm","Confirmar"],
   ["Carteira excluída. Clientes mantidos, sem carteira.","Portfolio deleted. Clients kept, with no portfolio.","Cartera eliminada. Clientes mantenidos, sin cartera."],
+  ["Enviar os clientes escolhidos para a carteira? Confirme com a sua senha de administrador.","Send the selected clients to the portfolio? Confirm with your administrator password.","¿Enviar los clientes elegidos a la cartera? Confirme con su contraseña de administrador."],
+  ["Remover os clientes escolhidos da carteira? Confirme com a sua senha de administrador.","Remove the selected clients from the portfolio? Confirm with your administrator password.","¿Quitar los clientes elegidos de la cartera? Confirme con su contraseña de administrador."],
+  ["Confirme sua senha para continuar.","Confirm your password to continue.","Confirme su contraseña para continuar."],
 
   ["Dispositivo","Device","Dispositivo"],
   /* Administrador Geral / Ecossistema */

@@ -340,8 +340,10 @@
       const msg = document.getElementById('msg-carteiras');
       if (!ids.length) { msg.textContent = 'Escolha pelo menos um cliente.'; return; }
       if (!destino) { msg.textContent = 'Crie uma carteira primeiro.'; return; }
+      const senha = await pedirSenha('Enviar os clientes escolhidos para a carteira? Confirme com a sua senha de administrador.');
+      if (!senha) return;
       try {
-        const d = await api('/api/planejamento/carteiras/clientes', 'POST', { carteira_id: Number(destino), cliente_ids: ids });
+        const d = await api('/api/planejamento/carteiras/clientes', 'POST', { carteira_id: Number(destino), cliente_ids: ids }, { 'X-Confirm-Password': senha });
         msg.textContent = d.afetados + ' cliente(s) enviado(s) para a carteira.';
         await carregarCarteiras(); await carregarClientes();
       } catch (e) { msg.textContent = e.message; }
@@ -350,8 +352,10 @@
       const ids = selecionados();
       const msg = document.getElementById('msg-carteiras');
       if (!ids.length) { msg.textContent = 'Escolha pelo menos um cliente.'; return; }
+      const senha = await pedirSenha('Remover os clientes escolhidos da carteira? Confirme com a sua senha de administrador.');
+      if (!senha) return;
       try {
-        const d = await api('/api/planejamento/carteiras/clientes', 'POST', { carteira_id: null, cliente_ids: ids });
+        const d = await api('/api/planejamento/carteiras/clientes', 'POST', { carteira_id: null, cliente_ids: ids }, { 'X-Confirm-Password': senha });
         msg.textContent = d.afetados + ' cliente(s) removido(s) da carteira.';
         await carregarCarteiras(); await carregarClientes();
       } catch (e) { msg.textContent = e.message; }

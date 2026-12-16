@@ -1120,8 +1120,11 @@ def excluir_carteira(carteira_id):
 @login_required_api
 def mover_clientes_carteira():
     """Enviar/remover clientes escolhidos: {carteira_id|null, cliente_ids[]}.
-    carteira_id nulo remove da carteira; um cliente fica em uma so."""
-    _, erro = _exigir_adm()
+    carteira_id nulo remove da carteira; um cliente fica em uma so.
+    Enviar e retirar exigem a senha do ADM (X-Confirm-Password), mesmo
+    padrao da exclusao de carteira e da conversao de lead: senha
+    errada/ausente nao muda nada e nao derruba a sessao."""
+    ctx, erro = _exigir_adm()
     if erro:
         return erro
     data = request.get_json(silent=True) or {}
@@ -1137,6 +1140,9 @@ def mover_clientes_carteira():
             if not ok:
                 return jsonify({"erro": msg}), 503
             _garantir_carteiras(cur)
+            erro_senha = _confirmar_senha_adm(cur, ctx)
+            if erro_senha:
+                return erro_senha
             empresa_id = _resolver_empresa_id(cur)
             if carteira_id is not None:
                 cur.execute(
