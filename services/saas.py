@@ -46,7 +46,7 @@ CATALOGO_PLANOS = {
     "ANTECIPADO": {
         "nome": "Compra Antecipada — 12 meses",
         "descricao": (
-            "Pague R$ 30,00 uma única vez, antecipado, e use o EDRAS 360° "
+            "Pague uma única vez, antecipado, e use o EDRAS 360° "
             "por 12 meses sem mensalidade. Válido somente para os 100 "
             "primeiros assinantes."
         ),

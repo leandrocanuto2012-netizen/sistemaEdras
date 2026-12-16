@@ -1355,7 +1355,7 @@ def _vinculo_da_empresa(cur, empresa_id):
 # real da tabela assinaturas — sem assinatura, "Sem plano", nunca
 # data inventada).
 ROTULOS_PLANO = {
-    "EDRAS360": "EDRAS 360° — 6 meses grátis, depois R$ 9,90/mês",
+    "EDRAS360": "EDRAS 360° — 6 meses grátis",
     "ANTECIPADO": "Antecipado",
 }
 

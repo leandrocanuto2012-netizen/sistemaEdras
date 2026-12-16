@@ -893,7 +893,7 @@ def ativar_pix_automatico():
         "preapproval_id": preapproval["preapproval_id"],
         "mensagem": (
             "Conclua a autorização do Pix Automático no link do Mercado Pago. "
-            "A cobrança de R$ 9,90/mês só começa após os 6 meses grátis."
+            "A cobrança só começa após os 6 meses grátis, no plano a definir com a equipe."
         ),
     }), 200
 
@@ -1056,7 +1056,7 @@ def pagar_antecipado():
         "qr_code": cobranca["qr_code"],
         "qr_code_base64": cobranca["qr_code_base64"],
         "mensagem": (
-            "Pague os R$ 30,00 via Pix (QR Code ou copia e cola). Após a "
+            "Pague via Pix (QR Code ou copia e cola). Após a "
             "confirmação, os 12 meses isentos são ativados."
         ),
     }), 200

@@ -104,8 +104,8 @@ MSG_SAUDACAO = (
 MSG_PLANOS = (
     "Os planos do EDRAS 360°: 6 meses grátis — tempo de sobra para você "
     "ver o dinheiro parado antes de pagar qualquer coisa. Depois, "
-    "R$ 9,90 por mês por empresa. E tem a Compra Antecipada: R$ 30,00 "
-    "uma única vez, com 12 meses isentos de mensalidade — só para os "
+    "plano a definir com a equipe. E tem a Compra Antecipada: pagamento "
+    "único, com 12 meses isentos de mensalidade — só para os "
     "100 primeiros. Veja os planos e crie sua conta aqui: " + PORTAL_URL
 )
 MSG_SOBRE = (
