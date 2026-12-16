@@ -219,12 +219,19 @@ def montar_visao(empresas, clientes_total, leads_por_status,
             if casa and _diagnostico_exponivel(reg, estados_por_erp):
                 ultimo = _resumo_diagnostico(reg, nomes)
                 break
-        criada = emp.get("created_at") or emp.get("criado_em")
+        criada = (emp.get("created_at") or emp.get("criado_em")
+                  or emp.get("criada_em"))
+        if hasattr(criada, "isoformat"):
+            if getattr(criada, "tzinfo", None) is None:
+                # Sem fuso no banco = UTC (default utcnow); a tela
+                # converte para America/Sao_Paulo.
+                criada = criada.replace(tzinfo=timezone.utc)
+            criada = criada.isoformat()
         lista.append({
             "id": emp_id,
             "nome": nome,
-            "criada_em": (criada.isoformat()
-                          if hasattr(criada, "isoformat") else criada),
+            "criada_em": criada,
+            "cadastrada_em": criada,
             "erp_empresa_id": erp_id,
             "ponte": {
                 "ligado": estado.get("ligado") is True,

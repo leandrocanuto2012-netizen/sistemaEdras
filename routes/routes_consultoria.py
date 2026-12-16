@@ -67,6 +67,28 @@ def _coluna_existe(cur, tabela, coluna):
     return cur.fetchone() is not None
 
 
+def _iso_cadastro_empresa(emp):
+    """Data/hora real do cadastro da empresa (ISO), sem inventar.
+
+    A coluna varia conforme a migração aplicada: ``created_at``
+    (sql/03, timestamptz), ``criado_em`` ou ``criada_em`` (modelo).
+    Valor sem fuso é tratado como UTC (default ``datetime.utcnow``);
+    a tela converte para America/Sao_Paulo. Sem valor: None -> "—".
+    """
+    valor = None
+    for chave in ("created_at", "criado_em", "criada_em"):
+        if emp.get(chave):
+            valor = emp[chave]
+            break
+    if not valor:
+        return None
+    if hasattr(valor, "isoformat"):
+        if getattr(valor, "tzinfo", None) is None:
+            valor = valor.replace(tzinfo=timezone.utc)
+        return valor.isoformat()
+    return str(valor)
+
+
 def _data_valida(texto):
     try:
         datetime.strptime(texto, "%Y-%m-%d")
@@ -133,6 +155,7 @@ class DiagnosticoEngine:
             "nome": None,
             "cnpj": None,
             "setor": None,
+            "cadastrada_em": None,
         }
         metricas = {
             "receita_bruta": 85000.00,
@@ -163,6 +186,7 @@ class DiagnosticoEngine:
                     "nome": emp.get("nome") or emp.get("razao_social"),
                     "cnpj": emp.get("cnpj"),
                     "setor": emp.get("setor_codigo"),
+                    "cadastrada_em": _iso_cadastro_empresa(emp),
                 }
 
         if self._tabela_existe(cur, "lancamentos_contabeis"):
@@ -614,6 +638,8 @@ def admin_carteira_360():
                     "cnpj": emp.get("cnpj") or "Não informado",
                     "setor": emp.get("setor_codigo") or "GERAL",
                     "numero_conta": emp_id,
+                    "cadastrada_em": _iso_cadastro_empresa(emp),
+                    "criado_em": _iso_cadastro_empresa(emp),
                     "nivel_confianca": (diag.get("nivel_confianca") or {}).get("nivel", "BRONZE"),
                     "score_360": diag["score_geral"],
                     "faturamento_mensal": fat,

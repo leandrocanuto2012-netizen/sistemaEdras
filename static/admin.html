@@ -38,6 +38,7 @@
     <div style="display:flex; align-items:center; gap:14px;">
       <span id="badge-ecossistema" title="Ecossistema não confirmado: informe o código da empresa no LcA-ERP no card da ponte." style="display:inline-block; padding:4px 12px; border-radius:999px; font-size:12px; font-weight:700; background:#fee2e2; color:#991b1b; border:1px solid #fca5a5;">LcA EDRAS 360</span>
       <span id="badge-plano" title="Plano do EDRAS 360°" style="display:inline-block; padding:4px 12px; border-radius:999px; font-size:12px; font-weight:700; background:#dbeafe; color:#1e40af; border:1px solid #93c5fd;">Sem plano</span>
+      <a href="/site" style="color:#fff;">Voltar para o site</a>
       <a href="/entrar" style="color:#fff;">Entrar no EDRAS 360°</a>
     </div>
   </header>
@@ -63,7 +64,7 @@
       <table><tbody id="ag-leads-status"></tbody></table>
       <strong style="display:block; margin-top:14px;">Empresas e estado da ponte</strong>
       <table>
-        <thead><tr><th>Empresa</th><th>Código no LcA-ERP</th><th>Ponte LcA-ERP</th><th>Plano</th><th>Último diagnóstico</th></tr></thead>
+        <thead><tr><th>Empresa</th><th>Cadastrada em</th><th>Código no LcA-ERP</th><th>Ponte LcA-ERP</th><th>Plano</th><th>Último diagnóstico</th></tr></thead>
         <tbody id="ag-empresas-lista"></tbody>
       </table>
       <strong style="display:block; margin-top:14px;">Últimos diagnósticos gerados</strong>
@@ -129,6 +130,7 @@
         <thead>
           <tr>
             <th>Empresa</th>
+            <th>Cadastrada em</th>
             <th>Setor</th>
             <th>Score 360°</th>
             <th>Nível de Confiança</th>
@@ -297,12 +299,13 @@
       document.getElementById('total-potencial').textContent = formatarBRL(empresas.reduce((a, e) => a + (Number(e.potencial_receita_edras) || 0), 0));
 
       if (!empresas.length) {
-        tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; color:var(--muted); padding:16px;">Nenhuma empresa cadastrada ainda.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="13" style="text-align:center; color:var(--muted); padding:16px;">Nenhuma empresa cadastrada ainda.</td></tr>';
         return;
       }
       tbody.innerHTML = empresas.map(c => `
         <tr>
           <td><strong>${c.nome || '—'}</strong><br><span style="font-size:12px; color:var(--muted);">${c.cnpj || '—'}</span></td>
+          <td>${formatarDataHora(c.cadastrada_em || c.criado_em)}</td>
           <td>${c.setor || '—'}</td>
           <td>${c.score_360 ?? '—'}</td>
           <td>${seloNivel(c.nivel_confianca)}</td>
@@ -336,7 +339,12 @@
 
     function formatarDataHora(v) {
       if (!v) return '—';
-      try { return new Date(v).toLocaleString('pt-BR'); } catch (e) { return String(v); }
+      const d = new Date(v);
+      if (isNaN(d)) return '—';
+      // Horário de Brasília, independente do fuso do aparelho.
+      return d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo',
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit' });
     }
 
     async function carregarRecuperacao() {
@@ -933,13 +941,14 @@
               const corPonte = ponte.ligado ? '#15803d' : '#b91c1c';
               return `<tr>
                 <td><strong>${escHtml(e.nome || '—')}</strong></td>
+                <td>${escHtml(formatarDataHora(e.cadastrada_em || e.criada_em))}</td>
                 <td>${e.erp_empresa_id ?? '—'}</td>
                 <td><span style="color:${corPonte}; font-weight:700;">${escHtml(rotuloPonte)}</span><br><span style="font-size:12px; color:var(--muted);">${escHtml(ponte.mensagem || '')}</span></td>
                 <td>${escHtml((e.plano && e.plano.texto) || 'Sem plano')}</td>
                 <td>${escHtml(textoScoreDiagnostico(e.ultimo_diagnostico))}</td>
               </tr>`;
             }).join('')
-          : '<tr><td colspan="5" style="color:var(--muted);">Nenhuma empresa cadastrada ainda.</td></tr>';
+          : '<tr><td colspan="6" style="color:var(--muted);">Nenhuma empresa cadastrada ainda.</td></tr>';
 
         const ultimos = (d.diagnosticos && d.diagnosticos.ultimos) || [];
         document.getElementById('ag-diagnosticos-lista').innerHTML = ultimos.length

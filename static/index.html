@@ -513,6 +513,7 @@
         <span id="badge-plano" class="badge badge-blue" title="Plano do EDRAS 360°">Sem plano</span>
         <span id="badge-perfil-logado" class="badge badge-blue">Cliente</span>
         <button class="btn-outline" id="btn-console-adm" style="display:none;" onclick="abrirConsoleAdm()">Console ADM</button>
+        <a class="btn-outline" href="/site" style="text-decoration:none;">Voltar para o site</a>
         <a class="btn-outline" href="/seguranca" style="text-decoration:none;">Segurança (2 etapas)</a>
         <button class="btn-outline" onclick="sairDoSistema()">Sair</button>
       </div>
@@ -547,6 +548,7 @@
               </div>
               <span id="badge-status-empresa" class="badge badge-green">Potencial de Alta com Projeto</span>
               <span id="kpi-nivel-confianca" style="font-size:12px; color:var(--text-muted); margin-left:6px;">Nível de Confiança: —</span>
+              <div style="font-size:12px; color:var(--text-muted); margin-top:6px;"><span>Cadastrada em</span>: <strong id="cadastro-empresa">—</strong></div>
             </div>
             <div class="card" style="margin-bottom:0;">
               <span class="label">Risco de Negócio & Rating Crédito</span>
@@ -1498,6 +1500,7 @@
               <thead>
                 <tr>
                   <th>Empresa / CNPJ</th>
+                  <th>Cadastrada em</th>
                   <th>Status Conexão</th>
                   <th>Score 360°</th>
                   <th>Nível de Confiança</th>
@@ -1524,8 +1527,24 @@
     let clienteAtualInfo = {
       nome: '—',
       cnpj: '—',
-      setor: '—'
+      setor: '—',
+      cadastrada_em: null
     };
+
+    // Data/hora real do cadastro da empresa, em America/Sao_Paulo.
+    // Sem criado_em no banco mostra "—" (nunca inventa data).
+    function formatarCadastroEmpresa(v) {
+      if (!v) return '—';
+      const d = new Date(v);
+      if (isNaN(d)) return '—';
+      return d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo',
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit' });
+    }
+    function mostrarCadastroEmpresa(v) {
+      const el = document.getElementById('cadastro-empresa');
+      if (el) el.textContent = formatarCadastroEmpresa(v);
+    }
 
     function selecionarPerfilLogin(perfil) {
       perfilSelecionadoLogin = perfil;
@@ -2536,8 +2555,10 @@
           clienteAtualInfo = {
             nome: data.empresa.nome || '—',
             cnpj: data.empresa.cnpj || '—',
-            setor: data.empresa.setor || '—'
+            setor: data.empresa.setor || '—',
+            cadastrada_em: data.empresa.cadastrada_em || null
           };
+          mostrarCadastroEmpresa(clienteAtualInfo.cadastrada_em);
         }
         if (data.dados_demonstracao === true) {
           avisoDemo.textContent = msgDemoPadrao;
@@ -2929,7 +2950,7 @@
         ? ` • Para subir de nível: ${ncRel.o_que_falta.join(', ')}`
         : '';
       document.getElementById('rel-identificacao-cliente').innerHTML = `
-        <div><strong>Empresa / Proponente:</strong> ${clienteAtualInfo.nome} • <strong>CNPJ:</strong> ${clienteAtualInfo.cnpj} • <strong>Setor:</strong> ${clienteAtualInfo.setor}</div>
+        <div><strong>Empresa / Proponente:</strong> ${clienteAtualInfo.nome} • <strong>CNPJ:</strong> ${clienteAtualInfo.cnpj} • <strong>Setor:</strong> ${clienteAtualInfo.setor} • <strong>Cadastrada em:</strong> ${formatarCadastroEmpresa(clienteAtualInfo.cadastrada_em)}</div>
         <div><strong>Nível de Confiança EDRAS:</strong> ${nivelTxt}${faltaTxt} • <strong>Número da conta EDRAS:</strong> ${numRel || '—'} <span style="font-size:12px;">(o banco parceiro consulta a posição do cliente por este número)</span></div>
         <div><strong>Sócio Titular / Avalista (IRPF):</strong> ${socioNome} • <strong>Patrimônio Declarado PF:</strong> ${formatBRL(carteiraIrpf)}</div>
         <div><strong>Fontes Auditadas:</strong> Portal e-CAC (CND: ${cndStatus} | Alíquota ${(aliqEcac * 100).toFixed(1)}%), SCR BACEN (Carteira ${formatBRL(dividaScr)} | Vencido ${formatBRL(vencidoScr)}), Open Finance (${formatBRL(saldoCaixa)}), Agenda CERC/CIP (${formatBRL(agendaRecebiveis)}) e Livro Eletrônico.</div>
@@ -3016,7 +3037,7 @@
 
       const corpoTabela = document.getElementById('tabela-admin-empresas-body');
       if (!lista.length) {
-        corpoTabela.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:16px;">Nenhuma empresa cadastrada ainda — cadastre um cliente no ADM para vê-lo aqui.</td></tr>';
+        corpoTabela.innerHTML = '<tr><td colspan="9" style="text-align:center; color:var(--text-muted); padding:16px;">Nenhuma empresa cadastrada ainda — cadastre um cliente no ADM para vê-lo aqui.</td></tr>';
         return;
       }
       corpoTabela.innerHTML = lista.map(emp => `
@@ -3025,6 +3046,7 @@
             <strong>${emp.nome}</strong><br>
             <span style="font-size:11px; color:var(--text-muted);">${emp.cnpj || '—'} • ${emp.setor || '—'}</span>
           </td>
+          <td>${formatarCadastroEmpresa(emp.cadastrada_em || emp.criado_em)}</td>
           <td>
             ${emp.online_agora === undefined
               ? '<span class="badge">—</span>'
@@ -3053,7 +3075,7 @@
     }
 
     function inspecionarClienteComoAdmin(nome, cnpj, setor, fat, caixa) {
-      clienteAtualInfo = { nome, cnpj, setor };
+      clienteAtualInfo = { nome, cnpj, setor, cadastrada_em: null };
       // Nível de Confiança do cliente inspecionado (vem da carteira, não
       // do resumo da empresa do ADM).
       const empCache = (carteiraAdminCache || []).find(e => e.nome === nome);
@@ -3065,6 +3087,8 @@
           o_que_falta: [],
         };
         numeroContaAtual = empCache.numero_conta || empCache.id || '';
+        clienteAtualInfo.cadastrada_em = empCache.cadastrada_em || empCache.criado_em || null;
+        mostrarCadastroEmpresa(clienteAtualInfo.cadastrada_em);
         const badgeNivelAdm = document.getElementById('kpi-nivel-confianca');
         if (badgeNivelAdm) {
           badgeNivelAdm.innerHTML = `Nível de Confiança: ${seloNivel(nv)}`;

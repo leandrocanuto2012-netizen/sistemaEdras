@@ -368,6 +368,8 @@
   ["Entrar no EDRAS 360°","Sign in to EDRAS 360°","Ingresar a EDRAS 360°"],
   ["🖨️ Imprimir minha via","🖨️ Print my copy","🖨️ Imprimir mi copia"],
   ["Voltar ao site","Back to the site","Volver al sitio"],
+  ["Voltar para o site","Back to the site","Volver al sitio"],
+  ["Cadastrada em","Registered on","Registrada el"],
   ["Contrato de Adesão — EDRAS 360°","Membership Contract — EDRAS 360°","Contrato de Adhesión — EDRAS 360°"],
   ["Data e hora da assinatura:","Signature date and time:","Fecha y hora de la firma:"],
   ["A imagem deve ter no máximo 500 KB.","The image must be at most 500 KB.","La imagen debe tener como máximo 500 KB."],
