@@ -242,6 +242,11 @@ def montar_visao(empresas, clientes_total, leads_por_status,
             "ultimo_diagnostico": ultimo,
         })
 
+    normalizados = {}
+    for status, total in leads_por_status.items():
+        chave = str(status or "").strip().upper()
+        normalizados[chave] = normalizados.get(chave, 0) + int(total or 0)
+    leads_por_status = normalizados
     por_status = {s: int(leads_por_status.get(s) or 0)
                   for s in STATUS_LEAD}
     for status, total in leads_por_status.items():

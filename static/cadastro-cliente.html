@@ -166,7 +166,9 @@
           <select id="filtro-lead" style="width:220px;" onchange="carregarLeads()">
             <option value="">Todos os status</option><option>NOVO</option><option>CONTATADO</option><option>CONVERTIDO</option><option>DESCARTADO</option>
           </select>
+          <input id="busca-lead" type="search" placeholder="Buscar lead por nome, e-mail, WhatsApp ou empresa..." style="flex:1; min-width:220px;" oninput="carregarLeads()" />
           <button type="button" class="sec" onclick="carregarLeads()">Atualizar</button>
+          <span id="msg-leads" class="msg"></span>
         </div>
         <div style="overflow-x:auto;">
           <table>
@@ -198,6 +200,20 @@
         <div style="display:flex; gap:10px; margin-top:20px; flex-wrap:wrap; justify-content:flex-end;">
           <button type="button" class="sec" id="confirmar-exclusao-lead-cancelar">Cancelar</button>
           <button type="button" class="danger" id="confirmar-exclusao-lead-excluir" style="background:#b91c1c; color:#fff; border-color:#b91c1c;">Excluir</button>
+        </div>
+      </div>
+    </div>
+    <div id="modal-converter-lead" role="dialog" aria-modal="true" aria-labelledby="converter-lead-titulo" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:90; align-items:center; justify-content:center; padding:16px;">
+      <div style="background:#fff; border-radius:12px; max-width:460px; width:100%; padding:24px; color:#0f172a; box-shadow:0 20px 50px rgba(0,0,0,.35);">
+        <h3 id="converter-lead-titulo" style="margin:0 0 10px;">Converter lead em cliente</h3>
+        <p style="margin:0 0 14px; font-size:14px; line-height:1.6;">Criar o cadastro do cliente a partir deste lead? Confirme com a sua senha de administrador.</p>
+        <label style="display:block; font-size:14px;">Senha do administrador
+          <input id="converter-lead-senha" type="password" autocomplete="current-password" style="width:100%; margin-top:6px;" />
+        </label>
+        <p id="converter-lead-erro" class="msg err" style="min-height:18px;"></p>
+        <div style="display:flex; gap:10px; margin-top:14px; flex-wrap:wrap; justify-content:flex-end;">
+          <button type="button" class="sec" id="converter-lead-cancelar">Cancelar</button>
+          <button type="button" id="converter-lead-confirmar">Converter</button>
         </div>
       </div>
     </div>
@@ -241,10 +257,10 @@
         ['beneficiarios', 'text', 'Beneficiários'], ['observacao', 'text', 'Observação']] },
     };
 
-    async function api(url, method = 'GET', body) {
+    async function api(url, method = 'GET', body, headersExtra) {
       const r = await fetch(url, {
         method,
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token() },
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token(), ...(headersExtra || {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
       const d = await r.json().catch(() => ({}));
@@ -492,7 +508,11 @@
 
     async function carregarLeads() {
       const st = document.getElementById('filtro-lead').value;
-      const d = await api('/api/planejamento/leads' + (st ? '?status=' + st : ''));
+      const busca = (document.getElementById('busca-lead').value || '').trim();
+      const qs = new URLSearchParams();
+      if (st) qs.set('status', st);
+      if (busca) qs.set('busca', busca);
+      const d = await api('/api/planejamento/leads' + (qs.toString() ? '?' + qs.toString() : ''));
       document.getElementById('tabela-leads').innerHTML = d.leads.map(l => `
         <tr>
           <td><strong>${escapar(l.nome)}</strong></td>
@@ -504,7 +524,7 @@
           <td>${l.origem === 'WHATSAPP' ? '<span class="badge badge-green">WhatsApp</span>' : '<span class="badge badge-grey">Site</span>'}</td>
           <td>${l.cadastro_completo ? `<span class="badge badge-green">Completo</span>${l.qtd_documentos ? ` <span class="badge badge-grey">${l.qtd_documentos} doc(s)</span>` : ''}` : '<span class="badge badge-grey">Simples</span>'}</td>
           <td><span class="badge ${l.status === 'NOVO' ? 'badge-amber' : l.status === 'CONVERTIDO' ? 'badge-green' : 'badge-grey'}">${escapar(l.status)}</span></td>
-          <td>${l.status === 'CONVERTIDO' ? 'Cliente #' + (l.convertido_cliente_id || '') + ' ' : `<button type="button" class="sec" onclick="verLead(${l.id})">Ver</button> <button type="button" onclick="converterLead(${l.id})">Converter em cliente</button> `}<button type="button" class="sec" style="color:#b91c1c; border-color:#fca5a5;" onclick="excluirLead(${l.id}, this)" data-nome="${escapar(l.nome)}" data-status="${escapar(l.status)}">Excluir lead</button></td>
+          <td>${String(l.status || '').trim().toUpperCase() === 'CONVERTIDO' ? 'Cliente #' + (l.convertido_cliente_id || '') + ` <button type="button" class="sec" onclick="verLead(${l.id})">Ver</button> ` : `<button type="button" class="sec" onclick="verLead(${l.id})">Ver</button> <button type="button" onclick="converterLead(${l.id})">Converter em cliente</button> `}<button type="button" class="sec" style="color:#b91c1c; border-color:#fca5a5;" onclick="excluirLead(${l.id}, this)" data-nome="${escapar(l.nome)}" data-status="${escapar(l.status)}">Excluir lead</button></td>
         </tr>`).join('') || '<tr><td colspan="10" class="muted">Nenhum lead.</td></tr>';
     }
 
@@ -616,12 +636,52 @@
       carregarLeads();
     }
 
+    function pedirSenhaConversao() {
+      return new Promise(resolve => {
+        const modal = document.getElementById('modal-converter-lead');
+        const campo = document.getElementById('converter-lead-senha');
+        const erro = document.getElementById('converter-lead-erro');
+        const btnOk = document.getElementById('converter-lead-confirmar');
+        const btnCancelar = document.getElementById('converter-lead-cancelar');
+        campo.value = ''; erro.textContent = '';
+        const fechar = resultado => {
+          modal.style.display = 'none';
+          btnOk.onclick = null; btnCancelar.onclick = null; modal.onclick = null;
+          campo.onkeydown = null;
+          document.removeEventListener('keydown', tecla);
+          resolve(resultado);
+        };
+        const tecla = e => { if (e.key === 'Escape') fechar(null); };
+        btnOk.onclick = () => {
+          if (!campo.value) { erro.textContent = 'Informe a sua senha para converter.'; campo.focus(); return; }
+          fechar(campo.value);
+        };
+        btnCancelar.onclick = () => fechar(null);
+        modal.onclick = e => { if (e.target === modal) fechar(null); };
+        campo.onkeydown = e => { if (e.key === 'Enter') btnOk.onclick(); };
+        document.addEventListener('keydown', tecla);
+        modal.style.display = 'flex';
+        campo.focus();
+      });
+    }
+
     async function converterLead(leadId) {
-      if (!confirm('Criar o cadastro do cliente a partir deste lead?')) return;
-      const d = await api('/api/planejamento/leads/' + leadId + '/converter', 'POST', {});
-      carregarLeads();
-      carregarClientes();
-      abrirCliente(d.cliente_id);
+      const senha = await pedirSenhaConversao();
+      if (!senha) return;
+      const msg = document.getElementById('msg-leads');
+      try {
+        const d = await api('/api/planejamento/leads/' + leadId + '/converter', 'POST', {},
+          { 'X-Confirm-Password': senha });
+        msg.textContent = 'Lead convertido em cliente.';
+        msg.className = 'msg ok';
+        document.getElementById('filtro-lead').value = 'CONVERTIDO';
+        await carregarLeads();
+        await carregarClientes();
+        if (d.cliente_id) abrirCliente(d.cliente_id);
+      } catch (e) {
+        msg.textContent = e.message;
+        msg.className = 'msg err';
+      }
     }
 
     (async () => {

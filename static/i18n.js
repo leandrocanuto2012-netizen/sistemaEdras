@@ -1072,6 +1072,15 @@
   ["Segurança (2 etapas)","Security (2 steps)","Seguridad (2 pasos)"],
   ["Quem perdeu a senha pede em /entrar (\"Esqueci a senha ou o e-mail\"). Aprove aqui e envie a senha temporária ao cliente no WhatsApp — ela expira em 24h e só vale até a troca.","Anyone who lost their password requests it at /entrar (\"I forgot my password or email\"). Approve it here and send the temporary password to the client on WhatsApp — it expires in 24h and only works until it is changed.","Quien perdió la contraseña la pide en /entrar (\"Olvidé mi contraseña o correo\"). Apruébela aquí y envíe la contraseña temporal al cliente por WhatsApp — vence en 24h y solo vale hasta el cambio."],
   ["Preencha e confirme os dados da empresa. O CNPJ aparece no contrato de adesão no lugar de [PREENCHER]; os links viram os destinos das logos na faixa \"Comece pelo diagnóstico\" do site (abrem em nova aba). Link vazio deixa a logo sem link, como hoje.","Fill in and confirm the company details. The CNPJ appears in the membership contract in place of [PREENCHER]; the links become the destinations of the logos in the \"Start with the diagnosis\" band on the site (they open in a new tab). An empty link leaves the logo unlinked, as today.","Complete y confirme los datos de la empresa. El CNPJ aparece en el contrato de adhesión en lugar de [PREENCHER]; los enlaces se vuelven los destinos de los logos en la franja \"Comience por el diagnóstico\" del sitio (abren en una pestaña nueva). Un enlace vacío deja el logo sin enlace, como hoy."]
+  ["Converter lead em cliente","Convert lead into client","Convertir lead en cliente"],
+  ["Criar o cadastro do cliente a partir deste lead? Confirme com a sua senha de administrador.","Create the client record from this lead? Confirm with your administrator password.","¿Crear el registro del cliente a partir de este lead? Confirme con su contraseña de administrador."],
+  ["Senha do administrador","Administrator password","Contraseña del administrador"],
+  ["Informe a sua senha para converter.","Enter your password to convert.","Informe su contraseña para convertir."],
+  ["Lead convertido em cliente.","Lead converted into client.","Lead convertido en cliente."],
+  ["Buscar lead por nome, e-mail, WhatsApp ou empresa...","Search lead by name, email, WhatsApp or company...","Buscar lead por nombre, correo, WhatsApp o empresa..."],
+  ["Senha incorreta — nada foi gravado.","Incorrect password — nothing was saved.","Contraseña incorrecta — no se guardó nada."],
+  ["Confirme sua senha para converter o lead.","Confirm your password to convert the lead.","Confirme su contraseña para convertir el lead."],
+
   ];
 
   var DICT = { en: {}, es: {} }, REV = { en: {}, es: {} };

@@ -36,6 +36,7 @@ import json
 import os
 import re
 import secrets
+import unicodedata
 from datetime import datetime, date, timedelta, timezone
 from decimal import Decimal
 from functools import wraps
@@ -43,7 +44,7 @@ from functools import wraps
 from flask import Blueprint, request, jsonify, current_app, Response
 import psycopg
 from psycopg.rows import dict_row
-from werkzeug.security import generate_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from services.pix_automatico import (
     registrar_autorizacao,
@@ -112,6 +113,53 @@ def _exigir_adm():
     if role not in ROLES_ADM:
         return None, (jsonify({"erro": "Acesso restrito ao administrador."}), 403)
     return ctx, None
+
+
+def _normalizar_busca(v):
+    txt = unicodedata.normalize("NFKD", str(v or ""))
+    return "".join(c for c in txt if not unicodedata.combining(c)).lower().strip()
+
+
+def _confere_busca(busca, *valores):
+    termo = _normalizar_busca(busca)
+    if not termo:
+        return True
+    digitos = re.sub(r"\D", "", termo)
+    for v in valores:
+        if termo in _normalizar_busca(v):
+            return True
+        if digitos and len(digitos) >= 3 and digitos in re.sub(r"\D", "", str(v or "")):
+            return True
+    return False
+
+
+def _confirmar_senha_adm(cur, ctx):
+    """Confirma a senha do ADM logado (cabecalho X-Confirm-Password).
+
+    Retorna None se confere, ou (resposta, status) com erro limpo.
+    Senha nunca vai no corpo JSON nem e registrada."""
+    senha = request.headers.get("X-Confirm-Password") or ""
+    if not senha:
+        return jsonify({"erro": "Confirme sua senha para converter o lead.",
+                        "erro_codigo": "senha-confirmacao-ausente"}), 403
+    usuario_id = str(ctx.get("usuario_id") or ctx.get("id") or "")
+    email = (ctx.get("email") or "").strip().lower()
+    row = None
+    if usuario_id:
+        cur.execute("SELECT senha_hash FROM public.usuarios WHERE id::text = %s LIMIT 1", (usuario_id,))
+        row = cur.fetchone()
+    if not row and email:
+        cur.execute("SELECT senha_hash FROM public.usuarios WHERE LOWER(email) = %s LIMIT 1", (email,))
+        row = cur.fetchone()
+    senha_hash = (row or {}).get("senha_hash") or ""
+    try:
+        ok = bool(senha_hash) and check_password_hash(senha_hash, senha)
+    except Exception:
+        ok = False
+    if not ok:
+        return jsonify({"erro": "Senha incorreta — nada foi gravado.",
+                        "erro_codigo": "senha-incorreta"}), 403
+    return None
 
 
 def _resolver_empresa_id(cur):
@@ -954,12 +1002,14 @@ def listar_clientes():
             if status:
                 sql += " AND status = %s"
                 params.append(status)
-            if busca:
-                sql += " AND (nome ILIKE %s OR documento ILIKE %s OR email ILIKE %s)"
-                params += [f"%{busca}%"] * 3
-            sql += " ORDER BY nome ASC LIMIT 200"
+            sql += " ORDER BY nome ASC LIMIT 500"
             cur.execute(sql, params)
-            return jsonify({"ok": True, "clientes": _s(cur.fetchall())}), 200
+            clientes = cur.fetchall()
+            if busca:
+                clientes = [c for c in clientes if _confere_busca(
+                    busca, c.get("nome"), c.get("documento"), c.get("email"),
+                    c.get("whatsapp"), c.get("telefone"), c.get("empresa_trabalho"))]
+            return jsonify({"ok": True, "clientes": _s(clientes[:200])}), 200
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
 
@@ -1906,7 +1956,10 @@ def listar_leads():
     _, erro = _exigir_adm()
     if erro:
         return erro
-    status = (request.args.get("status") or "").strip()
+    status = (request.args.get("status") or "").strip().upper()
+    busca = (request.args.get("busca") or "").strip()
+    if status and status not in {"NOVO", "CONTATADO", "CONVERTIDO", "DESCARTADO"}:
+        return jsonify({"erro": "Status inválido.", "campo": "status"}), 400
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
@@ -1931,11 +1984,24 @@ def listar_leads():
                 sql = "SELECT *, FALSE AS cadastro_completo, 0 AS qtd_documentos FROM public.leads_site"
             params = []
             if status:
-                sql += " WHERE status = %s"
+                # Status gravado pode vir com caixa/espacos diferentes de
+                # registros antigos: o filtro de convertidos precisa achar.
+                sql += " WHERE UPPER(TRIM(status)) = %s"
                 params.append(status)
-            sql += " ORDER BY criado_em DESC LIMIT 200"
+            sql += " ORDER BY criado_em DESC LIMIT 500"
             cur.execute(sql, params)
-            return jsonify({"ok": True, "leads": _s(cur.fetchall())}), 200
+            leads = cur.fetchall()
+            for lead in leads:
+                lead["status"] = (lead.get("status") or "").strip().upper()
+            if busca:
+                def _doc(lead):
+                    dc = lead.get("dados_completos") or {}
+                    cli = dc.get("cliente") if isinstance(dc, dict) else {}
+                    return (cli or {}).get("documento")
+                leads = [l for l in leads if _confere_busca(
+                    busca, l.get("nome"), l.get("email"), l.get("whatsapp"),
+                    l.get("empresa"), _doc(l))]
+            return jsonify({"ok": True, "leads": _s(leads[:200])}), 200
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
 
@@ -1988,7 +2054,7 @@ def atualizar_lead(lead_id):
         return erro
     try:
         data = corpo_json(request)
-        status = texto(data, "status", max_len=20, rotulo="status")
+        status = texto(data, "status", max_len=20, rotulo="status").strip().upper()
     except ErroValidacao as e:
         corpo, status_http = e.resposta()
         return jsonify(corpo), status_http
@@ -2060,11 +2126,16 @@ def converter_lead(lead_id):
             ok, msg = _tabelas_ok(cur)
             if not ok:
                 return jsonify({"erro": msg}), 503
+            erro_senha = _confirmar_senha_adm(cur, ctx)
+            if erro_senha:
+                return erro_senha
             empresa_id = _resolver_empresa_id(cur)
-            cur.execute("SELECT * FROM public.leads_site WHERE id = %s", (lead_id,))
+            cur.execute("SELECT * FROM public.leads_site WHERE id = %s FOR UPDATE", (lead_id,))
             lead = cur.fetchone()
             if not lead:
                 return jsonify({"erro": "Lead não encontrado."}), 404
+            lead = dict(lead)
+            lead["status"] = (lead.get("status") or "").strip().upper()
             if lead["status"] == "CONVERTIDO" and lead["convertido_cliente_id"]:
                 return jsonify({"ok": True, "cliente_id": lead["convertido_cliente_id"], "ja_convertido": True}), 200
             dc = lead.get("dados_completos") or {}
@@ -2107,16 +2178,22 @@ def converter_lead(lead_id):
                 )
                 existente = cur.fetchone()
                 if existente:
-                    return jsonify({
-                        "erro": f"Já existe um cliente com este documento: {existente['nome']} (#{existente['id']}).",
-                        "cliente_id": existente["id"],
-                    }), 409
+                    # Cliente ja cadastrado: vincula e marca CONVERTIDO,
+                    # sem duplicar e sem travar a conversao.
+                    cur.execute(
+                        "UPDATE public.leads_site SET status = 'CONVERTIDO', convertido_cliente_id = %s, empresa_id = %s WHERE id = %s",
+                        (existente["id"], empresa_id, lead_id),
+                    )
+                    conn.commit()
+                    return jsonify({"ok": True, "cliente_id": existente["id"],
+                                    "status": "CONVERTIDO", "ja_existia": True}), 200
 
+            colunas_vivas = _colunas(cur, "clientes_consultoria")
             colunas = ["empresa_id"]
             valores = [empresa_id]
             placeholders = ["%s"]
             for campo in CAMPOS_CLIENTE:
-                if campo not in cliente:
+                if campo not in cliente or campo not in colunas_vivas:
                     continue
                 colunas.append(campo)
                 if campo in CAMPOS_NUMERICOS_CLIENTE:
@@ -2126,9 +2203,13 @@ def converter_lead(lead_id):
                 else:
                     valores.append(cliente[campo])
                 placeholders.append("%s")
-            colunas += ["lgpd_aceite_em", "criado_por", "status"]
-            placeholders += ["now()", "%s", "'ATIVO'"]
-            valores.append(ctx.get("email"))
+            if "lgpd_aceite_em" in colunas_vivas:
+                colunas.append("lgpd_aceite_em"); placeholders.append("now()")
+            if "criado_por" in colunas_vivas:
+                colunas.append("criado_por"); placeholders.append("%s")
+                valores.append(ctx.get("email"))
+            if "status" in colunas_vivas:
+                colunas.append("status"); placeholders.append("'ATIVO'")
             cur.execute(
                 f"INSERT INTO public.clientes_consultoria ({', '.join(colunas)}) "
                 f"VALUES ({', '.join(placeholders)}) RETURNING id",
@@ -2142,15 +2223,22 @@ def converter_lead(lead_id):
                 itens = _limpar_lista_publica(dc.get(recurso), recurso)
                 tabela = SUBRECURSOS[recurso][0]
                 n = 0
+                vivas = _colunas(cur, tabela)
                 for item in itens:
+                    item = {k: v for k, v in item.items() if k in vivas}
                     cols = ["cliente_id", "empresa_id"] + list(item.keys())
                     vals = [cliente_id, empresa_id] + list(item.values())
-                    cur.execute(
-                        f"INSERT INTO public.{tabela} ({', '.join(cols)}) "
-                        f"VALUES ({', '.join(['%s'] * len(cols))})",
-                        vals,
-                    )
-                    n += 1
+                    try:
+                        with conn.transaction():
+                            cur.execute(
+                                f"INSERT INTO public.{tabela} ({', '.join(cols)}) "
+                                f"VALUES ({', '.join(['%s'] * len(cols))})",
+                                vals,
+                            )
+                        n += 1
+                    except Exception:
+                        current_app.logger.warning(
+                            "lead %s: item de %s nao importado", lead_id, recurso)
                 importados[recurso] = n
             n_docs = 0
             docs = dc.get("documentos")
@@ -2186,21 +2274,36 @@ def converter_lead(lead_id):
             # primeiro acesso (POST /api/saas/alterar-senha). Se o e-mail
             # já tem conta, nada é sobrescrito.
             doc_convertido = re.sub(r"\D", "", documento)
-            conta = _criar_conta_cliente(
-                cur, lead["nome"], lead["email"], senha=None,
-                empresa_nome=lead["empresa"],
-                cnpj=doc_convertido if len(doc_convertido) == 14 else None,
-                segmento=lead["segmento"],
-                origem="CONVERSAO_LEAD",
-            )
+            try:
+                with conn.transaction():
+                    conta = _criar_conta_cliente(
+                        cur, lead["nome"], lead["email"], senha=None,
+                        empresa_nome=lead["empresa"],
+                        cnpj=doc_convertido if len(doc_convertido) == 14 else None,
+                        segmento=lead["segmento"],
+                        origem="CONVERSAO_LEAD",
+                    )
+            except Exception as e:
+                current_app.logger.warning("lead %s: conta nao criada: %s", lead_id, e)
+                conta = {"criada": False,
+                         "motivo": "Cadastro convertido; a conta de acesso não foi criada agora."}
 
             cur.execute(
                 "UPDATE public.leads_site SET status = 'CONVERTIDO', convertido_cliente_id = %s, empresa_id = %s WHERE id = %s",
                 (cliente_id, empresa_id, lead_id),
             )
+            cur.execute(
+                "SELECT UPPER(TRIM(status)) AS status, convertido_cliente_id "
+                "FROM public.leads_site WHERE id = %s", (lead_id,))
+            conferido = cur.fetchone()
+            if not conferido or conferido["status"] != "CONVERTIDO":
+                conn.rollback()
+                return jsonify({"erro": "Não foi possível confirmar a conversão. Tente novamente.",
+                                "erro_codigo": "conversao-nao-confirmada"}), 500
             conn.commit()
         return jsonify({
             "ok": True,
+            "status": "CONVERTIDO",
             "cliente_id": cliente_id,
             "importados": importados,
             "conta_criada": bool(conta.get("criada")),
@@ -2216,4 +2319,6 @@ def converter_lead(lead_id):
             ),
         }), 201
     except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+        current_app.logger.warning("converter lead %s falhou: %s", lead_id, e)
+        return jsonify({"erro": "Não foi possível converter o lead agora. Confira os dados e tente novamente.",
+                        "erro_codigo": "falha-conversao"}), 500
