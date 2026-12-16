@@ -67,20 +67,27 @@
     </div>
 
     <div id="conteudo" style="display:none; gap:20px; display:grid;">
-      <div class="card">
+      <div class="card" id="carteira-clientes">
         <div class="row" style="justify-content:space-between;">
           <div>
-            <h2>Clientes cadastrados</h2>
-            <p class="muted" style="margin:0;">Cadastro estilo banco: dados pessoais, cônjuge, patrimônio, receitas, investimentos, bancos, cartões e metas, com documentos anexados.</p>
+            <h2>Carteira de Clientes</h2>
+            <p class="muted" style="margin:0;">Clientes convertidos e cadastrados, com origem, status e data de cadastro. Clique num cliente para ver o detalhe. Separada da Carteira de Empresas.</p>
           </div>
           <button type="button" onclick="novoCliente()">+ Novo cliente</button>
         </div>
         <div class="row" style="margin-top:14px;">
-          <input id="busca" type="search" placeholder="Buscar por nome, documento ou e-mail..." style="flex:1;" oninput="carregarClientes()" />
+          <select id="filtro-status-cliente" style="width:200px;" onchange="carregarClientes()">
+            <option value="">Todos os status</option><option>ATIVO</option><option>INATIVO</option><option>ARQUIVADO</option>
+          </select>
+          <select id="filtro-origem-cliente" style="width:240px;" onchange="carregarClientes()">
+            <option value="">Todas as origens</option>
+          </select>
+          <input id="busca" type="search" placeholder="Buscar por nome, documento ou e-mail..." style="flex:1; min-width:220px;" oninput="carregarClientes()" />
+          <span id="msg-carteira" class="msg"></span>
         </div>
         <div style="overflow-x:auto; margin-top:10px;">
           <table>
-            <thead><tr><th>Nome</th><th>Documento</th><th>E-mail</th><th>WhatsApp</th><th>Status</th></tr></thead>
+            <thead><tr><th>Nome</th><th>Documento</th><th>Contato</th><th>Origem</th><th>Score/Risco</th><th>Cadastro</th><th>Status</th></tr></thead>
             <tbody id="tabela-clientes"></tbody>
           </table>
         </div>
@@ -273,17 +280,39 @@
 
     function escapar(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
+    const rotuloOrigemCliente = o => ({SITE_PUBLICO:'Site público', WHATSAPP:'WhatsApp', CADASTRO_MANUAL:'Cadastro manual', SEM_ORIGEM:'Sem origem registrada'}[String(o||'').trim().toUpperCase()] || String(o || 'Sem origem registrada').replace(/_/g,' '));
+    function fmtDataSP(v) {
+      if (!v) return '—';
+      const d = new Date(v);
+      if (isNaN(d)) return '—';
+      return d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
+    }
     async function carregarClientes() {
       const busca = document.getElementById('busca').value.trim();
-      const d = await api('/api/planejamento/clientes' + (busca ? '?busca=' + encodeURIComponent(busca) : ''));
+      const status = document.getElementById('filtro-status-cliente').value;
+      const origemSel = document.getElementById('filtro-origem-cliente');
+      const origem = origemSel.value;
+      const qs = new URLSearchParams();
+      if (busca) qs.set('busca', busca);
+      if (status) qs.set('status', status);
+      if (origem) qs.set('origem', origem);
+      const d = await api('/api/planejamento/carteira-clientes' + (qs.toString() ? '?' + qs.toString() : ''));
+      if (Array.isArray(d.origens)) {
+        const total = d.origens.reduce((a,o)=>a+(o.total||0),0);
+        origemSel.innerHTML = `<option value="">Todas as origens (${total})</option>` + d.origens.map(o=>`<option value="${escapar(o.origem)}">${escapar(rotuloOrigemCliente(o.origem))} (${o.total})</option>`).join('');
+        origemSel.value = origem;
+      }
+      document.getElementById('msg-carteira').textContent = (d.total ?? d.clientes.length) + ' cliente(s)';
       document.getElementById('tabela-clientes').innerHTML = d.clientes.map(c => `
         <tr class="cliente-linha ${c.id === clienteId ? 'sel' : ''}" onclick="abrirCliente(${c.id})">
           <td><strong>${escapar(c.nome)}</strong><br><span class="muted">${escapar(c.tipo_pessoa || '')}</span></td>
-          <td>${escapar(c.documento || '-')}</td>
-          <td>${escapar(c.email || '-')}</td>
-          <td>${escapar(c.whatsapp || c.telefone || '-')}</td>
+          <td>${escapar(c.documento || '—')}</td>
+          <td>${escapar(c.email || '—')}<br><span class="muted">${escapar(c.whatsapp || c.telefone || '—')}</span></td>
+          <td><span class="badge ${String(c.origem||'').trim().toUpperCase()==='WHATSAPP' ? 'badge-green' : 'badge-grey'}">${escapar(rotuloOrigemCliente(c.origem))}</span></td>
+          <td>${c.score != null ? escapar(c.score) : '—'}${c.risco ? `<br><span class="muted">${escapar(c.risco)}</span>` : ''}</td>
+          <td>${escapar(fmtDataSP(c.cadastrado_em))}</td>
           <td><span class="badge ${c.status === 'ATIVO' ? 'badge-green' : 'badge-grey'}">${escapar(c.status || '')}</span></td>
-        </tr>`).join('') || '<tr><td colspan="5" class="muted">Nenhum cliente cadastrado.</td></tr>';
+        </tr>`).join('') || '<tr><td colspan="7" class="muted">Nenhum cliente na carteira.</td></tr>';
     }
 
     function novoCliente() {

@@ -563,6 +563,12 @@
   ["Todas as origens","All sources","Todos los orígenes"],
   ["Site público","Public website","Sitio público"],
   ["Sem origem registrada","No source recorded","Sin origen registrado"],
+  ["Carteira de Clientes","Client Portfolio","Cartera de Clientes"],
+  ["Clientes convertidos e cadastrados, com origem, status e data de cadastro. Clique num cliente para ver o detalhe. Separada da Carteira de Empresas.","Converted and registered clients, with source, status and registration date. Click a client to see details. Separate from the Company Portfolio.","Clientes convertidos y registrados, con origen, estado y fecha de registro. Haga clic en un cliente para ver el detalle. Separada de la Cartera de Empresas."],
+  ["Cadastro manual","Manual registration","Registro manual"],
+  ["Contato","Contact","Contacto"],
+  ["Score/Risco","Score/Risk","Score/Riesgo"],
+  ["Nenhum cliente na carteira.","No clients in the portfolio.","Ningún cliente en la cartera."],
   ["Dispositivo","Device","Dispositivo"],
   /* Administrador Geral / Ecossistema */
   ["Administrador Geral — Ecossistema LcA Dash AI","General Administrator — LcA Dash AI Ecosystem","Administrador General — Ecosistema LcA Dash AI"],

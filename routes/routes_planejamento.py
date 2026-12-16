@@ -1014,6 +1014,61 @@ def listar_clientes():
         return jsonify({"erro": str(e)}), 500
 
 
+@planejamento_bp.route("/api/planejamento/carteira-clientes", methods=["GET", "OPTIONS"])
+@login_required_api
+def carteira_clientes():
+    """Carteira de Clientes (separada da carteira de empresas): clientes
+    convertidos/cadastrados com origem do lead convertido, status e
+    data de cadastro reais do banco."""
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    busca = (request.args.get("busca") or "").strip()
+    status = (request.args.get("status") or "").strip().upper()
+    origem = (request.args.get("origem") or "").strip().upper()
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            empresa_id = _resolver_empresa_id(cur)
+            cols = _colunas(cur, "clientes_consultoria")
+            score_expr = "c.score" if "score" in cols else "NULL"
+            risco_expr = "c.risco" if "risco" in cols else ("c.nivel_risco" if "nivel_risco" in cols else "NULL")
+            criado_expr = "c.criado_em" if "criado_em" in cols else ("c.created_at" if "created_at" in cols else "NULL")
+            cur.execute(
+                "SELECT c.id, c.nome, c.tipo_pessoa, c.documento, c.email, "
+                "c.whatsapp, c.telefone, c.status, c.empresa_trabalho, "
+                f"{score_expr} AS score, {risco_expr} AS risco, "
+                f"COALESCE({criado_expr}, l.criado_em) AS cadastrado_em, "
+                "COALESCE(NULLIF(UPPER(TRIM(l.origem)), ''), "
+                "CASE WHEN l.id IS NULL THEN 'CADASTRO_MANUAL' ELSE 'SEM_ORIGEM' END) AS origem "
+                "FROM public.clientes_consultoria c "
+                "LEFT JOIN LATERAL (SELECT id, origem, criado_em FROM public.leads_site "
+                "WHERE convertido_cliente_id = c.id ORDER BY criado_em DESC LIMIT 1) l ON TRUE "
+                "WHERE c.empresa_id::text = %s ORDER BY c.nome ASC LIMIT 500",
+                (empresa_id,))
+            clientes = [dict(c) for c in cur.fetchall()]
+            origens_map = {}
+            for c in clientes:
+                origens_map[c["origem"]] = origens_map.get(c["origem"], 0) + 1
+            origens = [{"origem": k, "total": v} for k, v in
+                       sorted(origens_map.items(), key=lambda kv: (-kv[1], kv[0]))]
+            if status:
+                clientes = [c for c in clientes
+                            if (c.get("status") or "").strip().upper() == status]
+            if origem:
+                clientes = [c for c in clientes if c.get("origem") == origem]
+            if busca:
+                clientes = [c for c in clientes if _confere_busca(
+                    busca, c.get("nome"), c.get("documento"), c.get("email"),
+                    c.get("whatsapp"), c.get("telefone"), c.get("empresa_trabalho"))]
+            return jsonify({"ok": True, "clientes": _s(clientes[:200]),
+                            "origens": origens, "total": len(clientes)}), 200
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
 def _num_estrito(data, campo, padrao=None, teto=1_000_000_000.0):
     """Número de rota logada: vazio volta padrão; tipo errado é 400."""
     valor = data.get(campo)
