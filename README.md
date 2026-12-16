@@ -8,6 +8,8 @@ Plataforma SaaS multiempresa da **LcAdvisory** para consultoria empresarial 360�
 
 O EDRAS 360° é um produto original da **LcAdvisory**. Conheça também o **[LcA-ERP](https://assados.onrender.com/criar-conta.html)**, o ERP multinegócio do Grupo LcAdvisory: PDV/caixa, financeiro, estoque, RH e folha de pagamento, loja online e atendimento — várias empresas no mesmo sistema, cada uma isolada, com 30 dias grátis. EDRAS 360° e LcA-ERP são produtos irmãos e se complementam — o EDRAS 360° cuida da visão estratégica e do crédito da empresa; o LcA-ERP, da operação do dia a dia.
 
+**Projeto piloto e ecossistema LcAdvisory:** o LcA-ERP nasceu e foi validado dentro de uma operação real — o **Assados Nobre**, projeto piloto do sistema, onde as regras de caixa, estoque, pedidos, equipe e financeiro foram testadas vendendo de verdade. O EDRAS 360° e o LcA-ERP foram feitos para trabalhar juntos: o ERP organiza a operação (validado no projeto piloto Assados Nobre) e o EDRAS transforma essa operação organizada em confiança de crédito. O EDRAS 360° é defesa de crédito e avaliação de clientes além do bureau: reúne os dados conectados e entrega um relatório 360 com nível de confiança **Bronze, Prata ou Ouro**, para a empresa vender a prazo e o banco decidir com mais segurança. Pela ponte entre os dois, o resumo financeiro, de estoque, vendas e clientes da empresa — só com autorização dela — alimenta a avaliação de crédito.
+
 ## O que o EDRAS 360° faz
 
 - **Site público com cadastro completo** — o visitante faz um cadastro em 6 passos, estilo cadastro de banco (dados pessoais, família, patrimônio, investimentos, bancos, cartões, metas, seguros e documentos), com aceite LGPD obrigatório, ou deixa só nome e e-mail. O cadastro chega como *lead* e é revisado pela equipe antes de virar cliente. Lead repetido (mesmo e-mail/telefone) não duplica: o sistema reconhece e devolve o registro existente.
@@ -57,14 +59,14 @@ O EDRAS 360° é um produto original da **LcAdvisory**. Conheça também o **[Lc
 
 Os endpoints públicos (`/api/public/*`) não exigem login. O envio público **nunca cria cliente direto**: vira lead com status `NOVO` e só o administrador revisa e converte.
 
-## Assinatura e preços
+## Assinatura e planos
 
-Dois planos, lado a lado no site público (`#plano`) e no portal de cadastro:
+Sem preços exibidos no momento nas superfícies públicas: os valores são definidos com a equipe. Dois planos, lado a lado no site público (`#plano`) e no portal de cadastro, nenhum pré-marcado — o cliente escolhe:
 
-| Plano | Preço | Como funciona |
+| Plano | Condição | Como funciona |
 | --- | --- | --- |
-| **EDRAS 360° (mensal)** | 6 meses grátis, depois **R$ 9,90/mês** por empresa | No cadastro, o cliente autoriza o **Pix Automático** (CPF + consentimento). A cobrança só começa após o trial e só quando o provedor de pagamento estiver configurado. |
-| **Compra Antecipada** | **R$ 30,00 uma única vez** via Pix | 12 meses isento de mensalidade. Válido **somente para os 100 primeiros assinantes** (contador em `GET /api/saas/planos` → `planos.ANTECIPADO.vagas_restantes`). Após os 12 meses, passa para o plano mensal R$ 9,90/mês, salvo cancelamento. |
+| **EDRAS 360° (mensal)** | 6 meses grátis, depois plano a definir com a equipe | No cadastro, o cliente autoriza o **Pix Automático** (CPF + consentimento). A cobrança só começa após o trial e só quando o provedor de pagamento estiver configurado. |
+| **Compra Antecipada** | Plano a definir com a equipe, pagamento único via Pix | 12 meses isento de mensalidade. Válido **somente para os 100 primeiros assinantes** (contador em `GET /api/saas/planos` → `planos.ANTECIPADO.vagas_restantes`). Após os 12 meses, passa para o plano mensal a definir com a equipe, salvo cancelamento. |
 
 - Catálogo em `services/saas.py:CATALOGO_PLANOS` (EDRAS360 e ANTECIPADO).
 - Endpoints SaaS (`routes/routes_saas.py`): `GET /api/saas/planos`, `POST /api/saas/registro` (aceita `"plano": "EDRAS360" | "ANTECIPADO"`), `POST /api/saas/login`, `POST /api/saas/logout`, `GET /api/saas/sessao`, `POST /api/saas/alterar-senha`, ativação do Pix Automático, pagamento Pix da Compra Antecipada e o webhook do provedor de pagamento (assinatura HMAC verificada com `PAGAMENTO_WEBHOOK_SECRET`; pagamento aprovado de `ANTECIPADO:<id>` ativa 12 meses).
@@ -128,7 +130,7 @@ Com autorização explícita da empresa, o consultor gera o diagnóstico EDRAS a
 Selo pequeno no topo do portal do cliente (`/entrar`, logado) e no console do administrador (`/static/admin.html`):
 
 - **Verde "LcA Dash AI — ecossistema ligado"** só quando a empresa vinculada autorizou a ponte no LcA-ERP e o servidor confirma esse estado.
-- **Plano junto ao selo**: ao lado do selo aparece o plano da empresa vindo do servidor (`plano` na resposta de `GET /api/ponte-erp/ecossistema`, tabela `public.assinaturas`): "EDRAS 360° — 6 meses grátis, depois R$ 9,90/mês · trial · expira <data>", "· ativo · vence <data>", "Antecipado · ativo · vence <data>", "· aguardando pagamento", "· cancelado", "· vencido · venceu <data>" ou "Sem plano" quando não há assinatura — nenhuma data é inventada.
+- **Plano junto ao selo**: ao lado do selo aparece o plano da empresa vindo do servidor (`plano` na resposta de `GET /api/ponte-erp/ecossistema`, tabela `public.assinaturas`): "EDRAS 360° — 6 meses grátis, depois plano a definir com a equipe · trial · expira <data>", "· ativo · vence <data>", "Antecipado · ativo · vence <data>", "· aguardando pagamento", "· cancelado", "· vencido · venceu <data>" ou "Sem plano" quando não há assinatura — nenhuma data é inventada.
 - **Vermelho "LcA EDRAS 360"** em qualquer outro caso: sem vínculo, não autorizado/revogado, assinatura cancelada, ponte não configurada, ERP fora do ar ou estado não confirmado. O selo nasce vermelho; verde nunca é presumido. O motivo aparece ao passar o mouse (PT/EN/ES onde há i18n).
 
 Como funciona: no card da ponte do console, o admin vincula a empresa do EDRAS ao código dela no LcA-ERP (`GET/POST /api/ponte-erp/vinculo`, só admin; tabela `public.ponte_erp_vinculos` criada sozinha, DDL em `sql/10-ponte-erp-vinculos.sql`; um código do ERP só pertence a uma empresa do EDRAS). O cliente logado consulta só o estado da própria empresa em `GET /api/ponte-erp/ecossistema` (admin também pode conferir um código com `?erp_empresa_id=`). A consulta ao ERP é servidor a servidor, com o mesmo `PONTE_EDRAS_SECRET` e finalidade só de estado — `GET {ERP_BASE_URL}/api/ponte-edras/estado?empresa_id=<id>` com header `X-Ponte-Secret`, esperando `200 {"autorizado": true|false}` (403 = não autorizado/revogado, 404 = não encontrado, 401/503 = ponte não configurada). Nenhum dado financeiro é pedido para o selo, o segredo nunca vai ao navegador e cada leitura de estado fica registrada no log do servidor (código + resultado). Cache de 30s por empresa: revogação no ERP aparece no selo em até 30s. Enquanto o ERP não expuser a rota de estado, a resposta é 404 e o selo fica vermelho (estado não confirmado).
