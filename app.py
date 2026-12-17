@@ -119,17 +119,18 @@ _CAMINHOS_SITE_PUBLICO = {"/", "/site", "/static/site.html"}
 
 
 def _injetar_botao_voltar(response):
+    # Layout compartilhado (static/layout.css) em toda tela HTML,
+    # inclusive o site público: selo sem quebrar, topo sem lotar e
+    # elementos fixos sem cobrir conteúdo (acerto de 17/12/2026).
     # Botão de voltar só nas telas do sistema: injeta o
     # static/voltar.js em toda resposta HTML 200 fora de /api e fora
     # do site público, sem precisar editar cada HTML (entrar, admin,
     # portal...). Qualquer falha aqui devolve a resposta original —
-    # o botão nunca pode quebrar uma tela.
+    # layout/botão nunca podem quebrar uma tela.
     try:
         if response.status_code != 200:
             return response
         if request.path.startswith("/api/"):
-            return response
-        if request.path in _CAMINHOS_SITE_PUBLICO:
             return response
         if not (response.content_type or "").startswith("text/html"):
             return response
@@ -137,15 +138,23 @@ def _injetar_botao_voltar(response):
         # e reescrever o corpo.
         response.direct_passthrough = False
         corpo = response.get_data(as_text=True)
-        if "voltar.js" in corpo or "</body>" not in corpo:
-            return response
-        corpo = corpo.replace(
-            "</body>",
-            '<script src="/static/voltar.js" defer></script></body>', 1)
-        response.set_data(corpo)
-        response.headers.pop("Content-Length", None)
+        mudou = False
+        if "layout.css" not in corpo and "</head>" in corpo:
+            corpo = corpo.replace(
+                "</head>",
+                '<link rel="stylesheet" href="/static/layout.css"></head>', 1)
+            mudou = True
+        if (request.path not in _CAMINHOS_SITE_PUBLICO
+                and "voltar.js" not in corpo and "</body>" in corpo):
+            corpo = corpo.replace(
+                "</body>",
+                '<script src="/static/voltar.js" defer></script></body>', 1)
+            mudou = True
+        if mudou:
+            response.set_data(corpo)
+            response.headers.pop("Content-Length", None)
     except Exception:
-        app.logger.warning("botão voltar: injeção ignorada", exc_info=True)
+        app.logger.warning("layout/voltar: injeção ignorada", exc_info=True)
     return response
 
 

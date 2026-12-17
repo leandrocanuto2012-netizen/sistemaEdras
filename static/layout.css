@@ -1,0 +1,110 @@
+/* Layout EDRAS 360 — guardas compartilhadas (17/12/2026).
+   Mesmo espírito do acerto do ERP: selo sem quebrar em várias linhas,
+   topo sem lotar, logo/avatar dentro da tela e elementos fixos
+   (idiomas, voltar, instalar, WhatsApp, voz) sem cobrir conteúdo.
+   Injetado pelo app.py em toda tela HTML; não muda função nenhuma.
+   Regras firmes mantidas: voltar só nas telas do sistema (voltar.js)
+   e idiomas PT/EN/ES sempre visíveis (i18n.js). */
+
+html, body { max-width: 100%; overflow-x: clip; }
+body {
+  /* Respiro no fim da página: o rodapé nunca fica atrás dos
+     elementos fixos dos cantos inferiores. */
+  padding-bottom: calc(104px + env(safe-area-inset-bottom));
+}
+img, video, canvas, svg { max-width: 100%; }
+img { height: auto; }
+.brand img, .brand-logo { height: auto; max-height: 44px; width: auto; max-width: 160px; object-fit: contain; }
+
+/* Topo: barra quebra com respiro em vez de estourar/sair da tela. */
+.topbar, .topbar-inner, header {
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+.brand { min-width: 0; max-width: 100%; }
+.brand .edras, .brand .lc, .brand-lcadvisory {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.top-links, .nav-controls {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.top-links a, .top-links .btn, .nav-controls button { white-space: nowrap; }
+
+/* Selo/badge em uma linha só, sem estourar a barra. */
+.badge, .pill, .selo, [class*="badge-"] {
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+/* Tabelas largas rolam dentro do card, sem empurrar a página. */
+table { max-width: 100%; }
+th, td { overflow-wrap: anywhere; }
+
+/* Elementos fixos: cada um no seu canto, sem um cobrir o outro. */
+#edras-idiomas {
+  left: max(14px, env(safe-area-inset-left)) !important;
+  bottom: max(14px, env(safe-area-inset-bottom)) !important;
+  max-width: calc(100vw - 28px);
+}
+#edras-btn-voltar {
+  left: max(14px, env(safe-area-inset-left)) !important;
+  bottom: max(68px, calc(env(safe-area-inset-bottom) + 54px)) !important;
+  max-width: calc(100vw - 28px);
+  white-space: nowrap;
+}
+#pwa-instalar-btn {
+  right: max(16px, env(safe-area-inset-right)) !important;
+  bottom: max(16px, env(safe-area-inset-bottom)) !important;
+  padding: 10px 16px !important;
+  font-size: 14px !important;
+  max-width: calc(100vw - 32px);
+  white-space: nowrap;
+}
+/* WhatsApp do site sobe para não ficar atrás do Instalar. */
+.whats-flutuante {
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  max-width: calc(100vw - 32px);
+  white-space: nowrap;
+}
+/* Voz sobe para não ficar atrás do Instalar. */
+#edras-voz-btn {
+  right: max(16px, env(safe-area-inset-right)) !important;
+  bottom: calc(84px + env(safe-area-inset-bottom)) !important;
+  width: 56px !important;
+  height: 56px !important;
+  font-size: 24px !important;
+}
+#edras-voz-painel {
+  right: max(16px, env(safe-area-inset-right)) !important;
+  bottom: calc(152px + env(safe-area-inset-bottom)) !important;
+  max-width: calc(100vw - 32px);
+}
+
+@media (max-width: 860px) {
+  .topbar { padding: 10px 14px; }
+  .topbar-inner { padding: 10px 14px; }
+  header { padding: 12px 14px; }
+  .brand { font-size: 17px; }
+  .brand .edras { font-size: 17px; }
+  .container, main { padding-left: 14px; padding-right: 14px; }
+  .whats-flutuante { padding: 10px 14px 10px 12px; font-size: 13px; }
+  footer, .footer-inner { padding-bottom: 8px; }
+}
+
+@media print {
+  #edras-idiomas, #edras-btn-voltar, #pwa-instalar-btn,
+  #edras-voz-btn, #edras-voz-painel, .whats-flutuante {
+    display: none !important;
+  }
+  body { padding-bottom: 0; }
+}

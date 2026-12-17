@@ -1,7 +1,7 @@
 // Service worker — EDRAS 360°
 // Cache seguro: só app shell/estáticos. API e dados de empresa NUNCA são cacheados.
-var CACHE = 'edras360-v1';
-var SHELL = ['/offline.html', '/manifest.webmanifest', '/pwa/icon-192.png', '/pwa/icon-512.png'];
+var CACHE = 'edras360-v2';
+var SHELL = ['/offline.html', '/manifest.webmanifest', '/static/layout.css', '/pwa/icon-192.png', '/pwa/icon-512.png'];
 
 self.addEventListener('install', function (event) {
   event.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
