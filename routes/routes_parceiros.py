@@ -18,11 +18,23 @@ funcionarios ou contabilidade). Se o cliente revogar o consentimento
 de ofertas, ele some da carteira e o parceiro perde o acesso na hora
 (sigilo). Carteira fechada (nao comprada/liberada) mostra so resumo.
 Tudo auditado em parceiro_auditoria. Sem precos nas superficies.
+
+Consentimento de ofertas (LGPD, regra do Leandro 17/12/2026, mesma do
+aceite LGPD): so a propria empresa, na conta dela
+(ADMIN_CLIENTE/CLIENTE), registra ou revoga — em
+GET/POST /api/lgpd/ofertas, com o cadastro localizado pela sessao
+(usuario_id/e-mail vinculados), registro real com protocolo hash e
+leitura de volta. O ADM ve o status em somente leitura; a rota
+antiga POST /api/parceiros/clientes/<id>/consentimento recusa
+qualquer registro/revogacao com 403 lgpd-so-empresa, mesmo chamando
+direto. Consentimento ja gravado continua valendo na carteira: so
+muda quem pode registrar/revogar daqui pra frente.
 """
+import hashlib
 import os
 import re
 import secrets
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 from decimal import Decimal
 from functools import wraps
 
@@ -35,6 +47,11 @@ parceiros_bp = Blueprint("parceiros", __name__)
 
 ROLES_ADM = {"ADMIN", "SUPERADMIN", "CONSULTOR"}
 ROLES_PARCEIRO = {"PARCEIRO_PAY", "PARCEIRO_INVESTIMENTOS"}
+ROLES_EMPRESA = {"ADMIN_CLIENTE", "CLIENTE"}
+ERRO_SO_EMPRESA_OFERTAS = (
+    "O consentimento de ofertas de parceiros só pode ser dado pela "
+    "própria empresa, na conta dela. O administrador não registra "
+    "nem revoga consentimento em nome da empresa.")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -144,6 +161,12 @@ def _garantir_tabelas(cur):
         ("perfil_risco_retorno", "TEXT"),
         ("disponibilidade_investimento", "TEXT"),
         ("faturamento_mensal", "NUMERIC(14,2)"),
+        ("usuario_id", "TEXT"),
+        ("ofertas_lgpd_protocolo", "TEXT"),
+        ("ofertas_lgpd_registrado_em", "TIMESTAMPTZ"),
+        ("ofertas_lgpd_registrado_por", "TEXT"),
+        ("ofertas_lgpd_revogado_em", "TIMESTAMPTZ"),
+        ("ofertas_lgpd_revogado_por", "TEXT"),
     ):
         cur.execute(
             f"ALTER TABLE public.clientes_consultoria "
@@ -254,7 +277,9 @@ def parceiros():
                 "ORDER BY p.tipo, p.nome", (empresa_id,))
             lista = [dict(r) for r in cur.fetchall()]
             cur.execute(
-                "SELECT id, nome, aceita_ofertas_lgpd FROM public.clientes_consultoria "
+                "SELECT id, nome, aceita_ofertas_lgpd, ofertas_lgpd_protocolo, "
+                "ofertas_lgpd_registrado_em, ofertas_lgpd_registrado_por, "
+                "ofertas_lgpd_revogado_em FROM public.clientes_consultoria "
                 "WHERE empresa_id::text=%s ORDER BY nome ASC LIMIT 500", (empresa_id,))
             clientes = [dict(r) for r in cur.fetchall()]
             conn.commit()
@@ -373,33 +398,247 @@ def trocar_carteira(parceiro_id):
         return jsonify({"erro": str(e)}), 500
 
 
+def _role(ctx):
+    return (ctx.get("role") or "").upper()
+
+
+def _cliente_da_empresa(cur, ctx):
+    """Cadastro (clientes_consultoria) da empresa logada, localizado
+    pela sessao: usuario_id vinculado (criar-login) ou, na falta,
+    e-mail igual ao da conta. Nunca por id vindo do corpo."""
+    usuario_id = str(ctx.get("usuario_id") or ctx.get("id") or "")
+    if usuario_id:
+        cur.execute(
+            "SELECT * FROM public.clientes_consultoria "
+            "WHERE usuario_id=%s ORDER BY id LIMIT 1", (usuario_id,))
+        row = cur.fetchone()
+        if row:
+            return dict(row)
+    email = (ctx.get("email") or "").strip().lower()
+    if email:
+        cur.execute(
+            "SELECT * FROM public.clientes_consultoria "
+            "WHERE email IS NOT NULL AND LOWER(email)=%s "
+            "ORDER BY id LIMIT 1", (email,))
+        row = cur.fetchone()
+        if row:
+            return dict(row)
+    return None
+
+
+def _cliente_da_empresa_inspecionada(cur, empresa_id):
+    """Consulta do ADM: cadastro vinculado a um usuario da empresa
+    inspecionada (somente leitura)."""
+    cur.execute(
+        "SELECT c.* FROM public.clientes_consultoria c "
+        "JOIN public.usuarios u ON u.id::text=c.usuario_id "
+        "WHERE u.empresa_id::text=%s ORDER BY c.id LIMIT 1",
+        (str(empresa_id),))
+    row = cur.fetchone()
+    return dict(row) if row else None
+
+
+def _status_ofertas(cliente, pode_registrar):
+    if not cliente:
+        return {
+            "ok": True, "cliente_id": None,
+            "aceita_ofertas_lgpd": False, "status": "sem_cadastro",
+            "protocolo": None, "registrado_em": None,
+            "registrado_por": None, "revogado_em": None,
+            "revogado_por": None, "pode_registrar": pode_registrar,
+            "aviso": "Cadastro ainda não vinculado a esta conta. "
+                     "Fale com a administração para vincular o "
+                     "cadastro antes de registrar o consentimento.",
+        }
+    aceita = cliente.get("aceita_ofertas_lgpd") is True
+    if aceita:
+        status = "ativo"
+    elif cliente.get("ofertas_lgpd_revogado_em"):
+        status = "revogado"
+    elif cliente.get("ofertas_lgpd_registrado_em"):
+        status = "revogado"
+    else:
+        status = "sem_registro"
+    return _s({
+        "ok": True, "cliente_id": cliente.get("id"),
+        "aceita_ofertas_lgpd": aceita, "status": status,
+        "protocolo": cliente.get("ofertas_lgpd_protocolo"),
+        "registrado_em": cliente.get("ofertas_lgpd_registrado_em"),
+        "registrado_por": cliente.get("ofertas_lgpd_registrado_por"),
+        "revogado_em": cliente.get("ofertas_lgpd_revogado_em"),
+        "revogado_por": cliente.get("ofertas_lgpd_revogado_por"),
+        "pode_registrar": pode_registrar,
+    })
+
+
+@parceiros_bp.route("/api/lgpd/ofertas", methods=["GET", "OPTIONS"])
+@login_required_api
+def status_consentimento_ofertas():
+    """Status do consentimento de ofertas. A empresa ve o dela; o ADM
+    inspecionando pode CONSULTAR (?empresa_id= da empresa ou
+    ?cliente_id=), somente leitura."""
+    ctx = _ctx()
+    role = _role(ctx)
+    empresa_sessao = str(ctx.get("empresa_id") or "")
+    pedida_empresa = (request.args.get("empresa_id") or "").strip()
+    pedido_cliente = (request.args.get("cliente_id") or "").strip()
+    if role not in ROLES_ADM and role not in ROLES_EMPRESA:
+        return jsonify({
+            "erro": "Sem permissão para consultar o consentimento "
+                    "de ofertas.",
+            "erro_codigo": "lgpd-sem-permissao"}), 403
+    if role in ROLES_EMPRESA and pedida_empresa \
+            and pedida_empresa != empresa_sessao:
+        return jsonify({
+            "erro": "A empresa só consulta o próprio consentimento "
+                    "de ofertas.",
+            "erro_codigo": "lgpd-outra-empresa"}), 403
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            _garantir_tabelas(cur)
+            if role in ROLES_EMPRESA:
+                cliente = _cliente_da_empresa(cur, ctx)
+                if pedido_cliente and cliente \
+                        and str(cliente.get("id")) != pedido_cliente:
+                    return jsonify({
+                        "erro": "A empresa só consulta o próprio "
+                                "consentimento de ofertas.",
+                        "erro_codigo": "lgpd-outra-empresa"}), 403
+                pode = True
+            else:
+                pode = False
+                if pedido_cliente.isdigit():
+                    cur.execute(
+                        "SELECT * FROM public.clientes_consultoria "
+                        "WHERE id=%s LIMIT 1", (int(pedido_cliente),))
+                    row = cur.fetchone()
+                    cliente = dict(row) if row else None
+                elif pedida_empresa:
+                    cliente = _cliente_da_empresa_inspecionada(
+                        cur, pedida_empresa)
+                else:
+                    cliente = None
+            conn.commit()
+        return jsonify(_status_ofertas(cliente, pode)), 200
+    except Exception:
+        return jsonify({"erro": "Não foi possível consultar o "
+                                 "consentimento de ofertas agora. "
+                                 "Tente novamente."}), 500
+
+
+@parceiros_bp.route("/api/lgpd/ofertas", methods=["POST", "OPTIONS"])
+@login_required_api
+def registrar_consentimento_ofertas():
+    """Registra/revoga o consentimento de ofertas — SO a conta da
+    propria empresa. ADM (inspecionando ou nao), parceiro ou outro
+    papel: 403, nada gravado. O cadastro vem da sessao, nunca do
+    corpo: a empresa nao consente por outra. Revogar trava o acesso
+    do parceiro na hora (a carteira filtra aceita_ofertas_lgpd)."""
+    ctx = _ctx()
+    if _role(ctx) not in ROLES_EMPRESA:
+        return jsonify({"erro": ERRO_SO_EMPRESA_OFERTAS,
+                        "erro_codigo": "lgpd-so-empresa"}), 403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data:
+        return jsonify({
+            "erro": "Informe a ação (registrar ou revogar).",
+            "campo": "acao"}), 400
+    acao = str(data.get("acao") or "").strip().lower()
+    aceita_bruto = data.get("aceita_ofertas_lgpd")
+    if aceita_bruto is not None and not isinstance(aceita_bruto, bool):
+        return jsonify({
+            "erro": "aceita_ofertas_lgpd inválido (sim/não).",
+            "campo": "aceita_ofertas_lgpd"}), 400
+    if not acao and isinstance(aceita_bruto, bool):
+        acao = "registrar" if aceita_bruto else "revogar"
+    if acao not in ("registrar", "revogar"):
+        return jsonify({
+            "erro": "Ação inválida: use registrar ou revogar.",
+            "campo": "acao"}), 400
+    aceita = acao == "registrar"
+    agora = datetime.now(timezone.utc)
+    email = (ctx.get("email") or "").strip().lower()
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            _garantir_tabelas(cur)
+            cliente = _cliente_da_empresa(cur, ctx)
+            if not cliente:
+                return jsonify({
+                    "erro": "Cadastro ainda não vinculado a esta "
+                            "conta. Fale com a administração para "
+                            "vincular o cadastro antes de registrar "
+                            "o consentimento. Nada foi registrado.",
+                    "erro_codigo": "ofertas-sem-cadastro"}), 409
+            if not aceita and cliente.get("aceita_ofertas_lgpd") is not True:
+                return jsonify({
+                    "erro": "Não há consentimento de ofertas vigente "
+                            "para revogar.",
+                    "erro_codigo": "ofertas-sem-vigente"}), 409
+            if aceita:
+                base = "|".join([
+                    str(cliente["id"]), email, agora.isoformat(),
+                    "ofertas-parceiros"])
+                protocolo = "OFERTAS-EDRAS-{}-{}".format(
+                    agora.year,
+                    hashlib.sha256(base.encode("utf-8"))
+                    .hexdigest()[:8].upper())
+                cur.execute(
+                    "UPDATE public.clientes_consultoria SET "
+                    "aceita_ofertas_lgpd=TRUE, "
+                    "ofertas_lgpd_protocolo=%s, "
+                    "ofertas_lgpd_registrado_em=%s, "
+                    "ofertas_lgpd_registrado_por=%s, "
+                    "ofertas_lgpd_revogado_em=NULL, "
+                    "ofertas_lgpd_revogado_por=NULL "
+                    "WHERE id=%s RETURNING id",
+                    (protocolo, agora, email, cliente["id"]))
+            else:
+                protocolo = cliente.get("ofertas_lgpd_protocolo")
+                cur.execute(
+                    "UPDATE public.clientes_consultoria SET "
+                    "aceita_ofertas_lgpd=FALSE, "
+                    "ofertas_lgpd_revogado_em=%s, "
+                    "ofertas_lgpd_revogado_por=%s "
+                    "WHERE id=%s RETURNING id",
+                    (agora, email, cliente["id"]))
+            if not cur.fetchone():
+                conn.rollback()
+                return jsonify({
+                    "erro": "Não foi possível gravar o consentimento "
+                            "de ofertas. Nada foi registrado."}), 500
+            _auditar(cur, None,
+                     "consentimento-ofertas-empresa" if aceita
+                     else "consentimento-revogado-empresa",
+                     email,
+                     f"cliente {cliente['id']} protocolo {protocolo}")
+            # Leitura de volta antes de confirmar: sem prova, sem sucesso.
+            cur.execute(
+                "SELECT * FROM public.clientes_consultoria WHERE id=%s",
+                (cliente["id"],))
+            relido = cur.fetchone()
+            if not relido or (relido.get("aceita_ofertas_lgpd") is True) != aceita:
+                conn.rollback()
+                return jsonify({
+                    "erro": "Não foi possível confirmar o "
+                            "consentimento de ofertas. Nada foi "
+                            "registrado."}), 500
+            conn.commit()
+        return jsonify(_status_ofertas(dict(relido), True)), 200
+    except Exception:
+        return jsonify({"erro": "Não foi possível gravar o "
+                                 "consentimento de ofertas agora. "
+                                 "Nada foi registrado."}), 500
+
+
 @parceiros_bp.route("/api/parceiros/clientes/<int:cliente_id>/consentimento",
                     methods=["POST", "OPTIONS"])
 @login_required_api
 def consentimento_ofertas(cliente_id):
-    """ADM registra/revoga o consentimento de ofertas (LGPD) do cliente.
-    Revogar trava o acesso do parceiro na hora (sigilo)."""
-    ctx, erro = _exigir_adm()
-    if erro:
-        return erro
-    data = request.get_json(silent=True) or {}
-    aceita = data.get("aceita_ofertas_lgpd") is True
-    try:
-        with get_db() as conn, conn.cursor() as cur:
-            _garantir_tabelas(cur)
-            cur.execute(
-                "UPDATE public.clientes_consultoria SET aceita_ofertas_lgpd=%s "
-                "WHERE id=%s AND empresa_id::text=%s RETURNING id",
-                (aceita, cliente_id, _empresa_id(ctx)))
-            if not cur.fetchone():
-                return jsonify({"erro": "Cliente não encontrado."}), 404
-            _auditar(cur, None,
-                     "consentimento-ofertas" if aceita else "consentimento-revogado",
-                     ctx.get("email"), f"cliente {cliente_id}")
-            conn.commit()
-            return jsonify({"ok": True, "aceita_ofertas_lgpd": aceita}), 200
-    except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+    """Rota antiga do ADM: TRAVADA. Consentimento de ofertas so pela
+    propria empresa, na conta dela (POST /api/lgpd/ofertas). Quem ja
+    tem consentimento gravado continua valendo na carteira."""
+    return jsonify({"erro": ERRO_SO_EMPRESA_OFERTAS,
+                    "erro_codigo": "lgpd-so-empresa"}), 403
 
 
 def _parceiro_logado(cur, ctx):
