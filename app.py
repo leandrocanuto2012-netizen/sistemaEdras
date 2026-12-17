@@ -49,9 +49,16 @@ if os.getenv("RENDER"):
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
-app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 if os.getenv("RENDER") or os.getenv("FLASK_ENV") == "production":
+    # Producao (HTTPS): o Master abre o EDRAS embutido no dashboard do
+    # ERP (origem assados.onrender.com), entao o cookie de sessao
+    # precisa viajar na moldura: SameSite=None + Secure. A protecao
+    # CSRF que o Lax dava e reposta pela trava de origem abaixo
+    # (_trava_origem_csrf), que recusa escrita vinda de site estranho.
+    app.config["SESSION_COOKIE_SAMESITE"] = "None"
     app.config["SESSION_COOKIE_SECURE"] = True
+else:
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 if DATABASE_URL.startswith("postgres://"):
@@ -71,8 +78,9 @@ def get_db():
 # por isso 'unsafe-inline' em script/style (retirar exige refatorar as
 # telas). Mesmo assim a política trava o resto: nada de objeto/embed,
 # base/form só na própria origem, conexão só na própria origem,
-# imagem/fonte/mídia só próprias ou data:/blob: e ninguém emoldura o
-# EDRAS fora da própria origem.
+# imagem/fonte/mídia só próprias ou data:/blob: e só emoldura o
+# EDRAS a própria origem e o dashboard do ERP do Master
+# (assados.onrender.com) — nenhum outro site.
 _CSP = (
     "default-src 'self'; "
     "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
@@ -87,7 +95,7 @@ _CSP = (
     "object-src 'none'; "
     "base-uri 'self'; "
     "form-action 'self'; "
-    "frame-ancestors 'self'"
+    "frame-ancestors 'self' https://assados.onrender.com"
 )
 
 MENSAGEM_ERRO_INTERNO = "Erro interno. Tente novamente mais tarde."
@@ -95,7 +103,9 @@ MENSAGEM_ERRO_INTERNO = "Erro interno. Tente novamente mais tarde."
 
 def _aplicar_headers_seguranca(response):
     response.headers.setdefault("Content-Security-Policy", _CSP)
-    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    # Sem X-Frame-Options: quem manda na moldura e o frame-ancestors
+    # do CSP (propria origem + dashboard do ERP). SAMEORIGIN aqui
+    # bloquearia o EDRAS embutido no ERP do Master.
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault(
         "Referrer-Policy", "strict-origin-when-cross-origin")
@@ -157,6 +167,29 @@ def _injetar_botao_voltar(response):
         app.logger.warning("layout/voltar: injeção ignorada", exc_info=True)
     return response
 
+
+
+# Trava CSRF por origem (2026-12-17): com o cookie de sessao
+# SameSite=None em producao (para o EDRAS embutido no dashboard do
+# ERP do Master), escrita vinda de site estranho e recusada aqui.
+# Navegador moderno sempre manda Origin em POST/PUT/PATCH/DELETE;
+# cliente servidor-a-servidor (ponte do ERP, parceiros) nao manda
+# Origin e segue autenticado pelo segredo/chave de cada rota.
+_ORIGENS_ESCRITA_OK = {
+    "https://sistemaedras.onrender.com",
+    "https://assados.onrender.com",
+}
+
+
+@app.before_request
+def _trava_origem_csrf():
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        origem = (request.headers.get("Origin") or "").strip().rstrip("/")
+        if origem and origem not in _ORIGENS_ESCRITA_OK \
+                and origem not in (f"https://{request.host}",
+                                   f"http://{request.host}"):
+            return jsonify({"erro": "origem nao autorizada"}), 403
+    return None
 
 @app.after_request
 def adicionar_headers_cors(response):

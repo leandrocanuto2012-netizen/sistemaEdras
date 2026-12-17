@@ -45,13 +45,28 @@ cliente = app.test_client()
 # 2) Cabeçalhos de segurança presentes.
 resp = cliente.get("/health")
 assert resp.status_code == 200
-for cabecalho in ("Content-Security-Policy", "X-Frame-Options",
+for cabecalho in ("Content-Security-Policy",
                   "X-Content-Type-Options", "Referrer-Policy",
                   "Permissions-Policy"):
     assert cabecalho in resp.headers, f"faltou {cabecalho}"
-assert "frame-ancestors 'self'" in resp.headers["Content-Security-Policy"]
+# Moldura: so a propria origem e o dashboard do ERP do Master
+# (2026-12-17); X-Frame-Options SAMEORIGIN bloquearia o embutido.
+assert "frame-ancestors 'self' https://assados.onrender.com" \
+    in resp.headers["Content-Security-Policy"]
+assert resp.headers.get("X-Frame-Options") != "SAMEORIGIN"
 assert "object-src 'none'" in resp.headers["Content-Security-Policy"]
 print("ok 2 cabeçalhos de segurança")
+
+# 2b) Trava CSRF por origem: escrita de site estranho e recusada;
+# origem do ERP (moldura do Master) e a propria passam da trava
+# (a rota responde pelo login, nao pela origem).
+resp = cliente.post("/api/lgpd/aceite", json={},
+                    headers={"Origin": "https://site-estranho.example"})
+assert resp.status_code == 403, resp.status_code
+resp = cliente.post("/api/lgpd/aceite", json={},
+                    headers={"Origin": "https://assados.onrender.com"})
+assert resp.status_code != 403 or b"origem" not in resp.data, resp.status_code
+print("ok 2b trava CSRF por origem")
 
 # 3) Erro 500 sem detalhe interno ao usuário.
 resp = cliente.get("/api/_teste_500")
