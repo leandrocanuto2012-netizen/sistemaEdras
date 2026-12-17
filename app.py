@@ -112,6 +112,35 @@ def _aplicar_headers_seguranca(response):
     return response
 
 
+def _injetar_botao_voltar(response):
+    # Botão de voltar em TODAS as telas (pedido do Leandro): injeta o
+    # static/voltar.js em toda resposta HTML 200 fora de /api, sem
+    # precisar editar cada HTML (landing, entrar, admin, portal...).
+    # Qualquer falha aqui devolve a resposta original — o botão nunca
+    # pode quebrar uma tela.
+    try:
+        if response.status_code != 200:
+            return response
+        if request.path.startswith("/api/"):
+            return response
+        if not (response.content_type or "").startswith("text/html"):
+            return response
+        # send_from_directory usa passthrough; desligar para poder ler
+        # e reescrever o corpo.
+        response.direct_passthrough = False
+        corpo = response.get_data(as_text=True)
+        if "voltar.js" in corpo or "</body>" not in corpo:
+            return response
+        corpo = corpo.replace(
+            "</body>",
+            '<script src="/static/voltar.js" defer></script></body>', 1)
+        response.set_data(corpo)
+        response.headers.pop("Content-Length", None)
+    except Exception:
+        app.logger.warning("botão voltar: injeção ignorada", exc_info=True)
+    return response
+
+
 @app.after_request
 def adicionar_headers_cors(response):
     # Erro 500 nunca leva detalhe interno ao usuário (nem SQL, nem
@@ -154,7 +183,7 @@ def adicionar_headers_cors(response):
         response.headers["Access-Control-Allow-Credentials"] = "true"
         response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
         response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
-    return response
+    return _injetar_botao_voltar(response)
 
 
 def extrair_contexto_usuario():
