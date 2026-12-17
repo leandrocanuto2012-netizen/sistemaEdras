@@ -35,7 +35,14 @@ Se o ADM quiser, POST /api/planejamento/clientes/<id>/criar-login
 (também com senha do ADM) cria o login a partir desse cadastro,
 reutilizando _criar_conta_cliente; sem isso, o cliente segue sem conta.
 Editar (PUT) e excluir (DELETE) o cadastro também exigem a senha do
-ADM, com duplicado 409 na edição e leitura de volta. Essas funções
+ADM, com duplicado 409 na edição e leitura de volta. Cliente
+duplicado é NEGADO (regra do dono, 17/12/2026): mesmo documento
+(CPF/CNPJ, só dígitos), mesmo e-mail ou mesmo nome+e-mail dentro da
+mesma empresa/escopo (clientes_consultoria.empresa_id) devolve 409
+"já é cadastrado" nomeando o campo que bateu, sem gravar nada e sem
+opção de cadastrar mesmo assim. Nome igual sozinho NÃO bloqueia
+(homônimo legítimo, com e-mail/documento diferentes). A mesma regra
+vale na edição (excluindo o próprio) e na conversão de lead. Essas funções
 (cliente sem conta, mapa, criar login, editar/excluir) são só do ADM
 de verdade (ADMIN/SUPERADMIN): CONSULTOR não entra (17/12/2026).
 Consentimento LGPD NÃO é registrado pelo ADM no cadastro/edição:
@@ -354,8 +361,12 @@ def _criar_conta_cliente(cur, nome, email, senha, empresa_nome, cnpj=None,
     email = (email or "").strip().lower()
     if not email or not EMAIL_RE.match(email):
         return {"criada": False, "motivo": "E-mail inválido."}
+    # usuarios.email é global (sem escopo de empresa): o lock serializa
+    # criações paralelas com o mesmo e-mail em qualquer caminho.
+    cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
+                (f"usuario-email:{email}",))
     cur.execute(
-        "SELECT id FROM public.usuarios WHERE LOWER(email) = %s LIMIT 1",
+        "SELECT id FROM public.usuarios WHERE LOWER(TRIM(email)) = %s LIMIT 1",
         (email,),
     )
     if cur.fetchone():
@@ -1383,14 +1394,25 @@ def _campos_prospeccao_validados(data):
     return saida
 
 
+def _normalizar_nome(v):
+    """Nome p/ comparação: sem acento, minúsculo, espaços colapsados."""
+    return " ".join(_normalizar_busca(v).split())
+
+
 def _cliente_duplicado(cur, empresa_id, campos, excluir_id=None):
-    """Cliente já cadastrado na mesma empresa com mesmo documento ou
-    e-mail (documento comparado só pelos dígitos). Retorna (linha, campo)
-    ou (None, None). Serializa cadastros paralelos do mesmo documento/
-    e-mail com advisory lock da transação. Na edição, excluir_id é o
-    próprio cadastro (ele não é duplicado dele mesmo)."""
+    """Cliente já cadastrado na MESMA empresa/escopo (empresa_id de
+    clientes_consultoria) com mesmo documento (só dígitos), mesmo
+    e-mail (normalizado) ou mesmo nome+e-mail (nome sem acento/caixa).
+    Retorna (linha, campo) com campo em documento|nome_email|email,
+    ou (None, None). Nome igual sozinho não é duplicado (homônimo).
+    Duplicidade de outra empresa não aparece nem bloqueia: toda
+    consulta filtra empresa_id. Serializa cadastros paralelos do
+    mesmo documento/e-mail com advisory lock da transação. Na edição,
+    excluir_id é o próprio cadastro (ele não é duplicado dele mesmo).
+    """
     documento = re.sub(r"\D", "", campos.get("documento") or "")
     email = (campos.get("email") or "").strip().lower()
+    nome = _normalizar_nome(campos.get("nome"))
     if documento:
         cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
                     (f"cliente-sem-conta:{empresa_id}:doc:{documento}",))
@@ -1408,13 +1430,56 @@ def _cliente_duplicado(cur, empresa_id, campos, excluir_id=None):
                     (f"cliente-sem-conta:{empresa_id}:email:{email}",))
         cur.execute(
             "SELECT id, nome FROM public.clientes_consultoria "
-            "WHERE empresa_id::text = %s AND LOWER(email) = %s "
+            "WHERE empresa_id::text = %s AND email IS NOT NULL "
+            "AND LOWER(TRIM(email)) = %s "
             "AND (%s::bigint IS NULL OR id <> %s::bigint) LIMIT 1",
             (empresa_id, email, excluir_id, excluir_id))
         row = cur.fetchone()
         if row:
+            if nome and _normalizar_nome(row.get("nome")) == nome:
+                return row, "nome_email"
             return row, "email"
     return None, None
+
+
+_ROTULOS_DUPLICADO = {
+    "documento": ("documento (CPF/CNPJ)", "document (CPF/CNPJ)",
+                  "documento (CPF/CNPJ)"),
+    "email": ("e-mail", "email", "correo electrónico"),
+    "nome_email": ("nome e e-mail", "name and email",
+                   "nombre y correo electrónico"),
+}
+
+
+def _resposta_cliente_duplicado(existente, campo_dup):
+    """409 'já é cadastrado' nomeando o campo que bateu, pt/en/es.
+
+    Só nome e número do cadastro existente do MESMO escopo (o ADM já
+    enxerga essa carteira); documento/e-mail do outro cadastro não
+    são devolvidos."""
+    rotulo_pt, rotulo_en, rotulo_es = _ROTULOS_DUPLICADO.get(
+        campo_dup, _ROTULOS_DUPLICADO["email"])
+    nome = existente.get("nome") or ""
+    cid = existente.get("id")
+    return jsonify({
+        "erro": f"Este cliente já é cadastrado: já existe cadastro com "
+                f"este {rotulo_pt} — {nome} (cadastro {cid}). "
+                "Nada foi gravado.",
+        "erro_i18n": {
+            "pt": f"Este cliente já é cadastrado: já existe cadastro "
+                  f"com este {rotulo_pt} — {nome} (cadastro {cid}). "
+                  "Nada foi gravado.",
+            "en": f"This client is already registered: a record with "
+                  f"this {rotulo_en} already exists — {nome} "
+                  f"(record {cid}). Nothing was saved.",
+            "es": f"Este cliente ya está registrado: ya existe un "
+                  f"registro con este {rotulo_es} — {nome} "
+                  f"(registro {cid}). No se guardó nada.",
+        },
+        "erro_codigo": "cliente-duplicado",
+        "campo": campo_dup,
+        "cliente_id": cid,
+    }), 409
 
 
 @planejamento_bp.route("/api/planejamento/clientes-sem-conta",
@@ -1545,7 +1610,6 @@ def criar_cliente():
         return jsonify({"erro": "Informe o nome do cliente (nome ou razão "
                                 "social, pelo menos 2 caracteres).",
                         "campo": "nome"}), 400
-    confirmar_duplicado = data.get("confirmar_duplicado") is True
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
@@ -1557,18 +1621,14 @@ def criar_cliente():
             _garantir_prospeccao(cur)
             empresa_id = _resolver_empresa_id(cur)
             existente, campo_dup = _cliente_duplicado(cur, empresa_id, campos)
-            if existente and not confirmar_duplicado:
+            if existente:
+                # Regra do dono (17/12/2026): duplicado é negado, sem
+                # "cadastrar mesmo assim" — confirmar_duplicado no
+                # corpo é ignorado de propósito.
                 conn.rollback()
-                rotulo = "documento (CPF/CNPJ)" if campo_dup == "documento" else "e-mail"
-                return jsonify({
-                    "erro": f"Já existe cliente cadastrado com este {rotulo}: "
-                            f"{existente.get('nome') or ''} "
-                            f"(cadastro {existente.get('id')}). Nada foi "
-                            "gravado; confirme se quer cadastrar mesmo assim.",
-                    "erro_codigo": "cliente-duplicado",
-                    "campo": campo_dup,
-                    "cliente_id": existente.get("id"),
-                }), 409
+                current_app.logger.info(
+                    "cadastro cliente negado: duplicado campo=%s", campo_dup)
+                return _resposta_cliente_duplicado(existente, campo_dup)
             # Sem lgpd_aceite/lgpd_aceite_em: o ADM não registra
             # consentimento em nome do cliente (só a empresa, na
             # conta dela). Dado histórico antigo não é apagado.
@@ -1778,8 +1838,9 @@ def detalhe_cliente(cliente_id):
 def atualizar_cliente(cliente_id):
     """Edita o cadastro: só ADM de verdade, com a senha do ADM
     (X-Confirm-Password, igual ao cadastro), duplicado de documento/
-    e-mail 409 (excluindo o próprio; confirmar_duplicado libera, igual
-    ao cadastro) e leitura de volta antes de confirmar. Consentimento
+    e-mail/nome+e-mail negado com 409 (excluindo o próprio, sem
+    "editar mesmo assim") e leitura de volta antes de confirmar.
+    Consentimento
     LGPD não é gravado aqui: só a própria empresa registra."""
     ctx, erro = _exigir_adm_verdadeiro()
     if erro:
@@ -1793,7 +1854,6 @@ def atualizar_cliente(cliente_id):
         return jsonify(corpo), status
     if "nome" in campos and len(campos.get("nome") or "") < 2:
         return jsonify({"erro": "Informe o nome do cliente.", "campo": "nome"}), 400
-    confirmar_duplicado = data.get("confirmar_duplicado") is True
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
@@ -1808,18 +1868,11 @@ def atualizar_cliente(cliente_id):
                 return jsonify({"erro": "Cliente não encontrado."}), 404
             existente, campo_dup = _cliente_duplicado(
                 cur, empresa_id, campos, excluir_id=cliente_id)
-            if existente and not confirmar_duplicado:
+            if existente:
                 conn.rollback()
-                rotulo = "documento (CPF/CNPJ)" if campo_dup == "documento" else "e-mail"
-                return jsonify({
-                    "erro": f"Já existe outro cliente cadastrado com este "
-                            f"{rotulo}: {existente.get('nome') or ''} "
-                            f"(cadastro {existente.get('id')}). Nada foi "
-                            "gravado; confirme se quer editar mesmo assim.",
-                    "erro_codigo": "cliente-duplicado",
-                    "campo": campo_dup,
-                    "cliente_id": existente.get("id"),
-                }), 409
+                current_app.logger.info(
+                    "edicao cliente negada: duplicado campo=%s", campo_dup)
+                return _resposta_cliente_duplicado(existente, campo_dup)
             sets, valores = [], []
             for campo in CAMPOS_CLIENTE + CAMPOS_PROSPECCAO:
                 if campo not in campos:
@@ -2898,23 +2951,21 @@ def converter_lead(lead_id):
                 cliente["tipo_pessoa"] = "PJ" if not dc else "PF"
 
             documento = (cliente.get("documento") or "").strip()
-            if documento:
-                cur.execute(
-                    "SELECT id, nome FROM public.clientes_consultoria "
-                    "WHERE empresa_id::text = %s AND documento = %s",
-                    (empresa_id, documento),
-                )
-                existente = cur.fetchone()
-                if existente:
-                    # Cliente ja cadastrado: vincula e marca CONVERTIDO,
-                    # sem duplicar e sem travar a conversao.
-                    cur.execute(
-                        "UPDATE public.leads_site SET status = 'CONVERTIDO', convertido_cliente_id = %s, empresa_id = %s WHERE id = %s",
-                        (existente["id"], empresa_id, lead_id),
-                    )
-                    conn.commit()
-                    return jsonify({"ok": True, "cliente_id": existente["id"],
-                                    "status": "CONVERTIDO", "ja_existia": True}), 200
+            # Mesma regra do cadastro manual (dono, 17/12/2026):
+            # documento/e-mail/nome+e-mail já cadastrados na mesma
+            # empresa negam a conversão com 409 "já é cadastrado" —
+            # nada é gravado e o lead NÃO é marcado convertido; o
+            # ADM usa o cadastro existente.
+            existente, campo_dup = _cliente_duplicado(cur, empresa_id, {
+                "nome": cliente.get("nome"),
+                "documento": documento,
+                "email": cliente.get("email"),
+            })
+            if existente:
+                conn.rollback()
+                current_app.logger.info(
+                    "conversao lead negada: duplicado campo=%s", campo_dup)
+                return _resposta_cliente_duplicado(existente, campo_dup)
 
             colunas_vivas = _colunas(cur, "clientes_consultoria")
             colunas = ["empresa_id"]

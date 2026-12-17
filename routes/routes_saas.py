@@ -499,12 +499,26 @@ def registrar_empresa():
 
     try:
         with get_db() as conn, conn.cursor() as cur:
+            # usuarios.email é global: lock + checagem negam o segundo
+            # cadastro com o mesmo e-mail (nome+e-mail inclusive).
+            cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
+                        (f"usuario-email:{email}",))
             cur.execute(
-                "SELECT id FROM public.usuarios WHERE LOWER(email) = %s LIMIT 1",
+                "SELECT id FROM public.usuarios WHERE LOWER(TRIM(email)) = %s LIMIT 1",
                 (email,),
             )
             if cur.fetchone():
-                return jsonify({"ok": False, "erro": "E-mail já cadastrado."}), 409
+                return jsonify({
+                    "ok": False,
+                    "erro": "Este e-mail já é cadastrado. Nada foi gravado.",
+                    "erro_i18n": {
+                        "pt": "Este e-mail já é cadastrado. Nada foi gravado.",
+                        "en": "This email is already registered. Nothing was saved.",
+                        "es": "Este correo ya está registrado. No se guardó nada.",
+                    },
+                    "erro_codigo": "cliente-duplicado",
+                    "campo": "email",
+                }), 409
             if cnpj and "cnpj" in _colunas(cur, "empresas"):
                 cnpj_digitos = re.sub(r"\D", "", cnpj)
                 cur.execute(
@@ -520,8 +534,14 @@ def registrar_empresa():
                 if cur.fetchone():
                     return jsonify({
                         "ok": False,
-                        "erro": "CNPJ já cadastrado.",
-                        "campo": "cnpj",
+                        "erro": "Este CNPJ já é cadastrado. Nada foi gravado.",
+                        "erro_i18n": {
+                            "pt": "Este CNPJ já é cadastrado. Nada foi gravado.",
+                            "en": "This CNPJ is already registered. Nothing was saved.",
+                            "es": "Este CNPJ ya está registrado. No se guardó nada.",
+                        },
+                        "erro_codigo": "cliente-duplicado",
+                        "campo": "documento",
                     }), 409
 
             empresa = _inserir(cur, "empresas", {

@@ -1,0 +1,322 @@
+"""Teste de mesa: cliente duplicado NEGADO (regra do dono, 17/12/2026).
+
+Sem banco real: cursor fake em memória simula clientes_consultoria
+(com empresa_id/escopo), usuarios e leads_site. Senha do ADM gerada
+na hora; dados são de teste declarados (@exemplo.com).
+
+Regra: mesmo documento (CPF/CNPJ só dígitos) OU mesmo e-mail
+normalizado OU mesmo nome+e-mail (nome sem acento/caixa) dentro da
+mesma empresa/escopo => 409 "já é cadastrado" nomeando o campo,
+nada gravado, sem "cadastrar mesmo assim" (confirmar_duplicado é
+ignorado). Nome igual sozinho NÃO bloqueia (homônimo). Outra
+empresa/escopo não bloqueia nem vaza existência. Vale no cadastro
+manual do ADM, na edição e na conversão de lead.
+
+Rodar: python3 scripts/teste_cliente_duplicado.py
+"""
+import os
+import re
+import secrets
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+FALHAS = []
+
+
+def check(nome, condicao, detalhe=""):
+    print(("OK   " if condicao else "FALHA ") + nome
+          + (f" ({detalhe})" if detalhe and not condicao else ""))
+    if not condicao:
+        FALHAS.append(nome)
+
+
+try:
+    from flask import Flask, jsonify, request
+    from werkzeug.security import generate_password_hash
+    from routes import routes_planejamento as rp
+    from routes.routes_planejamento import planejamento_bp
+except ImportError as e:
+    print(f"(rotas puladas sem dependências: {e})")
+    sys.exit(0)
+
+SENHA_ADM = secrets.token_urlsafe(18)
+HASH_ADM = generate_password_hash(SENHA_ADM)
+ESTADO = {"clientes": [], "leads": [], "seq": 100}
+
+
+class CurFake:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def execute(self, sql, params=None):
+        params = list(params or [])
+        s = " ".join(sql.split())
+        self._rows = []
+        if "to_regclass" in s:
+            self._rows = [{"reg": "x", "exists": True}]
+        elif s.startswith("ALTER TABLE") or "pg_advisory_xact_lock" in s:
+            pass
+        elif s.startswith("UPDATE public.clientes_consultoria c SET sem_conta"):
+            pass
+        elif "SELECT senha_hash FROM public.usuarios" in s:
+            self._rows = [{"senha_hash": HASH_ADM}]
+        elif "FROM public.clientes_consultoria" in s and "regexp_replace" in s:
+            empresa, doc, excluir = params[0], params[1], params[2]
+            self._rows = [dict(c) for c in ESTADO["clientes"]
+                          if str(c.get("empresa_id")) == str(empresa)
+                          and re.sub(r"\D", "", c.get("documento") or "") == doc
+                          and c["id"] != excluir]
+        elif "FROM public.clientes_consultoria" in s and "TRIM(email)" in s:
+            empresa, email, excluir = params[0], params[1], params[2]
+            self._rows = [dict(c) for c in ESTADO["clientes"]
+                          if str(c.get("empresa_id")) == str(empresa)
+                          and (c.get("email") or "").strip().lower() == email
+                          and c["id"] != excluir]
+        elif s.startswith("INSERT INTO public.clientes_consultoria"):
+            cols = [c.strip() for c in
+                    s[s.index("(") + 1:s.index(")")].split(",")]
+            ESTADO["seq"] += 1
+            novo = dict(zip(cols, params))
+            novo["id"] = ESTADO["seq"]
+            ESTADO["clientes"].append(novo)
+            self._rows = [{"id": novo["id"]}]
+        elif "SELECT id, nome, sem_conta FROM public.clientes_consultoria" in s:
+            self._rows = [dict(c) for c in ESTADO["clientes"]
+                          if c["id"] == params[0]]
+        elif s.startswith("SELECT id FROM public.clientes_consultoria"):
+            self._rows = [{"id": c["id"]} for c in ESTADO["clientes"]
+                          if c["id"] == params[0]
+                          and str(c.get("empresa_id")) == str(params[1])]
+        elif "SELECT * FROM public.leads_site" in s:
+            self._rows = [dict(l) for l in ESTADO["leads"]
+                          if l["id"] == params[0]]
+        elif s.startswith("UPDATE public.clientes_consultoria SET "):
+            sets = s.split(" SET ", 1)[1].split(" WHERE ")[0]
+            campos = [x.split(" = ")[0].strip() for x in sets.split(", ")
+                      if x.strip().endswith("= %s")]
+            for c in ESTADO["clientes"]:
+                if c["id"] == params[-2]:
+                    for campo, valor in zip(campos, params):
+                        c[campo] = valor
+        elif "SELECT id, nome, documento, email, sem_conta" in s:
+            self._rows = [dict(c) for c in ESTADO["clientes"]
+                          if c["id"] == params[0]]
+        else:
+            raise AssertionError(f"SQL não simulado: {s[:160]}")
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self):
+        return self._rows
+
+
+class ConnFake:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def cursor(self):
+        return CurFake()
+
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
+
+rp.get_db = lambda: ConnFake()
+app = Flask(__name__)
+app.secret_key = secrets.token_urlsafe(16)
+app.register_blueprint(planejamento_bp)
+
+
+def auth_fake(fn):
+    from functools import wraps
+
+    @wraps(fn)
+    def wrapper(*a, **k):
+        request.usuario_ctx = {"role": "SUPERADMIN",
+                               "email": "adm@exemplo.com",
+                               "empresa_id": "1", "usuario_id": "1"}
+        return fn(*a, **k)
+    return wrapper
+
+
+app.config["LOGIN_REQUIRED_API"] = auth_fake
+http = app.test_client()
+H = {"X-Confirm-Password": SENHA_ADM}
+
+base = {"nome": "José Teste Duplicado", "tipo_pessoa": "PF",
+        "documento": "111.444.777-35", "email": "jose.teste@exemplo.com"}
+r = http.post("/api/planejamento/clientes", json=base, headers=H)
+check("cadastro inicial = 201", r.status_code == 201, r.status_code)
+primeiro_id = (r.get_json() or {}).get("id")
+
+# documento duplicado (só dígitos, formatação diferente), nome/e-mail novos
+r = http.post("/api/planejamento/clientes", headers=H, json={
+    "nome": "Outra Pessoa Teste", "documento": "11144477735",
+    "email": "outra@exemplo.com"})
+corpo = r.get_json() or {}
+check("documento duplicado = 409 campo documento, nada gravado",
+      r.status_code == 409 and corpo.get("campo") == "documento"
+      and corpo.get("erro_codigo") == "cliente-duplicado"
+      and len(ESTADO["clientes"]) == 1, r.status_code)
+check("aviso diz 'já é cadastrado' e nomeia documento (pt/en/es)",
+      "já é cadastrado" in (corpo.get("erro") or "")
+      and "documento" in (corpo.get("erro") or "")
+      and "already registered" in corpo.get("erro_i18n", {}).get("en", "")
+      and "ya está registrado" in corpo.get("erro_i18n", {}).get("es", ""))
+check("resposta não devolve documento/e-mail do cadastro existente",
+      "111" not in str(corpo) and "jose.teste@exemplo.com" not in str(corpo))
+
+# e-mail duplicado (caixa/espaços), nome e documento diferentes
+r = http.post("/api/planejamento/clientes", headers=H, json={
+    "nome": "Nome Diferente Teste", "documento": "529.982.247-25",
+    "email": "  JOSE.TESTE@exemplo.com "})
+corpo = r.get_json() or {}
+check("e-mail duplicado = 409 campo email, nada gravado",
+      r.status_code == 409 and corpo.get("campo") == "email"
+      and len(ESTADO["clientes"]) == 1, r.status_code)
+
+# nome+e-mail duplicados (sem acento/caixa), documento diferente
+r = http.post("/api/planejamento/clientes", headers=H, json={
+    "nome": "JOSE TESTE DUPLICADO", "documento": "529.982.247-25",
+    "email": "jose.teste@exemplo.com"})
+corpo = r.get_json() or {}
+check("nome+e-mail duplicados = 409 campo nome_email",
+      r.status_code == 409 and corpo.get("campo") == "nome_email"
+      and "nome e e-mail" in (corpo.get("erro") or "")
+      and len(ESTADO["clientes"]) == 1, r.status_code)
+
+# confirmar_duplicado NÃO libera mais
+r = http.post("/api/planejamento/clientes", headers=H,
+              json={**base, "confirmar_duplicado": True})
+check("confirmar_duplicado ignorado = 409, nada gravado",
+      r.status_code == 409 and len(ESTADO["clientes"]) == 1, r.status_code)
+
+# homônimo: nome igual, e-mail e documento diferentes => passa
+r = http.post("/api/planejamento/clientes", headers=H, json={
+    "nome": "José Teste Duplicado", "documento": "529.982.247-25",
+    "email": "jose.homonimo@exemplo.com"})
+check("homônimo (nome igual, e-mail/documento diferentes) = 201",
+      r.status_code == 201 and len(ESTADO["clientes"]) == 2, r.status_code)
+homonimo_id = (r.get_json() or {}).get("id")
+
+# outra empresa/escopo: mesmo documento+e-mail não bloqueia nem vaza
+r = http.post("/api/planejamento/clientes", headers=H,
+              json={**base, "empresa_id": "2"})
+check("outra empresa/escopo com mesmo documento+e-mail = 201",
+      r.status_code == 201 and len(ESTADO["clientes"]) == 3, r.status_code)
+
+# edição para documento/e-mail de outro: negada, mesmo confirmando
+r = http.put(f"/api/planejamento/clientes/{homonimo_id}", headers=H, json={
+    "email": "jose.teste@exemplo.com", "confirmar_duplicado": True})
+check("edição p/ e-mail de outro = 409 mesmo confirmando, nada gravado",
+      r.status_code == 409
+      and [c for c in ESTADO["clientes"]
+           if c["id"] == homonimo_id][0]["email"]
+      == "jose.homonimo@exemplo.com", r.status_code)
+r = http.put(f"/api/planejamento/clientes/{primeiro_id}", headers=H,
+             json={"nome": "José Teste Editado",
+                   "documento": "111.444.777-35",
+                   "email": "jose.teste@exemplo.com"})
+check("edição do próprio com mesmo documento/e-mail = 200",
+      r.status_code == 200, r.status_code)
+
+# conversão de lead duplicado: 409, lead não convertido, nada gravado
+ESTADO["leads"].append({
+    "id": 7, "nome": "José Teste Duplicado", "email": "jose.teste@exemplo.com",
+    "whatsapp": None, "empresa": None, "origem": "SITE_PUBLICO",
+    "segmento": None, "faturamento_faixa": None, "interesse": None,
+    "status": "NOVO", "convertido_cliente_id": None,
+    "dados_completos": {"cliente": {"documento": "11144477735"}}})
+antes = len(ESTADO["clientes"])
+r = http.post("/api/planejamento/leads/7/converter", json={}, headers=H)
+corpo = r.get_json() or {}
+check("conversão de lead duplicado = 409 já é cadastrado, nada gravado",
+      r.status_code == 409 and corpo.get("erro_codigo") == "cliente-duplicado"
+      and "já é cadastrado" in (corpo.get("erro") or "")
+      and len(ESTADO["clientes"]) == antes
+      and ESTADO["leads"][0]["status"] == "NOVO", r.status_code)
+
+# front: sem botão/fluxo de cadastrar mesmo assim
+html = open(os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), "static", "cadastro-cliente.html"),
+    encoding="utf-8").read()
+check("front sem confirmar_duplicado / 'mesmo assim'",
+      "confirmar_duplicado" not in html and "mesmo assim" not in html)
+check("front mostra erro_i18n no idioma da tela",
+      "erro_i18n" in html and "edras_idioma" in html)
+
+# --- cadastro público de empresa (signup): e-mail/CNPJ duplicados ---
+try:
+    from routes import routes_saas as rs
+    from routes.routes_saas import saas_bp
+
+    class CurSaasFake:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, params=None):
+            params = list(params or [])
+            s = " ".join(sql.split())
+            self._rows = []
+            if "pg_advisory_xact_lock" in s:
+                pass
+            elif "FROM public.usuarios" in s and "TRIM(email)" in s:
+                self._rows = ([{"id": "9"}]
+                              if params[0] == "ja.existe@exemplo.com" else [])
+            elif "information_schema.columns" in s:
+                self._rows = [{"column_name": "cnpj"}]
+            elif "FROM public.empresas" in s and "regexp_replace" in s:
+                self._rows = ([{"id": "9"}]
+                              if params[0] == "11222333000181" else [])
+            else:
+                raise AssertionError(f"SQL SaaS não simulado: {s[:160]}")
+
+        def fetchone(self):
+            return self._rows[0] if self._rows else None
+
+        def fetchall(self):
+            return self._rows
+
+    class ConnSaasFake(ConnFake):
+        def cursor(self):
+            return CurSaasFake()
+
+    rs.get_db = lambda: ConnSaasFake()
+    app_saas = Flask(__name__ + "_saas")
+    app_saas.secret_key = secrets.token_urlsafe(16)
+    app_saas.register_blueprint(saas_bp)
+    http = app_saas.test_client()
+    registro = {"nome": "Teste Signup", "empresa": "Empresa Signup Teste",
+                "senha": secrets.token_urlsafe(12), "plano": "ANTECIPADO"}
+    r = http.post("/api/saas/registro",
+                  json={**registro, "email": "JA.EXISTE@exemplo.com"})
+    corpo = r.get_json() or {}
+    check("signup e-mail duplicado = 409 campo email já é cadastrado",
+          r.status_code == 409 and corpo.get("campo") == "email"
+          and "já é cadastrado" in (corpo.get("erro") or ""), r.status_code)
+    r = http.post("/api/saas/registro",
+                  json={**registro, "email": "novo@exemplo.com",
+                        "cnpj": "11.222.333/0001-81"})
+    corpo = r.get_json() or {}
+    check("signup CNPJ duplicado = 409 campo documento já é cadastrado",
+          r.status_code == 409 and corpo.get("campo") == "documento"
+          and "já é cadastrado" in (corpo.get("erro") or ""), r.status_code)
+except ImportError as e:
+    print(f"(signup pulado sem dependências: {e})")
+
+print(f"\n{len(FALHAS)} falha(s) (total)")
+sys.exit(1 if FALHAS else 0)

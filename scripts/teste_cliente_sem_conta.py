@@ -10,8 +10,8 @@ Rotas cobertas:
   POST /api/planejamento/clientes/<id>/criar-login    (ADM + senha ADM)
 
 Casos: vazio, tipo errado, sem senha, senha errada, senha certa com
-leitura de volta, duplicado (documento/e-mail/login), confirmar
-duplicado, não-ADM, falha de conexão, mapa com resumo/filtros.
+leitura de volta, duplicado negado (documento/e-mail/login, sem
+"cadastrar mesmo assim"), não-ADM, falha de conexão, mapa.
 
 Rodar: python3 scripts/teste_cliente_sem_conta.py
 """
@@ -87,7 +87,7 @@ class CurFake:
             self._rows = [c for c in ESTADO["clientes"]
                           if re.sub(r"\D", "", c.get("documento") or "") == doc
                           and c["id"] != excluir]
-        elif "FROM public.clientes_consultoria" in s and "LOWER(email)" in s:
+        elif "FROM public.clientes_consultoria" in s and "TRIM(email)" in s:
             excluir = params[2] if len(params) > 2 else None
             self._rows = [c for c in ESTADO["clientes"]
                           if (c.get("email") or "").lower() == params[1]
@@ -237,7 +237,7 @@ html = open(os.path.join(os.path.dirname(os.path.dirname(
 trecho_salvar = html[html.index("async function salvarCliente"):
                      html.index("async function carregarMapa")]
 check("front cadastro: erro avisa e não limpa o formulário",
-      "msg.textContent = e.message" in trecho_salvar
+      "erro_i18n" in trecho_salvar and "e.message" in trecho_salvar
       and "form-cliente').reset()" not in trecho_salvar)
 check("front mapa vazio: mensagem 'Nenhum cliente sem conta'",
       "Nenhum cliente sem conta. Cadastre o primeiro" in html)
@@ -322,9 +322,10 @@ check("duplicado documento/e-mail = 409 cliente-duplicado",
       and len(ESTADO["clientes"]) == 1, r.status_code)
 r = http.post("/api/planejamento/clientes",
               json={**cliente_ok, "confirmar_duplicado": True}, headers=H)
-check("confirmar_duplicado cadastra segundo = 201",
-      r.status_code == 201 and len(ESTADO["clientes"]) == 2, r.status_code)
-ESTADO["clientes"].pop()  # remove o duplicado confirmado do cenário
+check("confirmar_duplicado nao libera: duplicado negado = 409",
+      r.status_code == 409 and len(ESTADO["clientes"]) == 1
+      and "já é cadastrado" in (r.get_json().get("erro") or ""),
+      r.status_code)
 
 # --- mapa de oportunidades ---
 r = http.get("/api/planejamento/clientes-sem-conta")
@@ -469,7 +470,10 @@ check("A2 editar p/ documento de outro = 409 campo documento",
 r = http.put(f"/api/planejamento/clientes/{segundo_id}",
              json={"email": cliente_ok["email"],
                    "confirmar_duplicado": True}, headers=H)
-check("A2 confirmar_duplicado na edicao = 200", r.status_code == 200)
+check("A2 confirmar_duplicado na edicao nao libera = 409",
+      r.status_code == 409
+      and [c for c in ESTADO["clientes"]
+           if c["id"] == segundo_id][0]["email"] == "segundo@exemplo.com")
 r = http.put("/api/planejamento/clientes/999999",
              json={"nome": "Ninguem"}, headers=H)
 check("A2 editar inexistente = 404", r.status_code == 404)

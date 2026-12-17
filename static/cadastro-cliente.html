@@ -528,27 +528,12 @@
         if (clienteId) {
           const senha = await pedirSenha('Salvar as alterações deste cliente? Confirme com a sua senha de administrador.');
           if (!senha) { msg.textContent = 'Edição cancelada: senha do administrador não informada.'; msg.className = 'msg err'; return; }
-          try {
-            await api('/api/planejamento/clientes/' + clienteId, 'PUT', dados, { 'X-Confirm-Password': senha });
-          } catch (e) {
-            if (e.status === 409 && e.dados && e.dados.erro_codigo === 'cliente-duplicado'
-                && confirm(e.message + '\n\nEditar mesmo assim?')) {
-              await api('/api/planejamento/clientes/' + clienteId, 'PUT', { ...dados, confirmar_duplicado: true }, { 'X-Confirm-Password': senha });
-            } else { throw e; }
-          }
+          await api('/api/planejamento/clientes/' + clienteId, 'PUT', dados, { 'X-Confirm-Password': senha });
           msg.textContent = 'Cadastro atualizado.'; msg.className = 'msg ok';
         } else {
           const senha = await pedirSenha('Cadastrar este cliente sem conta? Confirme com a sua senha de administrador.');
           if (!senha) { msg.textContent = 'Cadastro cancelado: senha do administrador não informada.'; msg.className = 'msg err'; return; }
-          let d;
-          try {
-            d = await api('/api/planejamento/clientes', 'POST', dados, { 'X-Confirm-Password': senha });
-          } catch (e) {
-            if (e.status === 409 && e.dados && e.dados.erro_codigo === 'cliente-duplicado'
-                && confirm(e.message + '\n\nCadastrar mesmo assim, como outro cadastro?')) {
-              d = await api('/api/planejamento/clientes', 'POST', { ...dados, confirmar_duplicado: true }, { 'X-Confirm-Password': senha });
-            } else { throw e; }
-          }
+          const d = await api('/api/planejamento/clientes', 'POST', dados, { 'X-Confirm-Password': senha });
           clienteId = d.id;
           msg.textContent = 'Cliente cadastrado sem conta de acesso.'; msg.className = 'msg ok';
           document.getElementById('form-titulo').textContent = 'Editar cliente';
@@ -557,7 +542,12 @@
         carregarClientes();
         carregarMapa();
         abrirDetalhe();
-      } catch (e) { msg.textContent = e.message; msg.className = 'msg err'; }
+      } catch (e) {
+        // Duplicado negado: aviso "já é cadastrado" no idioma da tela.
+        const idioma = localStorage.getItem('edras_idioma') || 'pt';
+        msg.textContent = (e.dados && e.dados.erro_i18n && e.dados.erro_i18n[idioma]) || e.message;
+        msg.className = 'msg err';
+      }
     }
 
     async function carregarMapa() {
