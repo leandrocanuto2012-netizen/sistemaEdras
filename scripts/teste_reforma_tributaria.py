@@ -56,6 +56,19 @@ caso("anterior antiga intacta", ant["normativa"] == "antiga"
      and ant["destaque_ibs_cbs"] == 0.0 and ant["carga_antiga_estimada"] == 6000.0)
 caso("2030 fator ICMS/ISS 0,8",
      impacto_faturamento(1000, "2030-01")["fator_icms_iss"] == 0.8)
+for _cat,_esp in [("padrao",105.0),("cesta_basica",0.0),("saude",42.0),
+                  ("profissional_liberal",73.5),("imoveis_locacao",31.5),
+                  ("imoveis",105.0),("financeiro",105.0)]:
+    caso("categoria "+_cat+" igual ERP base 1000",
+         impacto_faturamento(1000,"2027-06","LUCRO_PRESUMIDO",
+                             categoria_fiscal=_cat)["destaque_ibs_cbs"]==_esp)
+caso("2029 sem referencia destaque None",
+     impacto_faturamento(1000,"2029-06","LUCRO_PRESUMIDO")["destaque_ibs_cbs"] is None)
+try:
+    impacto_faturamento(1000,"2027-06",categoria_fiscal="inventada")
+    caso("categoria invalida nega", False)
+except ValueError:
+    caso("categoria invalida nega", True)
 caso("2033 ICMS/ISS extintos",
      impacto_faturamento(1000, "2033-01")["fator_icms_iss"] == 0.0)
 

@@ -36,6 +36,31 @@ PARAMETROS = {
 }
 
 
+# Categorias/reduções LC 214/2025 — mesma tabela do LcA-ERP
+# (fiscal-reforma.js). None = regime específico sem redução
+# parametrizada: padrão de transição + confirmar com contador.
+FONTE_LC214 = "https://planalto.gov.br/ccivil_03/leis/lcp/lcp214compilado.htm"
+CATEGORIAS_FISCAIS = {
+    "padrao": {"reducao": 0, "base_legal": "LC 214/2025 regra geral"},
+    "cesta_basica": {"reducao": 100, "base_legal": "LC 214/2025 art. 125 e Anexo I"},
+    "saude": {"reducao": 60, "base_legal": "LC 214/2025 art. 130 e Anexo III"},
+    "medicamentos": {"reducao": 60, "base_legal": "LC 214/2025 art. 133"},
+    "medicamentos_zero": {"reducao": 100, "base_legal": "LC 214/2025 arts. 144/146"},
+    "educacao": {"reducao": 60, "base_legal": "LC 214/2025 art. 129 e Anexo II"},
+    "transporte_coletivo": {"reducao": 100, "base_legal": "LC 214/2025 art. 157 (isento)"},
+    "agro": {"reducao": 60, "base_legal": "LC 214/2025 regimes diferenciados"},
+    "alimentos": {"reducao": 60, "base_legal": "LC 214/2025 art. 135 e Anexo VII"},
+    "higiene_baixa_renda": {"reducao": 60, "base_legal": "LC 214/2025 regimes diferenciados"},
+    "profissional_liberal": {"reducao": 30, "base_legal": "LC 214/2025 art. 127"},
+    "imoveis": {"reducao": None, "base_legal": "LC 214/2025 arts. 251-270"},
+    "imoveis_operacao": {"reducao": 50, "base_legal": "LC 214/2025 art. 261"},
+    "imoveis_locacao": {"reducao": 70, "base_legal": "LC 214/2025 art. 261"},
+    "financeiro": {"reducao": None, "base_legal": "LC 214/2025 regime específico"},
+    "religioso_sem_fins": {"reducao": None, "base_legal": "Imunidade/enquadramento próprio"},
+    "simples": {"reducao": None, "base_legal": "LC 214/2025 + NT Simples"},
+}
+
+
 def _fator_icms_iss(ano):
     if ano <= 2028:
         return 1.0
@@ -51,8 +76,9 @@ def parametros_ano(ano):
     if ano < 2026:
         return {"recolhe_ibs_cbs": False, "pis_cofins_vigentes": True,
                 "fator_icms_iss": 1.0}
-    # 2029+: CBS/IBS de referência parametrizados (confirmar contador).
-    return {"cbs_pct": 10.4, "ibs_uf_pct": None, "ibs_mun_pct": None,
+    # 2029+: referência IBS/CBS não parametrizada (confirmar contador);
+    # destaque fica None, nunca parcial/inventado.
+    return {"cbs_pct": None, "ibs_uf_pct": None, "ibs_mun_pct": None,
             "recolhe_ibs_cbs": True, "pis_cofins_vigentes": False,
             "fator_icms_iss": _fator_icms_iss(ano), "parametrizado": True}
 
@@ -128,7 +154,7 @@ def normativa_da_competencia(competencia=None, chave="AUTOMATICA", hoje=None):
 
 def impacto_faturamento(receita, competencia=None, regime="NAO_INFORMADO",
                         chave="AUTOMATICA", aliquota_antiga_pct=None,
-                        opcao_regime_regular=False, hoje=None):
+                        opcao_regime_regular=False, hoje=None, categoria_fiscal=None):
     """Impacto estimado da transição sobre o faturamento do período.
 
     Não é apuração: é leitura para score/saúde. 2026 destaca sem
@@ -137,6 +163,11 @@ def impacto_faturamento(receita, competencia=None, regime="NAO_INFORMADO",
     informativo). Período anterior fica na normativa antiga.
     """
     receita = max(0.0, float(receita or 0))
+    categoria = str(categoria_fiscal or "padrao").strip().lower()
+    if categoria not in CATEGORIAS_FISCAIS:
+        raise ValueError("Categoria fiscal inválida.")
+    reducao = CATEGORIAS_FISCAIS[categoria]["reducao"]
+    fator_reducao = 1.0 if reducao is None else max(0.0, 1 - reducao / 100.0)
     ano = ano_da_competencia(competencia, hoje=hoje)
     normativa = normativa_da_competencia(competencia, chave, hoje=hoje)
     regime = normalizar_regime(regime)
@@ -146,14 +177,21 @@ def impacto_faturamento(receita, competencia=None, regime="NAO_INFORMADO",
     if normativa == "transicao":
         pct = (par.get("cbs_destaque_pct", 0) + par.get("ibs_uf_destaque_pct", 0)
                + par.get("ibs_mun_destaque_pct", 0))
-        destaque = round(receita * pct / 100.0, 2)
+        destaque = round(receita * pct * fator_reducao / 100.0, 2)
         observacoes.append(
             "2026 é ano de teste: CBS 0,9% + IBS 0,1% destacados, "
             "sem recolhimento para quem cumpre as obrigações acessórias.")
     elif normativa == "nova":
-        cbs = par.get("cbs_pct") or 0
-        ibs = (par.get("ibs_uf_pct") or 0) + (par.get("ibs_mun_pct") or 0)
-        destaque = round(receita * (cbs + ibs) / 100.0, 2)
+        if par.get("cbs_pct") is None or par.get("ibs_uf_pct") is None or par.get("ibs_mun_pct") is None:
+            destaque = None
+            observacoes.append(
+                "Alíquota de referência IBS/CBS deste ano não "
+                "parametrizada — confirmar com o contador; nenhum "
+                "destaque parcial foi inventado.")
+        else:
+            destaque = round(receita * (par["cbs_pct"] + par["ibs_uf_pct"]
+                                        + par["ibs_mun_pct"])
+                             * fator_reducao / 100.0, 2)
         if regime in ("MEI", "SIMPLES_NACIONAL") and not opcao_regime_regular:
             observacoes.append(
                 "Simples/MEI sem opção pelo regime regular: IBS/CBS "
@@ -171,6 +209,16 @@ def impacto_faturamento(receita, competencia=None, regime="NAO_INFORMADO",
         observacoes.append(
             "Normativa antiga ativa: ICMS/ISS/PIS/COFINS do período, "
             "sem recálculo com regra nova.")
+    if normativa == "nova" and destaque is None and not (
+            regime in ("MEI", "SIMPLES_NACIONAL") and not opcao_regime_regular):
+        recolhimento = None
+    if categoria != "padrao":
+        observacoes.append(
+            "Categoria " + categoria + " (" +
+            CATEGORIAS_FISCAIS[categoria]["base_legal"] +
+            ") — enquadramento por item/operação, confirmar com o contador."
+            + (" Sem redução parametrizada: padrão de transição."
+               if reducao is None else ""))
     antiga = None
     if aliquota_antiga_pct is not None:
         antiga = round(receita * float(aliquota_antiga_pct) / 100.0, 2)
@@ -179,6 +227,10 @@ def impacto_faturamento(receita, competencia=None, regime="NAO_INFORMADO",
         "normativa": normativa,
         "chave": normalizar_normativa(chave),
         "regime": regime,
+        "categoria_fiscal": categoria,
+        "reducao_percentual": reducao,
+        "base_legal": CATEGORIAS_FISCAIS[categoria]["base_legal"],
+        "fonte": FONTE_LC214,
         "receita": round(receita, 2),
         "destaque_ibs_cbs": destaque,
         "recolhimento_ibs_cbs_estimado": recolhimento,
