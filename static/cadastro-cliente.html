@@ -162,6 +162,14 @@
             <label>WhatsApp <input id="f-whatsapp" maxlength="30" /></label>
             <label>Profissão <input id="f-profissao" maxlength="120" /></label>
             <label>Empresa onde trabalha <input id="f-empresa_trabalho" maxlength="160" /></label>
+            <label>CNAE principal <input id="f-cnae_principal" maxlength="10" placeholder="0000-0/00" inputmode="numeric" /></label>
+            <label>CNAEs secundários <input id="f-cnaes_secundarios" maxlength="200" placeholder="Separados por vírgula" /></label>
+            <label>Regime tributário
+              <select id="f-regime_tributario"><option value="">Não informado</option><option value="MEI">MEI</option><option value="SIMPLES_NACIONAL">Simples Nacional</option><option value="LUCRO_PRESUMIDO">Lucro Presumido</option><option value="LUCRO_REAL">Lucro Real</option></select>
+            </label>
+            <label>Normativa fiscal (Reforma Tributária)
+              <select id="f-normativa_fiscal"><option value="AUTOMATICA">Automática (pela competência)</option><option value="ANTIGA">Antiga</option><option value="TRANSICAO">Transição 2026</option><option value="NOVA">Nova IBS/CBS</option></select>
+            </label>
           </div>
           <h3>Endereço</h3>
           <div class="grid-3">
@@ -493,7 +501,7 @@
       const out = {};
       ['tipo_pessoa', 'nome', 'documento', 'rg', 'data_nascimento', 'estado_civil', 'regime_bens', 'email', 'telefone', 'whatsapp',
        'endereco_logradouro', 'endereco_numero', 'endereco_complemento', 'endereco_bairro', 'endereco_cidade', 'endereco_uf', 'endereco_cep',
-       'profissao', 'empresa_trabalho', 'fonte_renda', 'conjuge_nome', 'conjuge_documento', 'conjuge_data_nascimento', 'conjuge_profissao',
+       'profissao', 'empresa_trabalho', 'cnae_principal', 'cnaes_secundarios', 'regime_tributario', 'normativa_fiscal', 'fonte_renda', 'conjuge_nome', 'conjuge_documento', 'conjuge_data_nascimento', 'conjuge_profissao',
        'conjuge_telefone', 'conjuge_email', 'observacoes', 'status'].forEach(k => { out[k] = g(k) || null; });
       ['segmento', 'interesse_credito', 'origem_prospeccao'].forEach(k => { out[k] = g(k) || null; });
       out.valor_credito_pretendido = g('valor_credito_pretendido') === '' ? null : Number(g('valor_credito_pretendido'));
@@ -507,7 +515,7 @@
       const s = (id, v) => { document.getElementById('f-' + id).value = v ?? ''; };
       ['tipo_pessoa', 'nome', 'documento', 'rg', 'data_nascimento', 'estado_civil', 'regime_bens', 'email', 'telefone', 'whatsapp',
        'endereco_logradouro', 'endereco_numero', 'endereco_complemento', 'endereco_bairro', 'endereco_cidade', 'endereco_uf', 'endereco_cep',
-       'profissao', 'empresa_trabalho', 'fonte_renda', 'conjuge_nome', 'conjuge_documento', 'conjuge_data_nascimento', 'conjuge_profissao',
+       'profissao', 'empresa_trabalho', 'cnae_principal', 'cnaes_secundarios', 'regime_tributario', 'normativa_fiscal', 'fonte_renda', 'conjuge_nome', 'conjuge_documento', 'conjuge_data_nascimento', 'conjuge_profissao',
        'conjuge_telefone', 'conjuge_email', 'observacoes', 'status'].forEach(k => s(k, c[k]));
       ['segmento', 'interesse_credito', 'origem_prospeccao'].forEach(k => s(k, c[k]));
       s('valor_credito_pretendido', c.valor_credito_pretendido ?? '');

@@ -1191,7 +1191,8 @@
           const n = lista.filter(x => (x[agrupar] || '—') === grupoAtual).length;
           cabecalho = `<tr><td colspan="5" style="background:#f1f5f9;"><strong>${escHtml(grupoAtual)}</strong> <span style="color:var(--muted);">(${n})</span></td></tr>`;
         }
-        const acaoDescricao = [m.acao, m.descricao].filter(Boolean).join(' — ') || '—';
+        const trib = m.tributos ? ` [Reforma ${m.tributos.normativa || ''}: antiga ${m.tributos.total_antiga ?? '—'} × nova ${m.tributos.total_nova ?? m.tributos.destaque_ibs_cbs ?? '—'}]` : '';
+        const acaoDescricao = ([m.acao, m.descricao].filter(Boolean).join(' — ') || '—') + trib;
         return cabecalho + `<tr>
           <td>${escHtml(horaMovimentacao(m))}</td>
           <td>${escHtml(m.pessoa || '—')}</td>

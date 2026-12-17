@@ -43,6 +43,8 @@ import psycopg
 from psycopg.rows import dict_row
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from services.reforma_tributaria import normativa_da_competencia
+
 parceiros_bp = Blueprint("parceiros", __name__)
 
 ROLES_ADM = {"ADMIN", "SUPERADMIN", "CONSULTOR"}
@@ -164,6 +166,7 @@ def _garantir_tabelas(cur):
         ("perfil_risco_retorno", "TEXT"),
         ("disponibilidade_investimento", "TEXT"),
         ("faturamento_mensal", "NUMERIC(14,2)"),
+        ("normativa_fiscal", "TEXT"),
         ("usuario_id", "TEXT"),
         ("ofertas_lgpd_protocolo", "TEXT"),
         ("ofertas_lgpd_registrado_em", "TIMESTAMPTZ"),
@@ -723,6 +726,11 @@ def minha_carteira():
                 contato = c.get("whatsapp") or c.get("telefone") or c.get("email")
                 base = {
                     "id": c["id"], "nome": c.get("nome"),
+                    # Reforma Tributária: só o rótulo da normativa do
+                    # período (antiga/transição/nova), sem dado novo
+                    # além do faturamento/saúde já minimizados.
+                    "normativa_fiscal": normativa_da_competencia(
+                        None, c.get("normativa_fiscal") or "AUTOMATICA"),
                     "interesse": c.get("interesse_parceria"),
                     "contato": contato,
                     "responsavel": c.get("responsavel_contato") or c.get("nome"),

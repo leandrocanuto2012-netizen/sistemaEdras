@@ -10,6 +10,23 @@ O EDRAS 360° é um produto original da **LcAdvisory**. Conheça também o **[Lc
 
 **Projeto piloto e ecossistema LcAdvisory:** o LcA-ERP nasceu e foi validado dentro de uma operação real — o **Assados Nobre**, projeto piloto do sistema, onde as regras de caixa, estoque, pedidos, equipe e financeiro foram testadas vendendo de verdade. O EDRAS 360° e o LcA-ERP foram feitos para trabalhar juntos: o ERP organiza a operação (validado no projeto piloto Assados Nobre) e o EDRAS transforma essa operação organizada em confiança de crédito. O EDRAS 360° é defesa de crédito e avaliação de clientes além do bureau: reúne os dados conectados e entrega um relatório 360 com nível de confiança **Bronze, Prata ou Ouro**, para a empresa vender a prazo e o banco decidir com mais segurança. Pela ponte entre os dois, o resumo financeiro, de estoque, vendas e clientes da empresa — só com autorização dela — alimenta a avaliação de crédito.
 
+## Reforma Tributária IBS/CBS (17/12/2026)
+
+O EDRAS 360 **não emite nota fiscal nem apura tributo**: ele acompanha a
+transição para o diagnóstico, o score e a carteira não ficarem presos nos
+tributos antigos. Cadastro do cliente e planejamento fiscal têm CNAE
+principal/secundários (máscara), regime tributário e normativa fiscal
+(automática/antiga/transição/nova, mesma chave do LcA-ERP): período
+anterior fica na normativa antiga sem recálculo retroativo, 2026 é
+transição com destaque CBS 0,9% + IBS 0,1% sem recolhimento, e de 2027 a
+CBS é cobrada com PIS/COFINS extintos (alíquota de referência
+parametrizada, confirmar com o contador). O espelho do ERP traz tributos
+antiga × nova quando o ERP envia, exibidos na hora e descartados (nada
+gravado, opt-in/revogação intactos). Parceiros veem só o rótulo da
+normativa do período, minimização LGPD intacta. Colunas criadas na hora
+pelo servidor; `sql/15-reforma-tributaria.sql` documenta. Teste:
+`python3 scripts/teste_reforma_tributaria.py`.
+
 ## O que o EDRAS 360° faz
 
 - **Site público com cadastro completo** — o visitante faz um cadastro em 6 passos, estilo cadastro de banco (dados pessoais, família, patrimônio, investimentos, bancos, cartões, metas, seguros e documentos), com aceite LGPD obrigatório, ou deixa só nome e e-mail. O cadastro chega como *lead* e é revisado pela equipe antes de virar cliente. Lead repetido (mesmo e-mail/telefone) não duplica: o sistema reconhece e devolve o registro existente.

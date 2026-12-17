@@ -81,6 +81,13 @@ from services.pix_automatico import (
     registrar_autorizacao,
     status_pix_para_assinatura,
 )
+from services.reforma_tributaria import (
+    impacto_faturamento,
+    normalizar_cnae,
+    normalizar_cnaes_secundarios,
+    normalizar_normativa,
+    normalizar_regime,
+)
 from services.saas import PLANO_CODIGO, PLANO_TRIAL_DIAS, PLANO_VALOR_MENSAL
 from services.validacao import (
     ErroValidacao,
@@ -1046,6 +1053,10 @@ CAMPOS_CLIENTE = [
     "conjuge_profissao", "conjuge_renda_mensal", "conjuge_telefone",
     "conjuge_email", "dependentes", "patrimonio_total_declarado",
     "observacoes", "status",
+    # Reforma Tributária: CNAE/regime/normativa (antiga ativa p/
+    # período anterior; automática segue a competência).
+    "cnae_principal", "cnaes_secundarios", "regime_tributario",
+    "normativa_fiscal",
 ]
 CAMPOS_NUMERICOS_CLIENTE = {
     "renda_mensal", "outras_receitas_mensais", "conjuge_renda_mensal",
@@ -1338,6 +1349,29 @@ def _campos_cliente_validados(data):
             isinstance(data.get(campo), str) and not data.get(campo).strip()
         ):
             saida[campo] = None
+    # Campos fiscais validados à parte (máscara/lista); inválido é 400
+    # nomeando o campo, nunca gravação silenciosa.
+    try:
+        if "cnae_principal" in data:
+            saida["cnae_principal"] = normalizar_cnae(data.get("cnae_principal"))
+        if "cnaes_secundarios" in data:
+            saida["cnaes_secundarios"] = normalizar_cnaes_secundarios(
+                data.get("cnaes_secundarios"))
+        if "regime_tributario" in data:
+            bruto = data.get("regime_tributario")
+            saida["regime_tributario"] = (
+                None if bruto is None or (isinstance(bruto, str) and not bruto.strip())
+                else normalizar_regime(bruto))
+        if "normativa_fiscal" in data:
+            bruto = data.get("normativa_fiscal")
+            saida["normativa_fiscal"] = (
+                "AUTOMATICA" if bruto is None or (isinstance(bruto, str) and not bruto.strip())
+                else normalizar_normativa(bruto))
+    except ValueError as e:
+        campo = ("cnae_principal" if "CNAE" in str(e)
+                 else "regime_tributario" if "Regime" in str(e)
+                 else "normativa_fiscal")
+        raise ErroValidacao(campo, str(e))
     return saida
 
 
@@ -1352,6 +1386,10 @@ COLUNAS_PROSPECCAO = (
     ("usa_edras", "BOOLEAN"),
     ("usa_erp", "BOOLEAN"),
     ("sem_conta", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("cnae_principal", "TEXT"),
+    ("cnaes_secundarios", "TEXT"),
+    ("regime_tributario", "TEXT"),
+    ("normativa_fiscal", "TEXT"),
     ("usuario_id", "TEXT"),
     ("conta_criada_em", "TIMESTAMPTZ"),
 )
@@ -1380,6 +1418,22 @@ def _garantir_prospeccao(cur):
         "WHERE l.convertido_cliente_id = c.id) "
         "AND NOT EXISTS (SELECT 1 FROM public.usuarios u "
         "WHERE c.email IS NOT NULL AND LOWER(u.email) = LOWER(c.email))")
+
+
+def _garantir_reforma_tributaria(cur):
+    """Colunas IBS/CBS criadas na hora, sem migração manual (sql/15
+    documenta). Cadastro antigo sem os campos continua valendo."""
+    for coluna in ("cnae_principal", "cnaes_secundarios",
+                   "regime_tributario", "normativa_fiscal"):
+        cur.execute(
+            f"ALTER TABLE public.clientes_consultoria "
+            f"ADD COLUMN IF NOT EXISTS {coluna} TEXT")
+    for coluna, tipo in (("normativa_fiscal", "TEXT"),
+                         ("competencia_referencia", "TEXT"),
+                         ("opcao_regime_regular", "BOOLEAN")):
+        cur.execute(
+            f"ALTER TABLE public.planejamentos_fiscais "
+            f"ADD COLUMN IF NOT EXISTS {coluna} {tipo}")
 
 
 def _campos_prospeccao_validados(data):
@@ -2485,6 +2539,7 @@ def obter_fiscal(cliente_id):
             ok, msg = _tabelas_ok(cur)
             if not ok:
                 return jsonify({"erro": msg}), 503
+            _garantir_reforma_tributaria(cur)
             empresa_id = _resolver_empresa_id(cur)
             if not _cliente_pertence(cur, empresa_id, cliente_id):
                 return jsonify({"erro": "Cliente não encontrado."}), 404
@@ -2510,9 +2565,19 @@ def obter_fiscal(cliente_id):
                     (empresa_id,),
                 )
                 ecac = cur.fetchone()
+            reforma = None
+            if plano:
+                reforma = impacto_faturamento(
+                    _num(plano.get("receita_bruta_anual")),
+                    plano.get("competencia_referencia"),
+                    plano.get("regime_atual") or "NAO_INFORMADO",
+                    plano.get("normativa_fiscal") or "AUTOMATICA",
+                    _num(plano["aliquota_efetiva_atual"])
+                    if plano.get("aliquota_efetiva_atual") is not None else None,
+                    bool(plano.get("opcao_regime_regular")))
             return jsonify({
                 "ok": True, "plano": _s(plano), "cnaes": cnaes,
-                "ecac": _s(ecac),
+                "ecac": _s(ecac), "reforma_tributaria": reforma,
             }), 200
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
@@ -2527,12 +2592,22 @@ def salvar_fiscal(cliente_id):
     try:
         data = corpo_json(request)
         valores = {
-            "regime_atual": texto(data, "regime_atual", padrao="NAO_INFORMADO", max_len=40, rotulo="regime atual") or "NAO_INFORMADO",
+            "regime_atual": normalizar_regime(
+                texto(data, "regime_atual", padrao="NAO_INFORMADO",
+                      max_len=40, rotulo="regime atual")),
             "receita_bruta_anual": _num_estrito(data, "receita_bruta_anual", padrao=0.0),
             "folha_mensal": _num_estrito(data, "folha_mensal", padrao=0.0),
             "margem_lucro_pct": _num_estrito(data, "margem_lucro_pct", padrao=0.0, teto=1000),
             "aliquota_efetiva_atual": _num_estrito(data, "aliquota_efetiva_atual", teto=1000),
-            "cnae_principal": texto(data, "cnae_principal", max_len=20, rotulo="CNAE principal") or None,
+            "cnae_principal": normalizar_cnae(
+                texto(data, "cnae_principal", max_len=20, rotulo="CNAE principal")),
+            "normativa_fiscal": normalizar_normativa(
+                texto(data, "normativa_fiscal", max_len=20,
+                      rotulo="normativa fiscal") or "AUTOMATICA"),
+            "competencia_referencia": texto(
+                data, "competencia_referencia", max_len=7,
+                rotulo="competência de referência") or None,
+            "opcao_regime_regular": _bool_estrito(data, "opcao_regime_regular"),
             "segmento": texto(data, "segmento", max_len=100, rotulo="segmento") or None,
             "tipo_atividade": texto(data, "tipo_atividade", padrao="COMERCIO", max_len=40, rotulo="tipo de atividade") or "COMERCIO",
             "pat_ativo": _bool_estrito(data, "pat_ativo"),
@@ -2542,11 +2617,14 @@ def salvar_fiscal(cliente_id):
     except ErroValidacao as e:
         corpo, status = e.resposta()
         return jsonify(corpo), status
+    except ValueError as e:
+        return jsonify({"erro": str(e), "campo": "fiscal"}), 400
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
             if not ok:
                 return jsonify({"erro": msg}), 503
+            _garantir_reforma_tributaria(cur)
             empresa_id = _resolver_empresa_id(cur)
             if not _cliente_pertence(cur, empresa_id, cliente_id):
                 return jsonify({"erro": "Cliente não encontrado."}), 404
@@ -2613,6 +2691,7 @@ def analisar_fiscal(cliente_id):
                 ecac = cur.fetchone()
                 if ecac and ecac["aliquota_efetiva_pct"] is not None:
                     aliquota_atual = float(ecac["aliquota_efetiva_pct"])
+            _garantir_reforma_tributaria(cur)
             regimes, lucro = _comparar_regimes(
                 receita, _num(plano["folha_mensal"]), _num(plano["margem_lucro_pct"]),
                 plano["tipo_atividade"], aliquota_atual,
@@ -2666,7 +2745,13 @@ def analisar_fiscal(cliente_id):
                 "a alíquota efetiva muda por atividade."
             )
 
+            reforma = impacto_faturamento(
+                receita, plano.get("competencia_referencia"),
+                regime_atual, plano.get("normativa_fiscal") or "AUTOMATICA",
+                aliquota_atual, bool(plano.get("opcao_regime_regular")))
+            observacoes.extend(reforma["observacoes"])
             resultado = {
+                "reforma_tributaria": reforma,
                 "regimes": regimes,
                 "lucro_anual_estimado": round(lucro, 2),
                 "melhor_regime": melhor["regime"],
@@ -2706,12 +2791,14 @@ def adicionar_cnae(cliente_id):
         return erro
     try:
         data = corpo_json(request)
-        cnae = texto(data, "cnae", max_len=20, rotulo="CNAE")
+        cnae = normalizar_cnae(texto(data, "cnae", max_len=20, rotulo="CNAE"))
         descricao = texto(data, "descricao", max_len=200, rotulo="descrição") or None
         segmento_cnae = texto(data, "segmento", max_len=100, rotulo="segmento") or None
         aliquota = _num_estrito(data, "aliquota_indicativa", teto=1000)
         acao = texto(data, "acao", padrao="MANTER", max_len=40, rotulo="ação") or "MANTER"
         observacao = texto(data, "observacao", max_len=2000, rotulo="observação") or None
+    except ValueError as e:
+        return jsonify({"erro": str(e), "campo": "cnae"}), 400
     except ErroValidacao as e:
         corpo, status = e.resposta()
         return jsonify(corpo), status

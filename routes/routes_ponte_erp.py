@@ -97,6 +97,7 @@ from functools import wraps
 
 import requests
 from flask import Blueprint, current_app, has_app_context, jsonify, request, session
+from services.reforma_tributaria import sanitizar_tributos_espelho
 
 ponte_erp_bp = Blueprint("ponte_erp", __name__)
 
@@ -909,6 +910,18 @@ def montar_diagnostico(dados):
     # Pessoas acompanham o diagnóstico com desconto 0, sem virar
     # sinal financeiro (empresa vazia continua com score None).
     pessoas_achados = achados_pessoas(sanitizar_pessoas(dados.get("pessoas")))
+    # Reforma Tributária: tributos antiga x nova espelhados do ERP
+    # entram como observação desconto 0 (não distorce score) e são
+    # descartados com o payload — nada gravado no EDRAS.
+    tributos = sanitizar_tributos_espelho(
+        dados.get("tributos") or dados.get("reforma_tributaria"))
+    tributos_achados = []
+    if tributos:
+        normativa = tributos.get("normativa") or "transição"
+        tributos_achados = [{"nivel": "observacao", "desconto": 0,
+            "texto": f"Reforma Tributária ({normativa}): tributos "
+                     "antiga × nova espelhados do LcA-ERP para o "
+                     "período, sem recálculo retroativo."}]
     acessos_achados = [achado_acessos(sanitizar_acessos(dados.get("acessos")))]
     eventos_achados = [achado_eventos(sanitizar_eventos(dados.get("eventos")))]
     faturamento = dados.get("faturamento") or {}
@@ -968,7 +981,8 @@ def montar_diagnostico(dados):
             "score": None,
             "achados": [{"nivel": "observacao", "desconto": 0,
                          "texto": "Sem dados suficientes para o diagnóstico: a empresa ainda não tem vendas, contas ou estoque no período."}]
-                       + pessoas_achados + acessos_achados + eventos_achados,
+                       + pessoas_achados + acessos_achados + eventos_achados + tributos_achados,
+            "tributos_reforma": tributos,
             "sinais_avaliados": 0,
             "nivel_confianca": nivel_confianca_diagnostico(dados, 0)[0],
             "confianca_motivo": nivel_confianca_diagnostico(dados, 0)[1],
@@ -1056,7 +1070,8 @@ def montar_diagnostico(dados):
             "score": None,
             "achados": [{"nivel": "observacao", "desconto": 0,
                          "texto": "Sem dados suficientes para o diagnóstico: o resumo do ERP veio vazio ou sem os indicadores esperados."}]
-                       + pessoas_achados + acessos_achados + eventos_achados,
+                       + pessoas_achados + acessos_achados + eventos_achados + tributos_achados,
+            "tributos_reforma": tributos,
             "sinais_avaliados": 0,
             "nivel_confianca": nivel_confianca_diagnostico(dados, 0)[0],
             "confianca_motivo": nivel_confianca_diagnostico(dados, 0)[1],
@@ -1065,7 +1080,8 @@ def montar_diagnostico(dados):
     nivel, motivo = nivel_confianca_diagnostico(dados, sinais)
     return {
         "score": round(max(0.0, min(100.0, 100.0 - penalidade)), 1),
-        "achados": achados + pessoas_achados + acessos_achados + eventos_achados,
+        "achados": achados + pessoas_achados + acessos_achados + eventos_achados + tributos_achados,
+        "tributos_reforma": tributos,
         "sinais_avaliados": sinais,
         "nivel_confianca": nivel,
         "confianca_motivo": motivo,
@@ -1763,6 +1779,8 @@ def sanitizar_movimentacoes(bruto):
             "acao": _texto_mov(item.get("acao"), 160),
             "descricao": _texto_mov(item.get("descricao"), 500),
             "valor": _num(item.get("valor")),
+            "tributos": sanitizar_tributos_espelho(
+                item.get("tributos") or item.get("reforma_tributaria")),
         })
     return saida
 
@@ -1944,6 +1962,8 @@ def movimentacoes_ponte_erp():
         "total": len(movimentacoes),
         "movimentacoes": movimentacoes,
         "fontes": _sanitizar_fontes_mov(dados.get("fontes")),
+        "tributos_reforma": sanitizar_tributos_espelho(
+            dados.get("tributos") or dados.get("reforma_tributaria")),
     }), 200
 
 
