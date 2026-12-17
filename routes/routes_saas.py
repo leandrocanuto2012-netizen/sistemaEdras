@@ -35,6 +35,7 @@ from psycopg.rows import dict_row
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from services.nivel_confianca import calcular_nivel_confianca
+from services.reforma_tributaria import setor_codigo_do_segmento
 from services.pix_automatico import (
     buscar_pagamento,
     buscar_preapproval,
@@ -597,7 +598,7 @@ def registrar_empresa():
                 "documento_responsavel": (
                     documento_digitos if len(documento_digitos) == 11
                     else None),
-                "setor_codigo": segmento,
+                "setor_codigo": setor_codigo_do_segmento(segmento),
                 "porte": "ME",
             })
             empresa_id = empresa["id"]

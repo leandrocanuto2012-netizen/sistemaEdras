@@ -893,6 +893,32 @@
         + site + lista);
     }
 
+    function secaoTributosReforma(t) {
+      if (!t || typeof t !== 'object') return '';
+      const linhaTrib = (rotulo, valor) => (valor === null || valor === undefined)
+        ? '' : `<div>${rotulo}: <strong>${escHtml(formatarBRL(valor))}</strong></div>`;
+      const valores = linhaTrib('Antiga — a recolher', t.total_antiga_recolher ?? t.total_antiga)
+        + linhaTrib('Nova — a recolher', t.total_nova_recolher ?? t.total_nova)
+        + linhaTrib('Nova — em destaque (destaque ≠ a recolher)', t.total_nova_destaque ?? t.destaque_ibs_cbs)
+        + linhaTrib('ICMS', t.icms) + linhaTrib('ISS', t.iss)
+        + linhaTrib('PIS', t.pis) + linhaTrib('COFINS', t.cofins)
+        + linhaTrib('IBS', t.ibs) + linhaTrib('CBS', t.cbs)
+        + linhaTrib('ICMS residual', t.icms_residual)
+        + linhaTrib('ISS residual', t.iss_residual);
+      const meta = [t.normativa, t.competencia, t.segmento, t.regime, t.cnae,
+                    t.setor_codigo ? ('setor ' + t.setor_codigo) : '']
+        .filter(Boolean).map(v => escHtml(String(v))).join(' · ');
+      return `<div style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:14px;">
+        <strong>Reforma Tributária — tributos antiga × nova (espelho do LcA-ERP)</strong>
+        ${meta ? `<div style="color:var(--muted); font-size:0.9rem; margin-top:4px;">${meta}</div>` : ''}
+        <div style="display:grid; gap:4px; margin-top:8px;">
+          ${valores || '<div style="color:var(--muted);">Sem valores de tributos espelhados neste período.</div>'}
+        </div>
+        ${t.aviso_contador ? `<div style="margin-top:8px;">Aviso do contador: ${escHtml(t.aviso_contador)}</div>` : ''}
+        ${t.aviso_setor ? `<div style="margin-top:8px; color:var(--muted);">${escHtml(t.aviso_setor)}</div>` : ''}
+      </div>`;
+    }
+
     async function gerarDiagnosticoPonte() {
       const erroEl = document.getElementById('erro-ponte');
       const resultadoEl = document.getElementById('resultado-ponte');
@@ -939,6 +965,7 @@
             ${d.qr_code ? `<div style="text-align:center;"><img src="${d.qr_code}" alt="QR Code de conferência do relatório ${escHtml(d.numero_relatorio || '')}" width="120" height="120" /><div style="font-size:11px; color:var(--muted); margin-top:4px;">Confira pelo QR</div></div>` : ''}
           </div>
           ${secoes ? `<div class="grid-2" style="margin-bottom:14px;">${secoes}</div>` : ''}
+          ${secaoTributosReforma(d.tributos_reforma)}
           ${secaoPessoas(d.indicadores && d.indicadores.pessoas)}
           ${secaoAcessos(d.indicadores && d.indicadores.acessos)}
           ${secaoEventos(d.indicadores && d.indicadores.eventos)}
@@ -1117,6 +1144,7 @@
     // nada gravado aqui). Filtros de pessoa/módulo e contagens são
     // calculados só do que o ERP devolveu para o dia escolhido.
     let movimentacoesDia = [];
+    let tributosMovimentacoes = null;
 
     function hojeSaoPaulo() {
       try {
@@ -1160,7 +1188,7 @@
       const porPessoa = contagemMov('pessoa');
       const linhasContagem = itens => itens.map(([nome, n]) =>
         `<tr><td>${escHtml(nome)}</td><td style="text-align:right;"><strong>${n}</strong></td></tr>`).join('');
-      resumoEl.innerHTML = `
+      resumoEl.innerHTML = secaoTributosReforma(tributosMovimentacoes) + `
         <p style="margin:0 0 10px;"><span>Movimentações no dia:</span> <strong>${movimentacoesDia.length}</strong></p>
         <div class="grid-2">
           <div><strong>Contagem por módulo</strong><table><tbody>${linhasContagem(porModulo)}</tbody></table></div>
@@ -1191,7 +1219,7 @@
           const n = lista.filter(x => (x[agrupar] || '—') === grupoAtual).length;
           cabecalho = `<tr><td colspan="5" style="background:#f1f5f9;"><strong>${escHtml(grupoAtual)}</strong> <span style="color:var(--muted);">(${n})</span></td></tr>`;
         }
-        const trib = m.tributos ? ` [Reforma ${m.tributos.normativa || ''}: antiga ${m.tributos.total_antiga ?? '—'} × nova ${m.tributos.total_nova ?? m.tributos.destaque_ibs_cbs ?? '—'}]` : '';
+        const trib = m.tributos ? ` [Reforma ${m.tributos.normativa || ''}: antiga a recolher ${formatarBRL(m.tributos.total_antiga_recolher ?? m.tributos.total_antiga)} × nova a recolher ${formatarBRL(m.tributos.total_nova_recolher ?? m.tributos.total_nova)} × nova em destaque (destaque ≠ a recolher) ${formatarBRL(m.tributos.total_nova_destaque ?? m.tributos.destaque_ibs_cbs)}${m.tributos.aviso_contador ? ' · aviso do contador: ' + m.tributos.aviso_contador : ''}]` : '';
         const acaoDescricao = ([m.acao, m.descricao].filter(Boolean).join(' — ') || '—') + trib;
         return cabecalho + `<tr>
           <td>${escHtml(horaMovimentacao(m))}</td>
@@ -1231,18 +1259,20 @@
         if (r.status === 401) throw new Error('Acesso restrito ao administrador. Entre como ADM em /entrar.');
         if (!r.ok) throw new Error(d.erro || 'Não foi possível carregar as movimentações.');
         movimentacoesDia = Array.isArray(d.movimentacoes) ? d.movimentacoes : [];
+        tributosMovimentacoes = d.tributos_reforma || null;
         preencherFiltroMov('mov-pessoa',
           [...new Set(movimentacoesDia.map(m => m.pessoa).filter(Boolean))].sort(), 'Todas as pessoas');
         preencherFiltroMov('mov-modulo',
           [...new Set(movimentacoesDia.map(m => m.modulo).filter(Boolean))].sort(), 'Todos os módulos');
         if (!movimentacoesDia.length) {
-          document.getElementById('mov-resumo').innerHTML = '';
+          document.getElementById('mov-resumo').innerHTML = secaoTributosReforma(tributosMovimentacoes);
           resultadoEl.innerHTML = '<p style="color:var(--muted);">Nenhuma movimentação registrada neste dia para esta empresa.</p>';
           return;
         }
         renderizarMovimentacoesErp();
       } catch (e) {
         movimentacoesDia = [];
+        tributosMovimentacoes = null;
         document.getElementById('mov-resumo').innerHTML = '';
         resultadoEl.innerHTML = '';
         erroEl.textContent = e.message;

@@ -10,7 +10,9 @@ extintos em 2033). Alíquota de referência 2027+ é parametrizada e
 marcada "confirmar com contador" — nunca inventada como oficial.
 Nada aqui recalcula período anterior com regra nova.
 """
+import math
 import re
+import unicodedata
 from datetime import date
 
 REGIMES_TRIBUTARIOS = (
@@ -191,36 +193,284 @@ def impacto_faturamento(receita, competencia=None, regime="NAO_INFORMADO",
     }
 
 
-_CAMPOS_TRIBUTOS_ESPELHO = (
-    "normativa", "competencia", "cnae", "regime",
-    "icms", "iss", "pis", "cofins", "ibs", "cbs",
-    "ibs_uf", "ibs_mun", "destaque_ibs_cbs", "total_antiga", "total_nova",
+# ============================================================================
+# SEGMENTOS DO ERP (17) -> SETORES DE BENCHMARK DO EDRAS (20)
+# Tabela registrada em docs/reforma-tributaria/espelho-tributos-segmentos.md.
+# Sem equivalente fiel = SEM_SETOR (neutro, benchmark ausente, aviso honesto).
+# Empresa sem segmento NUNCA cai em ALIM_ASSADOS (açougue): só o segmento
+# "acougue" do ERP mapeia para lá.
+# ============================================================================
+SETOR_NEUTRO = "SEM_SETOR"
+AVISO_SEM_SETOR = ("Sem setor definido: benchmark setorial ausente — "
+                   "nenhum setor foi presumido.")
+SETORES_BENCHMARK = (
+    "ALIM_ASSADOS", "ALIM_PANIF", "ALIM_REST", "VAR_MERC", "VAR_FARM",
+    "VAR_MODA", "VAR_MATCONST", "VAR_PET", "VAR_AUTO", "ECOM_COSM",
+    "SERV_SAUDE", "SERV_FIN", "SERV_TI", "SERV_LOG", "SERV_MANUT",
+    "SERV_EDUC", "IND_ALIM", "IND_METAL", "ATAC_DIST", "AGR_INSM",
 )
+SEGMENTOS_ERP = (
+    "acougue", "mercearia", "padaria", "restaurante", "vestuario",
+    "autopecas", "farmacia", "papelaria", "eletronicos", "moveis",
+    "pizzaria", "hospital", "seguranca_corporativa", "igrejas",
+    "condominios", "imobiliaria", "geral",
+)
+# slug ERP -> (setor_codigo EDRAS, qualidade: exato|aproximado|sem_equivalente)
+MAPA_SEGMENTO_ERP_PARA_SETOR = {
+    "acougue": ("ALIM_ASSADOS", "exato"),
+    "mercearia": ("VAR_MERC", "exato"),
+    "padaria": ("ALIM_PANIF", "exato"),
+    "restaurante": ("ALIM_REST", "exato"),
+    "vestuario": ("VAR_MODA", "exato"),
+    "autopecas": ("VAR_AUTO", "exato"),
+    "farmacia": ("VAR_FARM", "exato"),
+    "papelaria": (SETOR_NEUTRO, "sem_equivalente"),
+    "eletronicos": (SETOR_NEUTRO, "sem_equivalente"),
+    "moveis": ("IND_METAL", "aproximado"),
+    "pizzaria": ("ALIM_REST", "aproximado"),
+    "hospital": ("SERV_SAUDE", "aproximado"),
+    "seguranca_corporativa": (SETOR_NEUTRO, "sem_equivalente"),
+    "igrejas": (SETOR_NEUTRO, "sem_equivalente"),
+    "condominios": (SETOR_NEUTRO, "sem_equivalente"),
+    "imobiliaria": (SETOR_NEUTRO, "sem_equivalente"),
+    "geral": (SETOR_NEUTRO, "sem_equivalente"),
+    "mercado": ("VAR_MERC", "exato"),  # slug legado -> mercearia
+}
+_ALIASES_SEGMENTO = {"mercado": "mercearia"}
+
+
+def normalizar_segmento_erp(valor):
+    """Slug do segmento ERP normalizado (sem acento/caixa); vazio -> None."""
+    if not isinstance(valor, str) or not valor.strip():
+        return None
+    texto = unicodedata.normalize("NFKD", valor.strip().lower())
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    texto = re.sub(r"[\s\-]+", "_", texto)
+    texto = re.sub(r"[^a-z0-9_]", "", texto).strip("_")[:60]
+    if not texto:
+        return None
+    return _ALIASES_SEGMENTO.get(texto, texto)
+
+
+def resolver_setor(segmento_ou_setor):
+    """Segmento ERP (slug) ou setor_codigo EDRAS -> setor de benchmark.
+
+    Retorna dict com setor_codigo sempre preenchido: mapeado, o próprio
+    setor EDRAS válido, ou SEM_SETOR neutro (sem segmento, desconhecido
+    ou sem equivalente) com aviso honesto. Nunca presume açougue.
+    """
+    bruto = segmento_ou_setor.strip() if isinstance(segmento_ou_setor, str) else None
+    if bruto and bruto.upper() in SETORES_BENCHMARK:
+        return {"segmento_erp": None, "setor_codigo": bruto.upper(),
+                "setor_definido": True, "benchmark_disponivel": True,
+                "qualidade": "setor_edras", "aviso": None}
+    if bruto and bruto.upper() == SETOR_NEUTRO:
+        return {"segmento_erp": None, "setor_codigo": SETOR_NEUTRO,
+                "setor_definido": False, "benchmark_disponivel": False,
+                "qualidade": "sem_setor", "aviso": AVISO_SEM_SETOR}
+    segmento = normalizar_segmento_erp(segmento_ou_setor)
+    if segmento is None:
+        return {"segmento_erp": None, "setor_codigo": SETOR_NEUTRO,
+                "setor_definido": False, "benchmark_disponivel": False,
+                "qualidade": "sem_segmento", "aviso": AVISO_SEM_SETOR}
+    mapa = MAPA_SEGMENTO_ERP_PARA_SETOR.get(segmento)
+    if mapa is None:
+        return {"segmento_erp": segmento, "setor_codigo": SETOR_NEUTRO,
+                "setor_definido": False, "benchmark_disponivel": False,
+                "qualidade": "desconhecido",
+                "aviso": f"Segmento '{segmento}' sem equivalência conhecida "
+                         "no EDRAS: benchmark setorial ausente — nenhum "
+                         "setor foi presumido."}
+    setor, qualidade = mapa
+    if setor == SETOR_NEUTRO:
+        return {"segmento_erp": segmento, "setor_codigo": SETOR_NEUTRO,
+                "setor_definido": False, "benchmark_disponivel": False,
+                "qualidade": qualidade,
+                "aviso": f"Segmento '{segmento}' sem setor de benchmark "
+                         "equivalente no EDRAS: benchmark ausente — "
+                         "nenhum setor foi presumido."}
+    aviso = (f"Segmento '{segmento}' aproximado ao setor {setor} "
+             "para benchmark.") if qualidade == "aproximado" else None
+    return {"segmento_erp": segmento, "setor_codigo": setor,
+            "setor_definido": True, "benchmark_disponivel": True,
+            "qualidade": qualidade, "aviso": aviso}
+
+
+def setor_codigo_do_segmento(segmento_ou_setor):
+    """Só o código para gravar em empresas.setor_codigo (mapeado/neutro)."""
+    return resolver_setor(segmento_ou_setor)["setor_codigo"]
+
+
+_CAMPOS_TEXTO_ESPELHO = {
+    "normativa": 40, "competencia": 40, "cnae": 40, "regime": 40,
+    "aviso_contador": 300,
+}
+_CAMPOS_NUMERO_ESPELHO = (
+    "total_antiga_recolher", "total_nova_recolher", "total_nova_destaque",
+    "total_antiga", "total_nova",
+    "icms", "iss", "pis", "cofins", "ibs", "cbs",
+    "ibs_uf", "ibs_mun", "destaque_ibs_cbs",
+    "icms_residual", "iss_residual",
+)
+
+
+def _numero_espelho(valor):
+    """Número válido >= 0 ou None (ausente/inválido). 0 real é mantido:
+    ausente nunca vira 0 inventado. Aceita '1.234,56' e '10,50'."""
+    if isinstance(valor, bool) or valor is None:
+        return None
+    if isinstance(valor, str):
+        texto = valor.strip().replace("R$", "").strip()
+        if not texto:
+            return None
+        if "," in texto and "." in texto:
+            texto = texto.replace(".", "").replace(",", ".")
+        elif "," in texto:
+            texto = texto.replace(",", ".")
+        valor = texto
+    try:
+        numero = float(valor)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(numero) or numero < 0:
+        return None
+    return round(numero, 2)
+
+
+def _primeiro_numero(*valores):
+    for valor in valores:
+        numero = _numero_espelho(valor)
+        if numero is not None:
+            return numero
+    return None
+
+
+def _detalhe_antiga(bruto):
+    if not isinstance(bruto, dict):
+        return {}
+    breakdown = bruto.get("breakdown") if isinstance(
+        bruto.get("breakdown"), dict) else {}
+    detalhe = {}
+    total = _primeiro_numero(
+        bruto.get("total_recolher"), bruto.get("total_antiga_recolher"),
+        bruto.get("total_antiga"), bruto.get("total"),
+        bruto.get("valor_imposto"), bruto.get("imposto_estimado_saidas"),
+        bruto.get("valor_recolher"))
+    if total is not None:
+        detalhe["total_recolher"] = total
+    for campo in ("icms", "iss", "pis", "cofins"):
+        numero = _primeiro_numero(bruto.get(campo), breakdown.get(campo))
+        if numero is not None:
+            detalhe[campo] = numero
+    return detalhe
+
+
+def _detalhe_nova(bruto):
+    if not isinstance(bruto, dict):
+        return {}
+    valores = bruto.get("valores") if isinstance(
+        bruto.get("valores"), dict) else {}
+    detalhe = {}
+    recolher = _primeiro_numero(
+        bruto.get("total_recolher"), bruto.get("total_nova_recolher"),
+        bruto.get("total_nova"), bruto.get("valor_recolher"),
+        bruto.get("a_recolher"), valores.get("total_recolher"))
+    if recolher is not None:
+        detalhe["total_recolher"] = recolher
+    destaque = _primeiro_numero(
+        bruto.get("total_destaque"), bruto.get("total_nova_destaque"),
+        bruto.get("destaque_total"), bruto.get("destaque"),
+        bruto.get("destaque_ibs_cbs"), valores.get("destaque_total"),
+        valores.get("total_destaque"), valores.get("destaque"))
+    if destaque is not None:
+        detalhe["total_destaque"] = destaque
+    for campo in ("ibs", "cbs", "ibs_uf", "ibs_mun",
+                  "icms_residual", "iss_residual", "icms", "iss"):
+        numero = _primeiro_numero(bruto.get(campo), valores.get(campo))
+        if numero is not None:
+            detalhe[campo] = numero
+    return detalhe
 
 
 def sanitizar_tributos_espelho(bruto):
     """Tributos antiga×nova vindos do ERP: só whitelist, nada gravado.
 
-    Número inválido/negativo vira None (nunca inventado); texto curto;
-    campo fora do contrato é descartado (minimização do espelho).
+    Aceita o bloco plano do contrato (total_antiga_recolher,
+    total_nova_recolher, total_nova_destaque, aliases total_antiga/
+    total_nova = recolher, icms/iss/pis/cofins/ibs/cbs, residuais,
+    normativa/competencia/regime/segmento/segmento_publicado/cnae/
+    aviso_contador) E o detalhe aninhado antiga/nova, achatado para os
+    mesmos campos planos (plano explícito vence; aninhado preenche o
+    que falta) e preservado sanitizado em antiga/nova. Número
+    inválido/vazio/negativo fica ausente (nunca 0 inventado; 0 real é
+    mantido). Segmento vira setor_codigo mapeado; sem segmento ou sem
+    equivalente = SEM_SETOR neutro + aviso_setor, nunca açougue.
+    Bloco vazio/sem nenhum campo do contrato -> None.
     """
-    if not isinstance(bruto, dict):
+    if not isinstance(bruto, dict) or not bruto:
         return None
     saida = {}
-    for campo in _CAMPOS_TRIBUTOS_ESPELHO:
-        if campo not in bruto:
-            continue
+    for campo, limite in _CAMPOS_TEXTO_ESPELHO.items():
         valor = bruto.get(campo)
-        if campo in ("normativa", "competencia", "cnae", "regime"):
-            if isinstance(valor, str) and valor.strip():
-                saida[campo] = valor.strip()[:40]
-            continue
-        if isinstance(valor, bool) or valor is None:
-            continue
-        try:
-            numero = float(str(valor).replace(",", "."))
-        except (TypeError, ValueError):
-            continue
-        if numero >= 0:
-            saida[campo] = round(numero, 2)
+        if isinstance(valor, str) and valor.strip():
+            saida[campo] = valor.strip()[:limite]
+    if isinstance(bruto.get("segmento_publicado"), bool):
+        saida["segmento_publicado"] = bruto["segmento_publicado"]
+    for campo in _CAMPOS_NUMERO_ESPELHO:
+        numero = _numero_espelho(bruto.get(campo))
+        if numero is not None:
+            saida[campo] = numero
+    antiga = _detalhe_antiga(bruto.get("antiga"))
+    nova = _detalhe_nova(bruto.get("nova"))
+    # Achata o aninhado sem sobrescrever o plano explícito.
+    if "total_antiga_recolher" not in saida and "total_recolher" in antiga:
+        saida["total_antiga_recolher"] = antiga["total_recolher"]
+    if "total_nova_recolher" not in saida and "total_recolher" in nova:
+        saida["total_nova_recolher"] = nova["total_recolher"]
+    if "total_nova_destaque" not in saida and "total_destaque" in nova:
+        saida["total_nova_destaque"] = nova["total_destaque"]
+    for campo in ("icms", "iss", "pis", "cofins"):
+        if campo not in saida and campo in antiga:
+            saida[campo] = antiga[campo]
+    for campo in ("ibs", "cbs", "ibs_uf", "ibs_mun",
+                  "icms_residual", "iss_residual"):
+        if campo not in saida and campo in nova:
+            saida[campo] = nova[campo]
+    # Aliases do contrato: total_antiga/total_nova = a recolher.
+    if "total_antiga_recolher" not in saida and "total_antiga" in saida:
+        saida["total_antiga_recolher"] = saida["total_antiga"]
+    if "total_antiga" not in saida and "total_antiga_recolher" in saida:
+        saida["total_antiga"] = saida["total_antiga_recolher"]
+    if "total_nova_recolher" not in saida and "total_nova" in saida:
+        saida["total_nova_recolher"] = saida["total_nova"]
+    if "total_nova" not in saida and "total_nova_recolher" in saida:
+        saida["total_nova"] = saida["total_nova_recolher"]
+    if "total_nova_destaque" not in saida and "destaque_ibs_cbs" in saida:
+        saida["total_nova_destaque"] = saida["destaque_ibs_cbs"]
+    if "destaque_ibs_cbs" not in saida and "total_nova_destaque" in saida:
+        saida["destaque_ibs_cbs"] = saida["total_nova_destaque"]
+    if antiga:
+        saida["antiga"] = antiga
+    if nova:
+        saida["nova"] = nova
+    if not saida and "segmento" not in bruto:
+        return None
+    # Segmento (slug ERP ou null) -> setor_codigo mapeado/neutro.
+    resolvido = resolver_setor(bruto.get("segmento"))
+    if resolvido["segmento_erp"] is not None:
+        saida["segmento"] = resolvido["segmento_erp"]
+    saida["setor_codigo"] = resolvido["setor_codigo"]
+    saida["setor_definido"] = resolvido["setor_definido"]
+    saida["benchmark_disponivel"] = resolvido["benchmark_disponivel"]
+    if resolvido["aviso"]:
+        saida["aviso_setor"] = resolvido["aviso"]
     return saida or None
+
+
+def tributos_tem_valor(tributos):
+    """True só com número real no espelho (0 informado conta)."""
+    if not isinstance(tributos, dict):
+        return False
+    return any(isinstance(tributos.get(campo), (int, float))
+               and not isinstance(tributos.get(campo), bool)
+               for campo in _CAMPOS_NUMERO_ESPELHO)

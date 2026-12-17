@@ -83,6 +83,7 @@ from services.pix_automatico import (
 )
 from services.reforma_tributaria import (
     impacto_faturamento,
+    setor_codigo_do_segmento,
     normalizar_cnae,
     normalizar_cnaes_secundarios,
     normalizar_normativa,
@@ -390,7 +391,7 @@ def _criar_conta_cliente(cur, nome, email, senha, empresa_nome, cnpj=None,
         "nome": empresa_nome or nome,
         "razao_social": empresa_nome or nome,
         "cnpj": cnpj,
-        "setor_codigo": segmento,
+        "setor_codigo": setor_codigo_do_segmento(segmento),
         "porte": "ME",
     })
     empresa_id = empresa["id"]

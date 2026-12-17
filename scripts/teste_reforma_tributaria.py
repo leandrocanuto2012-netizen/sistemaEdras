@@ -62,8 +62,12 @@ caso("2033 ICMS/ISS extintos",
 esp = sanitizar_tributos_espelho({
     "normativa": "transicao", "ibs": "10,50", "cbs": 90,
     "total_antiga": 600, "documento": "123", "negativo": -1, "icms": -5})
-caso("espelho whitelist", esp == {"normativa": "transicao", "ibs": 10.5,
-                                  "cbs": 90.0, "total_antiga": 600.0})
+caso("espelho whitelist", esp["normativa"] == "transicao"
+     and esp["ibs"] == 10.5 and esp["cbs"] == 90.0
+     and esp["total_antiga"] == 600.0
+     and esp["total_antiga_recolher"] == 600.0
+     and "documento" not in esp and "icms" not in esp
+     and esp["setor_codigo"] == "SEM_SETOR")
 caso("espelho inválido None", sanitizar_tributos_espelho("x") is None)
 
 raiz = pathlib.Path(__file__).resolve().parents[1]

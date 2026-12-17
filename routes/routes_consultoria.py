@@ -9,6 +9,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from services.nivel_confianca import calcular_nivel_confianca
+from services.reforma_tributaria import resolver_setor
 
 consultoria_bp = Blueprint("consultoria", __name__)
 
@@ -173,21 +174,29 @@ class DiagnosticoEngine:
             "saldo_open_finance": 42800.0,
             "limite_open_finance": 150000.0,
             "cet_medio_of": 1.89,
-            "setor_codigo": "ALIM_ASSADOS",
+            "setor_codigo": "SEM_SETOR",  # neutro: sem setor nunca vira açougue
             "porte": "ME",
         }
 
+        # Setor: segmento ERP/setor gravado é resolvido pelo mapa
+        # 17->20; sem setor, desconhecido ou sem equivalente = SEM_SETOR
+        # neutro com aviso (benchmark ausente), nunca ALIM_ASSADOS.
+        self.setor_resolvido = resolver_setor(None)
         if self._tabela_existe(cur, "empresas"):
             cur.execute("SELECT * FROM public.empresas WHERE id::text = %s LIMIT 1", (self.empresa_id,))
             emp = cur.fetchone()
             if emp:
-                metricas["setor_codigo"] = emp.get("setor_codigo") or metricas["setor_codigo"]
+                self.setor_resolvido = resolver_setor(emp.get("setor_codigo"))
+                metricas["setor_codigo"] = self.setor_resolvido["setor_codigo"]
                 metricas["porte"] = emp.get("porte") or metricas["porte"]
                 self.empresa_info = {
                     "id": self.empresa_id,
                     "nome": emp.get("nome") or emp.get("razao_social"),
                     "cnpj": emp.get("cnpj"),
-                    "setor": emp.get("setor_codigo"),
+                    "setor": self.setor_resolvido["setor_codigo"],
+                    "setor_definido": self.setor_resolvido["setor_definido"],
+                    "benchmark_disponivel": self.setor_resolvido["benchmark_disponivel"],
+                    "aviso_setor": self.setor_resolvido["aviso"],
                     "cadastrada_em": _iso_cadastro_empresa(emp),
                 }
 
@@ -378,6 +387,10 @@ class DiagnosticoEngine:
                 "ok": True,
                 "empresa_id": self.empresa_id,
                 "empresa": getattr(self, "empresa_info", None),
+                "setor_codigo": m["setor_codigo"],
+                "setor_definido": getattr(self, "setor_resolvido", {}).get("setor_definido", False),
+                "benchmark_disponivel": getattr(self, "setor_resolvido", {}).get("benchmark_disponivel", False),
+                "aviso_setor": getattr(self, "setor_resolvido", {}).get("aviso"),
                 # Sem dados reais em nenhuma fonte, os valores são de
                 # demonstração — o front exibe o aviso correspondente.
                 "dados_demonstracao": not any(
@@ -638,7 +651,10 @@ def admin_carteira_360():
                     "id": emp_id,
                     "nome": emp.get("nome") or emp.get("razao_social") or f"Empresa {emp_id[:6]}",
                     "cnpj": emp.get("cnpj") or "Não informado",
-                    "setor": emp.get("setor_codigo") or "GERAL",
+                    "setor": resolver_setor(emp.get("setor_codigo"))["setor_codigo"],
+                    "setor_definido": resolver_setor(emp.get("setor_codigo"))["setor_definido"],
+                    "benchmark_disponivel": resolver_setor(emp.get("setor_codigo"))["benchmark_disponivel"],
+                    "aviso_setor": resolver_setor(emp.get("setor_codigo"))["aviso"],
                     "numero_conta": emp_id,
                     "cadastrada_em": _iso_cadastro_empresa(emp),
                     "criado_em": _iso_cadastro_empresa(emp),

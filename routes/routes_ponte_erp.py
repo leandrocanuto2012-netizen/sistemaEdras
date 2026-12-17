@@ -97,7 +97,8 @@ from functools import wraps
 
 import requests
 from flask import Blueprint, current_app, has_app_context, jsonify, request, session
-from services.reforma_tributaria import sanitizar_tributos_espelho
+from services.reforma_tributaria import (
+    resolver_setor, sanitizar_tributos_espelho, tributos_tem_valor)
 
 ponte_erp_bp = Blueprint("ponte_erp", __name__)
 
@@ -897,6 +898,50 @@ def qr_relatorio_data_uri(conteudo):
         return None
 
 
+def _brl_achado(valor):
+    return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def achado_tributos(tributos):
+    """Achado da Reforma só com número real espelhado, trazendo os números.
+
+    Sem valor (bloco ausente, vazio, inválido ou só metadado), nenhum
+    achado afirma espelho/valores. Destaque é rotulado como destaque
+    (≠ a recolher); parte ausente não é inventada.
+    """
+    if not tributos_tem_valor(tributos):
+        return []
+    partes = []
+    if tributos.get("total_antiga_recolher") is not None:
+        partes.append("antiga a recolher "
+                      + _brl_achado(tributos["total_antiga_recolher"]))
+    if tributos.get("total_nova_recolher") is not None:
+        partes.append("nova a recolher "
+                      + _brl_achado(tributos["total_nova_recolher"]))
+    if tributos.get("total_nova_destaque") is not None:
+        partes.append("nova em destaque (destaque ≠ a recolher) "
+                      + _brl_achado(tributos["total_nova_destaque"]))
+    if not partes:
+        detalhe = ", ".join(
+            f"{campo.upper()} {_brl_achado(tributos[campo])}"
+            for campo in ("icms", "iss", "pis", "cofins", "ibs", "cbs",
+                          "icms_residual", "iss_residual")
+            if tributos.get(campo) is not None)
+        partes.append(detalhe)
+    cabecalho = "Reforma Tributária"
+    meta = [str(tributos[c]) for c in ("normativa", "competencia", "segmento")
+            if tributos.get(c)]
+    if meta:
+        cabecalho += " (" + " · ".join(meta) + ")"
+    texto = (cabecalho + ": " + " × ".join(partes)
+             + " — valores espelhados do LcA-ERP, sem recálculo retroativo.")
+    if tributos.get("aviso_contador"):
+        texto += " Aviso do contador: " + tributos["aviso_contador"]
+    if tributos.get("aviso_setor"):
+        texto += " " + tributos["aviso_setor"]
+    return [{"nivel": "observacao", "desconto": 0, "texto": texto}]
+
+
 def montar_diagnostico(dados):
     """Score e achados transparentes a partir do resumo do ERP.
 
@@ -915,13 +960,7 @@ def montar_diagnostico(dados):
     # descartados com o payload — nada gravado no EDRAS.
     tributos = sanitizar_tributos_espelho(
         dados.get("tributos") or dados.get("reforma_tributaria"))
-    tributos_achados = []
-    if tributos:
-        normativa = tributos.get("normativa") or "transição"
-        tributos_achados = [{"nivel": "observacao", "desconto": 0,
-            "texto": f"Reforma Tributária ({normativa}): tributos "
-                     "antiga × nova espelhados do LcA-ERP para o "
-                     "período, sem recálculo retroativo."}]
+    tributos_achados = achado_tributos(tributos)
     acessos_achados = [achado_acessos(sanitizar_acessos(dados.get("acessos")))]
     eventos_achados = [achado_eventos(sanitizar_eventos(dados.get("eventos")))]
     faturamento = dados.get("faturamento") or {}
@@ -1236,6 +1275,9 @@ def diagnostico_ponte_erp():
         },
         "score": diagnostico["score"],
         "achados": diagnostico["achados"],
+        # Tributos antiga x nova espelhados (plano + aninhado
+        # sanitizados; null honesto quando o ERP não enviou valores).
+        "tributos_reforma": diagnostico.get("tributos_reforma"),
         "sinais_avaliados": diagnostico["sinais_avaliados"],
         "numero_relatorio": numero_relatorio,
         "nivel_confianca": diagnostico.get("nivel_confianca"),
@@ -1658,12 +1700,16 @@ def sanitizar_grupos(bruto):
         for empresa in empresas_brutas[:200]:
             if not isinstance(empresa, dict):
                 continue
+            resolvido = resolver_setor(empresa.get("segmento"))
             empresas.append({
                 "empresa_id": _inteiro_estrito(empresa.get("empresa_id")),
                 "nome": empresa.get("nome")[:160]
                     if isinstance(empresa.get("nome"), str) else None,
-                "segmento": empresa.get("segmento")[:60]
-                    if isinstance(empresa.get("segmento"), str) else None,
+                "segmento": resolvido["segmento_erp"],
+                "setor_codigo": resolvido["setor_codigo"],
+                "setor_definido": resolvido["setor_definido"],
+                "benchmark_disponivel": resolvido["benchmark_disponivel"],
+                "aviso_setor": resolvido["aviso"],
             })
         diretores = _qtd(grupo.get("diretores"))
         grupos.append({
@@ -1943,14 +1989,26 @@ def movimentacoes_ponte_erp():
     movimentacoes = sanitizar_movimentacoes(dados.get("movimentacoes"))
     empresa_bruta = dados.get("empresa")
     if isinstance(empresa_bruta, dict):
+        resolvido = resolver_setor(empresa_bruta.get("segmento"))
         empresa = {
             "id": _inteiro_estrito(empresa_bruta.get("id")) or erp_empresa_id,
             "nome": _texto_mov(empresa_bruta.get("nome"), 160)
                     or _texto_mov(empresa_bruta.get("razao_social"), 160),
+            "segmento": resolvido["segmento_erp"],
+            "setor_codigo": resolvido["setor_codigo"],
+            "setor_definido": resolvido["setor_definido"],
+            "benchmark_disponivel": resolvido["benchmark_disponivel"],
+            "aviso_setor": resolvido["aviso"],
         }
     else:
+        resolvido = resolver_setor(None)
         empresa = {"id": erp_empresa_id,
-                   "nome": _texto_mov(empresa_bruta, 160)}
+                   "nome": _texto_mov(empresa_bruta, 160),
+                   "segmento": None,
+                   "setor_codigo": resolvido["setor_codigo"],
+                   "setor_definido": False,
+                   "benchmark_disponivel": False,
+                   "aviso_setor": resolvido["aviso"]}
     # Espelho na hora: devolve e descarta — nada é gravado no EDRAS.
     return jsonify({
         "ok": True,
