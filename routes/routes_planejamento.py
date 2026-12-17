@@ -26,6 +26,15 @@ converte. A assinatura do contrato (POST /api/public/contrato-assinar)
 cria a conta do cliente quando o lead informa a senha de acesso — é
 assim que o cliente consegue entrar depois de assinar.
 
+Cliente SEM conta (prospecção de crédito): o cadastro manual do ADM
+(POST /api/planejamento/clientes, com confirmação da senha do ADM)
+grava só em clientes_consultoria (sem_conta=TRUE, segmento, interesse/
+valor de crédito, origem, usa EDRAS/ERP) — NÃO cria usuario/login.
+GET /api/planejamento/clientes-sem-conta é o mapa de oportunidades.
+Se o ADM quiser, POST /api/planejamento/clientes/<id>/criar-login
+(também com senha do ADM) cria o login a partir desse cadastro,
+reutilizando _criar_conta_cliente; sem isso, o cliente segue sem conta.
+
 Autenticação: o papel usado aqui é o papel real do banco (sessão criada
 pelo /api/login). Sessão sem papel não é ADM, e o perfil escolhido na
 tela de login nunca decide o acesso.
@@ -1270,30 +1279,260 @@ def _campos_cliente_validados(data):
     return saida
 
 
+# --- Cliente sem conta: base de prospecção/oportunidades de crédito ---
+# Colunas próprias criadas na hora (mesmo padrão de _garantir_carteiras e
+# da área de parceiros): sem migração manual no Supabase.
+COLUNAS_PROSPECCAO = (
+    ("segmento", "TEXT"),
+    ("interesse_credito", "TEXT"),
+    ("valor_credito_pretendido", "NUMERIC(14,2)"),
+    ("origem_prospeccao", "TEXT"),
+    ("usa_edras", "BOOLEAN"),
+    ("usa_erp", "BOOLEAN"),
+    ("sem_conta", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("usuario_id", "TEXT"),
+    ("conta_criada_em", "TIMESTAMPTZ"),
+)
+CAMPOS_PROSPECCAO_TEXTO = {
+    "segmento": 120, "interesse_credito": 160, "origem_prospeccao": 120,
+}
+CAMPOS_PROSPECCAO = (
+    list(CAMPOS_PROSPECCAO_TEXTO)
+    + ["valor_credito_pretendido", "usa_edras", "usa_erp"]
+)
+
+
+def _garantir_prospeccao(cur):
+    for coluna, tipo in COLUNAS_PROSPECCAO:
+        cur.execute(
+            f"ALTER TABLE public.clientes_consultoria "
+            f"ADD COLUMN IF NOT EXISTS {coluna} {tipo}")
+    # Cadastros manuais antigos nunca tiveram login: marca sem_conta para
+    # entrarem no mapa. Quem tem login vinculado, lead convertido ou
+    # usuario com o mesmo e-mail fica de fora.
+    cur.execute(
+        "UPDATE public.clientes_consultoria c SET sem_conta = TRUE "
+        "WHERE COALESCE(c.sem_conta, FALSE) = FALSE "
+        "AND c.usuario_id IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM public.leads_site l "
+        "WHERE l.convertido_cliente_id = c.id) "
+        "AND NOT EXISTS (SELECT 1 FROM public.usuarios u "
+        "WHERE c.email IS NOT NULL AND LOWER(u.email) = LOWER(c.email))")
+
+
+def _campos_prospeccao_validados(data):
+    """Campos de prospecção (só rota logada do ADM, nunca lead público).
+
+    Vazio limpa (None); tipo errado é 400 nomeando o campo."""
+    saida = {}
+    for campo, max_len in CAMPOS_PROSPECCAO_TEXTO.items():
+        if campo in data:
+            saida[campo] = texto(data, campo, max_len=max_len,
+                                 rotulo=campo) or None
+    if "valor_credito_pretendido" in data:
+        saida["valor_credito_pretendido"] = _num_estrito(
+            data, "valor_credito_pretendido")
+    for campo in ("usa_edras", "usa_erp"):
+        if campo not in data:
+            continue
+        valor = data.get(campo)
+        if valor is None or (isinstance(valor, str) and not valor.strip()):
+            saida[campo] = None
+        elif isinstance(valor, bool):
+            saida[campo] = valor
+        else:
+            raise ErroValidacao(campo, f"O campo {campo} deve ser sim ou não.")
+    return saida
+
+
+def _cliente_duplicado(cur, empresa_id, campos):
+    """Cliente já cadastrado na mesma empresa com mesmo documento ou
+    e-mail (documento comparado só pelos dígitos). Retorna (linha, campo)
+    ou (None, None). Serializa cadastros paralelos do mesmo documento/
+    e-mail com advisory lock da transação."""
+    documento = re.sub(r"\D", "", campos.get("documento") or "")
+    email = (campos.get("email") or "").strip().lower()
+    if documento:
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
+                    (f"cliente-sem-conta:{empresa_id}:doc:{documento}",))
+        cur.execute(
+            "SELECT id, nome FROM public.clientes_consultoria "
+            "WHERE empresa_id::text = %s AND documento IS NOT NULL "
+            "AND regexp_replace(documento, '\\D', '', 'g') = %s LIMIT 1",
+            (empresa_id, documento))
+        row = cur.fetchone()
+        if row:
+            return row, "documento"
+    if email:
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
+                    (f"cliente-sem-conta:{empresa_id}:email:{email}",))
+        cur.execute(
+            "SELECT id, nome FROM public.clientes_consultoria "
+            "WHERE empresa_id::text = %s AND LOWER(email) = %s LIMIT 1",
+            (empresa_id, email))
+        row = cur.fetchone()
+        if row:
+            return row, "email"
+    return None, None
+
+
+@planejamento_bp.route("/api/planejamento/clientes-sem-conta",
+                       methods=["GET", "OPTIONS"])
+@login_required_api
+def listar_clientes_sem_conta():
+    """Mapa de oportunidades: clientes de crédito SEM conta de acesso
+    (cadastro manual do ADM; inclui cadastros manuais antigos, que nunca
+    tiveram login). Só ADM. Filtros: busca, cidade, segmento, interesse,
+    origem, status, usa_edras/usa_erp (sim|nao|sem)."""
+    _, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            _garantir_prospeccao(cur)
+            empresa_id = _resolver_empresa_id(cur)
+            cur.execute(
+                "SELECT c.id, c.nome, c.tipo_pessoa, c.documento, c.email, "
+                "c.whatsapp, c.telefone, c.empresa_trabalho, c.segmento, "
+                "c.endereco_cidade, c.endereco_uf, c.interesse_credito, "
+                "c.valor_credito_pretendido, c.origem_prospeccao, "
+                "c.usa_edras, c.usa_erp, c.observacoes, c.status, "
+                "c.criado_em, c.usuario_id, c.conta_criada_em "
+                "FROM public.clientes_consultoria c "
+                "WHERE c.empresa_id::text = %s "
+                "AND COALESCE(c.sem_conta, FALSE) = TRUE "
+                "ORDER BY c.nome ASC LIMIT 500",
+                (empresa_id,))
+            todos = [dict(c) for c in cur.fetchall()]
+            conn.commit()
+    except Exception as e:
+        current_app.logger.warning("clientes sem conta: %s", e)
+        return jsonify({
+            "erro": "Não foi possível carregar os clientes sem conta agora. "
+                    "Confira a conexão e tente novamente.",
+            "erro_codigo": "falha-conexao"}), 500
+    busca = (request.args.get("busca") or "").strip()
+    cidade = (request.args.get("cidade") or "").strip()
+    segmento = (request.args.get("segmento") or "").strip()
+    interesse = (request.args.get("interesse") or "").strip()
+    origem = (request.args.get("origem") or "").strip()
+    status = (request.args.get("status") or "").strip().upper()
+
+    def _flag(valor, filtro):
+        if filtro == "sim":
+            return valor is True
+        if filtro == "nao":
+            return valor is False
+        if filtro == "sem":
+            return valor is None
+        return True
+
+    clientes = []
+    for c in todos:
+        if status and (c.get("status") or "").strip().upper() != status:
+            continue
+        if cidade and not _confere_busca(cidade, c.get("endereco_cidade")):
+            continue
+        if segmento and not _confere_busca(segmento, c.get("segmento")):
+            continue
+        if interesse and not _confere_busca(interesse, c.get("interesse_credito")):
+            continue
+        if origem and not _confere_busca(origem, c.get("origem_prospeccao")):
+            continue
+        if not _flag(c.get("usa_edras"),
+                     (request.args.get("usa_edras") or "").strip().lower()):
+            continue
+        if not _flag(c.get("usa_erp"),
+                     (request.args.get("usa_erp") or "").strip().lower()):
+            continue
+        if busca and not _confere_busca(
+                busca, c.get("nome"), c.get("empresa_trabalho"),
+                c.get("documento"), c.get("email"), c.get("whatsapp"),
+                c.get("telefone"), c.get("segmento"),
+                c.get("endereco_cidade"), c.get("interesse_credito")):
+            continue
+        clientes.append(c)
+
+    def _contagem(campo):
+        mapa = {}
+        for c in clientes:
+            chave = (c.get(campo) or "").strip() or "Não informado"
+            mapa[chave] = mapa.get(chave, 0) + 1
+        return [{"valor": k, "total": v} for k, v in
+                sorted(mapa.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+    resumo = {
+        "total": len(clientes),
+        "total_geral": len(todos),
+        "por_cidade": _contagem("endereco_cidade"),
+        "por_segmento": _contagem("segmento"),
+        "por_interesse": _contagem("interesse_credito"),
+        "por_origem": _contagem("origem_prospeccao"),
+        "valor_credito_total": sum(
+            _num(c.get("valor_credito_pretendido")) for c in clientes),
+        "sem_edras": sum(1 for c in clientes if c.get("usa_edras") is False),
+        "sem_erp": sum(1 for c in clientes if c.get("usa_erp") is False),
+        "sem_nenhum": sum(1 for c in clientes
+                          if c.get("usa_edras") is False
+                          and c.get("usa_erp") is False),
+    }
+    return jsonify({"ok": True, "clientes": _s(clientes[:200]),
+                    "resumo": resumo}), 200
+
+
 @planejamento_bp.route("/api/planejamento/clientes", methods=["POST", "OPTIONS"])
 @login_required_api
 def criar_cliente():
+    """Cadastra cliente SEM conta (prospecção de crédito), só ADM e com
+    confirmação da senha do ADM (X-Confirm-Password). Grava só em
+    clientes_consultoria: nenhum usuario/login/senha é criado aqui."""
     ctx, erro = _exigir_adm()
     if erro:
         return erro
     try:
         data = corpo_json(request)
         campos = _campos_cliente_validados(data)
+        campos.update(_campos_prospeccao_validados(data))
     except ErroValidacao as e:
         corpo, status = e.resposta()
         return jsonify(corpo), status
     nome = campos.get("nome") or ""
     if len(nome) < 2:
-        return jsonify({"erro": "Informe o nome do cliente.", "campo": "nome"}), 400
+        return jsonify({"erro": "Informe o nome do cliente (nome ou razão "
+                                "social, pelo menos 2 caracteres).",
+                        "campo": "nome"}), 400
+    confirmar_duplicado = data.get("confirmar_duplicado") is True
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
             if not ok:
                 return jsonify({"erro": msg}), 503
+            erro_senha = _confirmar_senha_adm(cur, ctx)
+            if erro_senha:
+                return erro_senha
+            _garantir_prospeccao(cur)
             empresa_id = _resolver_empresa_id(cur)
-            colunas = ["empresa_id", "criado_por", "lgpd_aceite_em"]
-            valores = [empresa_id, ctx.get("email"), datetime.utcnow() if campos.get("lgpd_aceite") else None]
-            for campo in CAMPOS_CLIENTE:
+            existente, campo_dup = _cliente_duplicado(cur, empresa_id, campos)
+            if existente and not confirmar_duplicado:
+                conn.rollback()
+                rotulo = "documento (CPF/CNPJ)" if campo_dup == "documento" else "e-mail"
+                return jsonify({
+                    "erro": f"Já existe cliente cadastrado com este {rotulo}: "
+                            f"{existente.get('nome') or ''} "
+                            f"(cadastro {existente.get('id')}). Nada foi "
+                            "gravado; confirme se quer cadastrar mesmo assim.",
+                    "erro_codigo": "cliente-duplicado",
+                    "campo": campo_dup,
+                    "cliente_id": existente.get("id"),
+                }), 409
+            colunas = ["empresa_id", "criado_por", "lgpd_aceite_em", "sem_conta"]
+            valores = [empresa_id, ctx.get("email"),
+                       datetime.utcnow() if campos.get("lgpd_aceite") else None,
+                       True]
+            for campo in CAMPOS_CLIENTE + CAMPOS_PROSPECCAO:
                 if campo not in campos:
                     continue
                 colunas.append(campo)
@@ -1305,10 +1544,162 @@ def criar_cliente():
                 valores,
             )
             novo_id = cur.fetchone()["id"]
+            # Leitura de volta: só confirma sucesso com a linha gravada.
+            cur.execute(
+                "SELECT id, nome, sem_conta FROM public.clientes_consultoria "
+                "WHERE id = %s AND empresa_id::text = %s",
+                (novo_id, empresa_id))
+            gravado = cur.fetchone()
+            if not gravado:
+                conn.rollback()
+                return jsonify({
+                    "erro": "Não foi possível confirmar o cadastro. "
+                            "Tente novamente.",
+                    "erro_codigo": "cadastro-nao-confirmado"}), 500
             conn.commit()
-        return jsonify({"ok": True, "id": novo_id}), 201
+        return jsonify({"ok": True, "id": novo_id, "sem_conta": True,
+                        "cliente": _s(dict(gravado))}), 201
     except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+        current_app.logger.warning("criar cliente sem conta: %s", e)
+        return jsonify({
+            "erro": "Não foi possível cadastrar o cliente agora. Confira a "
+                    "conexão e tente novamente.",
+            "erro_codigo": "falha-conexao"}), 500
+
+
+@planejamento_bp.route(
+    "/api/planejamento/clientes/<int:cliente_id>/criar-login",
+    methods=["POST", "OPTIONS"])
+@login_required_api
+def criar_login_cliente(cliente_id):
+    """Opção do ADM: cria o login no EDRAS para um cliente já cadastrado
+    (sem recadastrar a pessoa), reutilizando _criar_conta_cliente
+    (empresa + usuario ADMIN_CLIENTE + assinatura, hash Werkzeug).
+    Exige senha do ADM (X-Confirm-Password). A senha inicial do cliente
+    é definida pelo ADM (senha_inicial, mínimo 8) ou gerada de forma
+    segura e devolvida uma única vez nesta resposta para o ADM repassar
+    — nunca é padrão fixo nem fica exposta em tela pública."""
+    ctx, erro = _exigir_adm()
+    if erro:
+        return erro
+    try:
+        data = corpo_json(request)
+        senha_inicial = data.get("senha_inicial")
+        if senha_inicial is not None and not isinstance(senha_inicial, str):
+            raise ErroValidacao("senha_inicial",
+                                "O campo senha inicial deve ser texto.")
+        senha_inicial = (senha_inicial or "").strip() or None
+        if senha_inicial is not None and len(senha_inicial) < 8:
+            raise ErroValidacao(
+                "senha_inicial",
+                "A senha inicial deve ter no mínimo 8 caracteres, ou "
+                "deixe em branco para gerar uma senha segura.")
+    except ErroValidacao as e:
+        corpo, status = e.resposta()
+        return jsonify(corpo), status
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            ok, msg = _tabelas_ok(cur)
+            if not ok:
+                return jsonify({"erro": msg}), 503
+            erro_senha = _confirmar_senha_adm(cur, ctx)
+            if erro_senha:
+                return erro_senha
+            _garantir_prospeccao(cur)
+            empresa_id = _resolver_empresa_id(cur)
+            cur.execute(
+                "SELECT * FROM public.clientes_consultoria "
+                "WHERE id = %s AND empresa_id::text = %s FOR UPDATE",
+                (cliente_id, empresa_id))
+            cliente = cur.fetchone()
+            if not cliente:
+                return jsonify({"erro": "Cliente não encontrado."}), 404
+            cliente = dict(cliente)
+            if cliente.get("usuario_id"):
+                return jsonify({
+                    "erro": "Este cliente já tem login no EDRAS. Nada foi "
+                            "criado de novo.",
+                    "erro_codigo": "login-ja-existe",
+                    "usuario_id": str(cliente["usuario_id"])}), 409
+            email = (cliente.get("email") or "").strip().lower()
+            if not email or not EMAIL_RE.match(email):
+                return jsonify({
+                    "erro": "Informe um e-mail válido no cadastro do "
+                            "cliente antes de criar o login.",
+                    "erro_codigo": "email-ausente", "campo": "email"}), 400
+            cur.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                (f"criar-login-cliente:{email}",))
+            cur.execute(
+                "SELECT id FROM public.usuarios WHERE LOWER(email) = %s "
+                "LIMIT 1", (email,))
+            if cur.fetchone():
+                return jsonify({
+                    "erro": "Já existe login no EDRAS com este e-mail. "
+                            "Nada foi duplicado.",
+                    "erro_codigo": "login-duplicado",
+                    "campo": "email"}), 409
+            documento = re.sub(r"\D", "", cliente.get("documento") or "")
+            conta = _criar_conta_cliente(
+                cur, cliente.get("nome") or "", email, senha=senha_inicial,
+                empresa_nome=cliente.get("empresa_trabalho")
+                or cliente.get("nome"),
+                cnpj=documento if len(documento) == 14 else None,
+                segmento=cliente.get("segmento"),
+                origem="CLIENTE_SEM_CONTA")
+            if not conta.get("criada"):
+                conn.rollback()
+                if conta.get("motivo") == "usuario_existente":
+                    return jsonify({
+                        "erro": "Já existe login no EDRAS com este e-mail. "
+                                "Nada foi duplicado.",
+                        "erro_codigo": "login-duplicado",
+                        "campo": "email"}), 409
+                return jsonify({
+                    "erro": conta.get("motivo")
+                    or "Não foi possível criar o login agora.",
+                    "erro_codigo": "login-nao-criado"}), 400
+            cur.execute(
+                "UPDATE public.clientes_consultoria SET sem_conta = FALSE, "
+                "usuario_id = %s, conta_criada_em = now(), "
+                "atualizado_em = now() WHERE id = %s "
+                "AND empresa_id::text = %s",
+                (str(conta["usuario_id"]), cliente_id, empresa_id))
+            # Leitura de volta: usuario gravado + cadastro vinculado.
+            cur.execute(
+                "SELECT id::text AS id, nome, email, perfil "
+                "FROM public.usuarios WHERE id::text = %s",
+                (str(conta["usuario_id"]),))
+            usuario = cur.fetchone()
+            cur.execute(
+                "SELECT id, nome, sem_conta, usuario_id "
+                "FROM public.clientes_consultoria WHERE id = %s",
+                (cliente_id,))
+            gravado = cur.fetchone()
+            if not usuario or not gravado or gravado.get("sem_conta"):
+                conn.rollback()
+                return jsonify({
+                    "erro": "Não foi possível confirmar a criação do "
+                            "login. Tente novamente.",
+                    "erro_codigo": "login-nao-confirmado"}), 500
+            conn.commit()
+        return jsonify({
+            "ok": True, "cliente_id": cliente_id,
+            "usuario": _s(dict(usuario)),
+            "empresa_id": conta.get("empresa_id"),
+            "assinatura": conta.get("assinatura"),
+            "motivo_assinatura": conta.get("motivo_assinatura"),
+            # Só quando gerada aqui: o ADM repassa e o cliente troca no
+            # primeiro acesso. Senha definida pelo ADM não volta.
+            "senha_temporaria": conta.get("senha_temporaria"),
+        }), 201
+    except Exception as e:
+        current_app.logger.warning("criar login cliente %s: %s",
+                                   cliente_id, e)
+        return jsonify({
+            "erro": "Não foi possível criar o login agora. Confira a "
+                    "conexão e tente novamente.",
+            "erro_codigo": "falha-conexao"}), 500
 
 
 @planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>", methods=["GET", "OPTIONS"])
@@ -1346,6 +1737,7 @@ def atualizar_cliente(cliente_id):
     try:
         data = corpo_json(request)
         campos = _campos_cliente_validados(data)
+        campos.update(_campos_prospeccao_validados(data))
     except ErroValidacao as e:
         corpo, status = e.resposta()
         return jsonify(corpo), status
@@ -1356,11 +1748,12 @@ def atualizar_cliente(cliente_id):
             ok, msg = _tabelas_ok(cur)
             if not ok:
                 return jsonify({"erro": msg}), 503
+            _garantir_prospeccao(cur)
             empresa_id = _resolver_empresa_id(cur)
             if not _cliente_pertence(cur, empresa_id, cliente_id):
                 return jsonify({"erro": "Cliente não encontrado."}), 404
             sets, valores = [], []
-            for campo in CAMPOS_CLIENTE:
+            for campo in CAMPOS_CLIENTE + CAMPOS_PROSPECCAO:
                 if campo not in campos:
                     continue
                 sets.append(f"{campo} = %s")

@@ -71,9 +71,9 @@
         <div class="row" style="justify-content:space-between;">
           <div>
             <h2>Carteira de Clientes</h2>
-            <p class="muted" style="margin:0;">Crie carteiras (ex.: do vendedor ou gerente) e escolha quais clientes enviar para cada uma. Um cliente fica em uma carteira por vez. Clique num cliente para ver o detalhe.</p>
+            <p class="muted" style="margin:0;">Cliente sem conta é o cliente de crédito cadastrado só na base de prospecção, sem login no EDRAS. Crie carteiras (ex.: do vendedor ou gerente) e escolha quais clientes enviar para cada uma. Um cliente fica em uma carteira por vez. Clique num cliente para ver o detalhe.</p>
           </div>
-          <button type="button" onclick="novoCliente()">+ Novo cliente</button>
+          <button type="button" onclick="novoCliente()">+ Novo cliente sem conta</button>
         </div>
         <div class="row" style="margin-top:14px; align-items:center;">
           <strong>Carteiras:</strong>
@@ -109,8 +109,38 @@
         </div>
       </div>
 
+      <div class="card" id="mapa-oportunidades">
+        <div class="row" style="justify-content:space-between;">
+          <div>
+            <h2>Mapa de oportunidades — clientes sem conta</h2>
+            <p class="muted" style="margin:0;">Clientes de crédito na base de prospecção, inclusive quem não tem EDRAS nem ERP. Sem login: a conta só é criada se o ADM clicar em Criar login.</p>
+          </div>
+          <button type="button" onclick="novoCliente()">+ Cadastrar cliente sem conta</button>
+        </div>
+        <div class="row" style="margin-top:14px; align-items:center;">
+          <input id="busca-mapa" type="search" placeholder="Buscar nome, empresa, segmento, cidade ou interesse..." style="flex:1; min-width:220px;" oninput="carregarMapa()" />
+          <input id="filtro-cidade-mapa" placeholder="Cidade" style="width:160px;" oninput="carregarMapa()" />
+          <input id="filtro-segmento-mapa" placeholder="Segmento" style="width:160px;" oninput="carregarMapa()" />
+          <select id="filtro-usa-edras-mapa" style="width:170px;" onchange="carregarMapa()">
+            <option value="">EDRAS: todos</option><option value="nao">Sem EDRAS</option><option value="sim">Com EDRAS</option><option value="sem">Não informado</option>
+          </select>
+          <select id="filtro-usa-erp-mapa" style="width:170px;" onchange="carregarMapa()">
+            <option value="">ERP: todos</option><option value="nao">Sem ERP</option><option value="sim">Com ERP</option><option value="sem">Não informado</option>
+          </select>
+          <span id="msg-mapa" class="msg"></span>
+        </div>
+        <div id="resumo-mapa" class="row" style="margin-top:10px; gap:6px;"></div>
+        <div style="overflow-x:auto; margin-top:10px;">
+          <table>
+            <thead><tr><th>Nome / Empresa</th><th>Segmento</th><th>Cidade</th><th>Contato</th><th>Interesse de crédito</th><th>Valor pretendido</th><th>Origem</th><th>EDRAS / ERP</th><th>Status</th><th>Ação</th></tr></thead>
+            <tbody id="tabela-mapa"></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="card" id="card-form" style="display:none;">
-        <h2 id="form-titulo">Novo cliente</h2>
+        <h2 id="form-titulo">Novo cliente sem conta</h2>
+        <p class="muted" id="form-sem-conta-aviso">Cadastro de prospecção de crédito: grava só na base do EDRAS, sem criar conta, login ou senha para o cliente. Para efetuar o cadastro é preciso confirmar a sua senha de administrador.</p>
         <form id="form-cliente" onsubmit="salvarCliente(event)">
           <h3>Dados pessoais</h3>
           <div class="grid-3">
@@ -152,6 +182,24 @@
             <label>Patrimônio total declarado (R$) <input id="f-patrimonio_total_declarado" type="number" step="0.01" min="0" value="0" /></label>
             <label>Status
               <select id="f-status"><option>ATIVO</option><option>INATIVO</option><option>ARQUIVADO</option></select>
+            </label>
+          </div>
+          <h3>Prospecção de crédito (cliente sem conta)</h3>
+          <div class="grid-3">
+            <label>Segmento <input id="f-segmento" maxlength="120" placeholder="Ex.: comércio, indústria, serviços" /></label>
+            <label>Interesse / necessidade de crédito
+              <input id="f-interesse_credito" maxlength="160" list="interesses-credito" placeholder="Ex.: capital de giro" />
+              <datalist id="interesses-credito"><option>Capital de giro</option><option>Investimento / expansão</option><option>Compra de equipamento</option><option>Refinanciamento</option><option>Antecipação de recebíveis</option><option>Outro</option></datalist>
+            </label>
+            <label>Valor de crédito pretendido (R$) <input id="f-valor_credito_pretendido" type="number" step="0.01" min="0" /></label>
+            <label>Origem
+              <select id="f-origem_prospeccao"><option value="">—</option><option>Indicação</option><option>Visita / prospecção</option><option>WhatsApp</option><option>Contador / parceiro</option><option>Evento / feira</option><option>Outro</option></select>
+            </label>
+            <label>Tem EDRAS?
+              <select id="f-usa_edras"><option value="">Não sei</option><option value="false">Não</option><option value="true">Sim</option></select>
+            </label>
+            <label>Tem ERP?
+              <select id="f-usa_erp"><option value="">Não sei</option><option value="false">Não</option><option value="true">Sim</option></select>
             </label>
           </div>
           <label>Observações <textarea id="f-observacoes" rows="2"></textarea></label>
@@ -290,7 +338,7 @@
         body: body ? JSON.stringify(body) : undefined,
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.erro || 'Erro na operação.');
+      if (!r.ok) { const e = new Error(d.erro || 'Erro na operação.'); e.status = r.status; e.dados = d; throw e; }
       return d;
     }
 
@@ -423,7 +471,7 @@
     function novoCliente() {
       clienteId = null; clienteAtual = null;
       document.getElementById('form-cliente').reset();
-      document.getElementById('form-titulo').textContent = 'Novo cliente';
+      document.getElementById('form-titulo').textContent = 'Novo cliente sem conta';
       document.getElementById('btn-excluir').style.display = 'none';
       document.getElementById('card-form').style.display = 'block';
       document.getElementById('card-detalhe').style.display = 'none';
@@ -443,6 +491,9 @@
        'endereco_logradouro', 'endereco_numero', 'endereco_complemento', 'endereco_bairro', 'endereco_cidade', 'endereco_uf', 'endereco_cep',
        'profissao', 'empresa_trabalho', 'fonte_renda', 'conjuge_nome', 'conjuge_documento', 'conjuge_data_nascimento', 'conjuge_profissao',
        'conjuge_telefone', 'conjuge_email', 'observacoes', 'status'].forEach(k => { out[k] = g(k) || null; });
+      ['segmento', 'interesse_credito', 'origem_prospeccao'].forEach(k => { out[k] = g(k) || null; });
+      out.valor_credito_pretendido = g('valor_credito_pretendido') === '' ? null : Number(g('valor_credito_pretendido'));
+      ['usa_edras', 'usa_erp'].forEach(k => { out[k] = g(k) === '' ? null : g(k) === 'true'; });
       ['renda_mensal', 'outras_receitas_mensais', 'conjuge_renda_mensal', 'patrimonio_total_declarado'].forEach(k => { out[k] = Number(g(k) || 0); });
       out.dependentes = Number(g('dependentes') || 0);
       out.lgpd_aceite = document.getElementById('f-lgpd_aceite').checked;
@@ -455,6 +506,9 @@
        'endereco_logradouro', 'endereco_numero', 'endereco_complemento', 'endereco_bairro', 'endereco_cidade', 'endereco_uf', 'endereco_cep',
        'profissao', 'empresa_trabalho', 'fonte_renda', 'conjuge_nome', 'conjuge_documento', 'conjuge_data_nascimento', 'conjuge_profissao',
        'conjuge_telefone', 'conjuge_email', 'observacoes', 'status'].forEach(k => s(k, c[k]));
+      ['segmento', 'interesse_credito', 'origem_prospeccao'].forEach(k => s(k, c[k]));
+      s('valor_credito_pretendido', c.valor_credito_pretendido ?? '');
+      ['usa_edras', 'usa_erp'].forEach(k => s(k, c[k] == null ? '' : String(c[k])));
       ['renda_mensal', 'outras_receitas_mensais', 'conjuge_renda_mensal', 'patrimonio_total_declarado'].forEach(k => s(k, c[k] ?? 0));
       s('dependentes', c.dependentes ?? 0);
       document.getElementById('f-lgpd_aceite').checked = !!c.lgpd_aceite;
@@ -463,21 +517,92 @@
     async function salvarCliente(ev) {
       ev.preventDefault();
       const msg = document.getElementById('msg-form');
+      const dados = lerForm();
+      if (!clienteId && !(dados.nome || '').trim()) {
+        msg.textContent = 'Informe o nome do cliente (nome ou razão social).'; msg.className = 'msg err'; return;
+      }
       msg.textContent = 'Salvando...'; msg.className = 'msg';
       try {
         if (clienteId) {
-          await api('/api/planejamento/clientes/' + clienteId, 'PUT', lerForm());
+          await api('/api/planejamento/clientes/' + clienteId, 'PUT', dados);
           msg.textContent = 'Cadastro atualizado.'; msg.className = 'msg ok';
         } else {
-          const d = await api('/api/planejamento/clientes', 'POST', lerForm());
+          const senha = await pedirSenha('Cadastrar este cliente sem conta? Confirme com a sua senha de administrador.');
+          if (!senha) { msg.textContent = 'Cadastro cancelado: senha do administrador não informada.'; msg.className = 'msg err'; return; }
+          let d;
+          try {
+            d = await api('/api/planejamento/clientes', 'POST', dados, { 'X-Confirm-Password': senha });
+          } catch (e) {
+            if (e.status === 409 && e.dados && e.dados.erro_codigo === 'cliente-duplicado'
+                && confirm(e.message + '\n\nCadastrar mesmo assim, como outro cadastro?')) {
+              d = await api('/api/planejamento/clientes', 'POST', { ...dados, confirmar_duplicado: true }, { 'X-Confirm-Password': senha });
+            } else { throw e; }
+          }
           clienteId = d.id;
-          msg.textContent = 'Cliente cadastrado.'; msg.className = 'msg ok';
+          msg.textContent = 'Cliente cadastrado sem conta de acesso.'; msg.className = 'msg ok';
           document.getElementById('form-titulo').textContent = 'Editar cliente';
           document.getElementById('btn-excluir').style.display = '';
         }
         carregarClientes();
+        carregarMapa();
         abrirDetalhe();
       } catch (e) { msg.textContent = e.message; msg.className = 'msg err'; }
+    }
+
+    async function carregarMapa() {
+      const qs = new URLSearchParams();
+      const busca = document.getElementById('busca-mapa').value.trim();
+      const cidade = document.getElementById('filtro-cidade-mapa').value.trim();
+      const segmento = document.getElementById('filtro-segmento-mapa').value.trim();
+      const usaEdras = document.getElementById('filtro-usa-edras-mapa').value;
+      const usaErp = document.getElementById('filtro-usa-erp-mapa').value;
+      if (busca) qs.set('busca', busca);
+      if (cidade) qs.set('cidade', cidade);
+      if (segmento) qs.set('segmento', segmento);
+      if (usaEdras) qs.set('usa_edras', usaEdras);
+      if (usaErp) qs.set('usa_erp', usaErp);
+      const d = await api('/api/planejamento/clientes-sem-conta' + (qs.toString() ? '?' + qs.toString() : ''));
+      const r = d.resumo || {};
+      document.getElementById('msg-mapa').textContent = (r.total ?? d.clientes.length) + ' cliente(s) sem conta';
+      const chips = [
+        'Total: ' + (r.total ?? 0),
+        'Crédito pretendido: ' + BRL(r.valor_credito_total),
+        'Sem EDRAS: ' + (r.sem_edras ?? 0),
+        'Sem ERP: ' + (r.sem_erp ?? 0),
+        'Sem nenhum dos dois: ' + (r.sem_nenhum ?? 0),
+        ...(r.por_cidade || []).slice(0, 5).map(x => x.valor + ': ' + x.total),
+        ...(r.por_segmento || []).slice(0, 5).map(x => x.valor + ': ' + x.total),
+        ...(r.por_interesse || []).slice(0, 5).map(x => x.valor + ': ' + x.total),
+      ];
+      document.getElementById('resumo-mapa').innerHTML = chips.map(x => `<span class="badge badge-grey">${escapar(x)}</span>`).join('');
+      const simNao = v => v == null ? 'Não sei' : (v ? 'Sim' : 'Não');
+      document.getElementById('tabela-mapa').innerHTML = d.clientes.map(c => `
+        <tr class="cliente-linha">
+          <td onclick="abrirCliente(${c.id})"><strong>${escapar(c.nome)}</strong><br><span class="muted">${escapar(c.empresa_trabalho || '')}</span></td>
+          <td>${escapar(c.segmento || '—')}</td>
+          <td>${escapar(c.endereco_cidade || '—')}${c.endereco_uf ? '/' + escapar(c.endereco_uf) : ''}</td>
+          <td>${escapar(c.email || '—')}<br><span class="muted">${escapar(c.whatsapp || c.telefone || '—')}</span></td>
+          <td>${escapar(c.interesse_credito || '—')}</td>
+          <td>${c.valor_credito_pretendido != null ? escapar(BRL(c.valor_credito_pretendido)) : '—'}</td>
+          <td>${escapar(c.origem_prospeccao || '—')}</td>
+          <td>EDRAS: ${simNao(c.usa_edras)}<br><span class="muted">ERP: ${simNao(c.usa_erp)}</span></td>
+          <td><span class="badge ${c.status === 'ATIVO' ? 'badge-green' : 'badge-grey'}">${escapar(c.status || '')}</span></td>
+          <td><button type="button" class="sec" onclick="criarLoginCliente(${c.id}, '${escapar(c.nome).replace(/'/g, '')}')">Criar login</button></td>
+        </tr>`).join('') || '<tr><td colspan="10" class="muted">Nenhum cliente sem conta. Cadastre o primeiro com o botão acima.</td></tr>';
+    }
+
+    async function criarLoginCliente(id, nome) {
+      const senhaAdm = await pedirSenha('Criar o login no EDRAS para ' + nome + '? Confirme com a sua senha de administrador.');
+      if (!senhaAdm) return;
+      const definida = await pedirSenha('Senha inicial do cliente (mínimo 8 caracteres) ou deixe em branco e confirme para gerar uma senha segura para você repassar.');
+      try {
+        const d = await api('/api/planejamento/clientes/' + id + '/criar-login', 'POST',
+          definida ? { senha_inicial: definida } : {}, { 'X-Confirm-Password': senhaAdm });
+        alert('Login criado para ' + (d.usuario && d.usuario.email ? d.usuario.email : nome) + '.'
+          + (d.senha_temporaria ? '\n\nSenha temporária para repassar ao cliente (anote agora, ela não fica exposta): ' + d.senha_temporaria + '\nO cliente troca a senha no primeiro acesso.' : '\nUse a senha inicial que você definiu.'));
+        await carregarMapa();
+        await carregarClientes();
+      } catch (e) { alert(e.message); }
     }
 
     async function abrirCliente(id) {
@@ -839,7 +964,9 @@
       try {
         await carregarCarteiras();
         await carregarClientes();
+        await carregarMapa();
         await carregarLeads();
+        if (location.hash === '#novo-cliente-sem-conta') novoCliente();
       } catch (e) {
         document.getElementById('conteudo').style.display = 'none';
         const aviso = document.getElementById('aviso-login');
