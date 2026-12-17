@@ -48,7 +48,7 @@ ESTADO = {"clientes": [], "usuarios": [], "empresas": [], "seq": 100}
 COLUNAS = {
     "empresas": {"id", "nome", "razao_social", "cnpj", "setor_codigo", "porte"},
     "usuarios": {"id", "empresa_id", "nome", "email", "senha_hash",
-                 "perfil", "role", "ativo"},
+                 "perfil", "role", "ativo", "troca_senha_obrigatoria"},
 }
 
 
@@ -83,11 +83,15 @@ class CurFake:
                           for c in COLUNAS.get(params[0], set())]
         elif "FROM public.clientes_consultoria" in s and "regexp_replace" in s:
             doc = params[1]
+            excluir = params[2] if len(params) > 2 else None
             self._rows = [c for c in ESTADO["clientes"]
-                          if re.sub(r"\D", "", c.get("documento") or "") == doc]
+                          if re.sub(r"\D", "", c.get("documento") or "") == doc
+                          and c["id"] != excluir]
         elif "FROM public.clientes_consultoria" in s and "LOWER(email)" in s:
+            excluir = params[2] if len(params) > 2 else None
             self._rows = [c for c in ESTADO["clientes"]
-                          if (c.get("email") or "").lower() == params[1]]
+                          if (c.get("email") or "").lower() == params[1]
+                          and c["id"] != excluir]
         elif s.startswith("INSERT INTO public.clientes_consultoria"):
             cols = [c.strip() for c in
                     s[s.index("(") + 1:s.index(")")].split(",")]
@@ -126,6 +130,26 @@ class CurFake:
         elif "SELECT id FROM public.usuarios" in s:
             self._rows = [u for u in ESTADO["usuarios"]
                           if u["email"].lower() == params[0]]
+        elif s.startswith("UPDATE public.clientes_consultoria SET ") \
+                and "sem_conta = FALSE" not in s:
+            # Edição (PUT): sets "campo = %s" na ordem dos params,
+            # atualizado_em = now() sem param; últimos 2 = id, empresa.
+            sets = s.split(" SET ", 1)[1].split(" WHERE ")[0]
+            campos = [x.split(" = ")[0].strip() for x in sets.split(", ")
+                      if x.strip().endswith("= %s")]
+            for c in ESTADO["clientes"]:
+                if c["id"] == params[-2]:
+                    for campo, valor in zip(campos, params):
+                        c[campo] = valor
+        elif s.startswith("DELETE FROM public.clientes_consultoria"):
+            ESTADO["clientes"] = [c for c in ESTADO["clientes"]
+                                  if c["id"] != params[0]]
+        elif s.startswith("SELECT id, nome, documento, email, sem_conta"):
+            self._rows = [dict(c) for c in ESTADO["clientes"]
+                          if c["id"] == params[0]]
+        elif s.startswith("SELECT id FROM public.clientes_consultoria"):
+            self._rows = [{"id": c["id"]} for c in ESTADO["clientes"]
+                          if c["id"] == params[0]]
         elif s.startswith("UPDATE public.clientes_consultoria SET sem_conta = FALSE"):
             for c in ESTADO["clientes"]:
                 if c["id"] == params[1]:
@@ -261,7 +285,9 @@ r = http.get("/api/planejamento/clientes-sem-conta",
 check("mapa só ADM = 403 p/ cliente", r.status_code == 403, r.status_code)
 
 # --- sucesso com senha certa + leitura de volta ---
-r = http.post("/api/planejamento/clientes", json=cliente_ok, headers=H)
+# A1: mesmo mandando lgpd_aceite=true, o ADM nao registra consentimento.
+r = http.post("/api/planejamento/clientes",
+              json={**cliente_ok, "lgpd_aceite": True}, headers=H)
 corpo = r.get_json() or {}
 check("senha certa cadastra = 201 sem_conta",
       r.status_code == 201 and corpo.get("sem_conta") is True, r.status_code)
@@ -273,6 +299,19 @@ check("gravado de verdade (leitura do estado) com prospecção",
       and gravado.get("sem_conta") is True)
 check("nenhum login/usuario criado no cadastro sem conta",
       not ESTADO["usuarios"] and not ESTADO["empresas"])
+check("A1 cadastro pelo ADM nao grava lgpd_aceite nem lgpd_aceite_em",
+      "lgpd_aceite" not in gravado and "lgpd_aceite_em" not in gravado)
+check("A1 front sem checkbox de consentimento do ADM, com aviso",
+      'id="f-lgpd_aceite"' not in html
+      and "aviso-lgpd-adm" in html
+      and "não registra consentimento em nome do cliente" in html)
+check("A4 front cancelar senha inicial cancela sem chamar servidor",
+      "if (definida === null) return;" in html
+      and "permitirVazio: true" in html)
+check("A2 front editar/excluir pedem senha do ADM",
+      html.count("X-Confirm-Password") >= 6
+      and "Salvar as alterações deste cliente?" in html
+      and "Excluir este cliente? Confirme" in html)
 cliente_id = corpo.get("id")
 
 # --- duplicado ---
@@ -336,6 +375,10 @@ check("senha temporária gerada segura devolvida uma vez (não padrão)",
 check("cadastro vinculado: sem_conta=False + usuario_id gravado",
       ESTADO["clientes"][0].get("sem_conta") is False
       and bool(ESTADO["clientes"][0].get("usuario_id")))
+check("A5 login criado pelo ADM nasce com troca obrigatoria",
+      ESTADO["usuarios"]
+      and ESTADO["usuarios"][0].get("troca_senha_obrigatoria") is True
+      and corpo.get("troca_senha_obrigatoria") is True)
 check("hash gravado, senha pura não gravada",
       ESTADO["usuarios"] and ESTADO["usuarios"][0].get("senha_hash")
       and corpo["senha_temporaria"] not in ESTADO["usuarios"][0]["senha_hash"])
@@ -359,6 +402,90 @@ r = http.post(f"/api/planejamento/clientes/{sem_email_id}/criar-login",
 check("criar login sem e-mail no cadastro = 400 campo email",
       r.status_code == 400 and r.get_json().get("campo") == "email",
       r.status_code)
+
+# --- A3: CONSULTOR nao e ADM nessas funcoes ---
+HC = {**H, "X-Test-Role": "CONSULTOR"}
+r = http.post("/api/planejamento/clientes",
+              json={"nome": "Consultor Teste"}, headers=HC)
+check("A3 consultor nao cadastra sem conta = 403 somente-adm",
+      r.status_code == 403
+      and r.get_json().get("erro_codigo") == "somente-adm", r.status_code)
+r = http.get("/api/planejamento/clientes-sem-conta",
+             headers={"X-Test-Role": "CONSULTOR"})
+check("A3 consultor nao ve mapa = 403", r.status_code == 403)
+r = http.post(f"/api/planejamento/clientes/{sem_email_id}/criar-login",
+              json={}, headers=HC)
+check("A3 consultor nao cria login = 403", r.status_code == 403)
+r = http.put(f"/api/planejamento/clientes/{sem_email_id}",
+             json={"nome": "Consultor Editou"}, headers=HC)
+check("A3 consultor nao edita cadastro = 403", r.status_code == 403)
+r = http.delete(f"/api/planejamento/clientes/{sem_email_id}", headers=HC)
+check("A3 consultor nao exclui cadastro = 403", r.status_code == 403)
+check("A3 nada mudou nas tentativas do consultor",
+      any(c["id"] == sem_email_id for c in ESTADO["clientes"]))
+
+# --- A2: editar/excluir com senha do ADM, duplicado, leitura de volta ---
+r = http.post("/api/planejamento/clientes",
+              json={"nome": "Segundo Cliente", "tipo_pessoa": "PJ",
+                    "documento": "22.333.444/0001-81",
+                    "email": "segundo@exemplo.com"}, headers=H)
+segundo_id = (r.get_json() or {}).get("id")
+check("segundo cliente cadastrado p/ teste de edicao",
+      r.status_code == 201 and bool(segundo_id), r.status_code)
+r = http.put(f"/api/planejamento/clientes/{segundo_id}",
+             json={"nome": "Segundo Editado"})
+check("A2 editar sem senha ADM = 403 senha-confirmacao-ausente",
+      r.status_code == 403
+      and r.get_json().get("erro_codigo") == "senha-confirmacao-ausente")
+r = http.put(f"/api/planejamento/clientes/{segundo_id}",
+             json={"nome": "Segundo Editado"},
+             headers={"X-Confirm-Password": secrets.token_urlsafe(12)})
+check("A2 editar senha ADM errada = 403, nada gravado",
+      r.status_code == 403
+      and [c for c in ESTADO["clientes"]
+           if c["id"] == segundo_id][0]["nome"] == "Segundo Cliente")
+r = http.put(f"/api/planejamento/clientes/{segundo_id}",
+             json={"nome": "Segundo Editado",
+                   "documento": "22.333.444/0001-81",
+                   "email": "segundo@exemplo.com",
+                   "lgpd_aceite": True}, headers=H)
+check("A2 editar com senha certa = 200 leitura de volta (proprio doc/email ok)",
+      r.status_code == 200
+      and (r.get_json().get("cliente") or {}).get("nome") == "Segundo Editado",
+      r.status_code)
+check("A1 edicao pelo ADM nao grava lgpd_aceite",
+      "lgpd_aceite" not in [c for c in ESTADO["clientes"]
+                            if c["id"] == segundo_id][0])
+r = http.put(f"/api/planejamento/clientes/{segundo_id}",
+             json={"email": cliente_ok["email"]}, headers=H)
+check("A2 editar p/ e-mail de outro = 409 cliente-duplicado",
+      r.status_code == 409
+      and r.get_json().get("erro_codigo") == "cliente-duplicado"
+      and r.get_json().get("campo") == "email", r.status_code)
+r = http.put(f"/api/planejamento/clientes/{segundo_id}",
+             json={"documento": cliente_ok["documento"]}, headers=H)
+check("A2 editar p/ documento de outro = 409 campo documento",
+      r.status_code == 409 and r.get_json().get("campo") == "documento")
+r = http.put(f"/api/planejamento/clientes/{segundo_id}",
+             json={"email": cliente_ok["email"],
+                   "confirmar_duplicado": True}, headers=H)
+check("A2 confirmar_duplicado na edicao = 200", r.status_code == 200)
+r = http.put("/api/planejamento/clientes/999999",
+             json={"nome": "Ninguem"}, headers=H)
+check("A2 editar inexistente = 404", r.status_code == 404)
+r = http.delete(f"/api/planejamento/clientes/{segundo_id}")
+check("A2 excluir sem senha ADM = 403", r.status_code == 403)
+r = http.delete(f"/api/planejamento/clientes/{segundo_id}",
+                headers={"X-Confirm-Password": secrets.token_urlsafe(12)})
+check("A2 excluir senha errada = 403, cadastro segue la",
+      r.status_code == 403
+      and any(c["id"] == segundo_id for c in ESTADO["clientes"]))
+r = http.delete(f"/api/planejamento/clientes/{segundo_id}", headers=H)
+check("A2 excluir com senha certa = 200 e some de verdade",
+      r.status_code == 200
+      and not any(c["id"] == segundo_id for c in ESTADO["clientes"]))
+r = http.delete(f"/api/planejamento/clientes/{segundo_id}", headers=H)
+check("A2 excluir de novo = 404", r.status_code == 404)
 
 # --- falha de conexão ---
 def get_db_falha():

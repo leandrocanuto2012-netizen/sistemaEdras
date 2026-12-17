@@ -134,6 +134,9 @@ st, d = chamar("GET", "/api/lgpd/aceite?empresa_id=7", OUTRA)
 check("GET empresa de outra empresa 403", st == 403)
 st, d = chamar("GET", "/api/lgpd/aceite", PARCEIRO)
 check("GET parceiro 403", st == 403)
+st, d = chamar("GET", "/api/lgpd/aceite?empresa_id=7", CONSULTOR)
+check("A3 GET consultor consulta qualquer empresa 403", st == 403
+      and d.get("erro_codigo") == "lgpd-sem-permissao")
 
 # --- ADM inspecionando nao registra nem revoga --------------------------
 for nome, ctx in (("SUPERADMIN", ADM), ("CONSULTOR", CONSULTOR),

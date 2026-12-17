@@ -17,7 +17,8 @@ sorteado.
 
 Rotas:
   GET  /api/lgpd/aceite            status/log (empresa: a dela;
-                                   ADM: pode consultar ?empresa_id=)
+                                   ADM de verdade: ?empresa_id=;
+                                   CONSULTOR: 403)
   POST /api/lgpd/aceite            {acao: registrar|revogar,
                                    permissoes: {bacen, fiscal, credito}}
                                    SO conta da propria empresa.
@@ -34,7 +35,9 @@ from psycopg.rows import dict_row
 
 lgpd_bp = Blueprint("lgpd", __name__)
 
-ROLES_ADM = {"ADMIN", "SUPERADMIN", "CONSULTOR"}
+# Consulta do aceite de outra empresa: só ADM de verdade.
+# CONSULTOR não consulta aceite de qualquer empresa (17/12/2026).
+ROLES_ADM = {"ADMIN", "SUPERADMIN"}
 ROLES_EMPRESA = {"ADMIN_CLIENTE", "CLIENTE"}
 PERMISSOES = ("bacen", "fiscal", "credito")
 

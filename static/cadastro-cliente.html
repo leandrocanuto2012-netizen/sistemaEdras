@@ -213,7 +213,7 @@
             <label>Telefone <input id="f-conjuge_telefone" maxlength="30" /></label>
             <label>E-mail <input id="f-conjuge_email" type="email" maxlength="160" /></label>
           </div>
-          <label style="display:flex; gap:8px; align-items:flex-start;"><input id="f-lgpd_aceite" type="checkbox" style="width:auto; margin-top:6px;" /> <span>Consentimento LGPD (Lei nº 13.709/2018): o cliente autoriza o tratamento dos dados para diagnóstico, consultoria e planejamento no EDRAS 360°.</span></label>
+          <p class="muted" id="aviso-lgpd-adm" style="border:1px solid #fcd34d; background:#fffbeb; color:#92400e; border-radius:8px; padding:10px 12px;">Consentimento LGPD (Lei nº 13.709/2018): só a própria empresa registra o aceite, na conta dela (aba Termo &amp; Auditoria LGPD). O administrador não registra consentimento em nome do cliente neste cadastro. Registro histórico anterior, se houver, não vale como consentimento dado pelo ADM.</p>
           <div class="row" style="margin-top:12px;">
             <button type="submit">Salvar cadastro</button>
             <button type="button" class="sec" onclick="fecharForm()">Cancelar</button>
@@ -418,7 +418,8 @@
         await carregarCarteiras(); await carregarClientes();
       } catch (e) { msg.textContent = e.message; }
     }
-    function pedirSenha(texto) {
+    function pedirSenha(texto, opcoes) {
+      const permitirVazio = !!(opcoes && opcoes.permitirVazio);
       return new Promise(resolve => {
         const fundo = document.createElement('div');
         fundo.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:9999;';
@@ -432,7 +433,10 @@
         document.body.appendChild(fundo);
         const fechar = v => { fundo.remove(); resolve(v); };
         fundo.querySelector('#senha-cancelar').onclick = () => fechar(null);
-        fundo.querySelector('#senha-ok').onclick = () => fechar(fundo.querySelector('#senha-modal').value || null);
+        fundo.querySelector('#senha-ok').onclick = () => {
+          const v = fundo.querySelector('#senha-modal').value;
+          fechar(v || (permitirVazio ? '' : null));
+        };
         fundo.querySelector('#senha-modal').focus();
       });
     }
@@ -496,7 +500,6 @@
       ['usa_edras', 'usa_erp'].forEach(k => { out[k] = g(k) === '' ? null : g(k) === 'true'; });
       ['renda_mensal', 'outras_receitas_mensais', 'conjuge_renda_mensal', 'patrimonio_total_declarado'].forEach(k => { out[k] = Number(g(k) || 0); });
       out.dependentes = Number(g('dependentes') || 0);
-      out.lgpd_aceite = document.getElementById('f-lgpd_aceite').checked;
       return out;
     }
 
@@ -511,7 +514,6 @@
       ['usa_edras', 'usa_erp'].forEach(k => s(k, c[k] == null ? '' : String(c[k])));
       ['renda_mensal', 'outras_receitas_mensais', 'conjuge_renda_mensal', 'patrimonio_total_declarado'].forEach(k => s(k, c[k] ?? 0));
       s('dependentes', c.dependentes ?? 0);
-      document.getElementById('f-lgpd_aceite').checked = !!c.lgpd_aceite;
     }
 
     async function salvarCliente(ev) {
@@ -524,7 +526,16 @@
       msg.textContent = 'Salvando...'; msg.className = 'msg';
       try {
         if (clienteId) {
-          await api('/api/planejamento/clientes/' + clienteId, 'PUT', dados);
+          const senha = await pedirSenha('Salvar as alterações deste cliente? Confirme com a sua senha de administrador.');
+          if (!senha) { msg.textContent = 'Edição cancelada: senha do administrador não informada.'; msg.className = 'msg err'; return; }
+          try {
+            await api('/api/planejamento/clientes/' + clienteId, 'PUT', dados, { 'X-Confirm-Password': senha });
+          } catch (e) {
+            if (e.status === 409 && e.dados && e.dados.erro_codigo === 'cliente-duplicado'
+                && confirm(e.message + '\n\nEditar mesmo assim?')) {
+              await api('/api/planejamento/clientes/' + clienteId, 'PUT', { ...dados, confirmar_duplicado: true }, { 'X-Confirm-Password': senha });
+            } else { throw e; }
+          }
           msg.textContent = 'Cadastro atualizado.'; msg.className = 'msg ok';
         } else {
           const senha = await pedirSenha('Cadastrar este cliente sem conta? Confirme com a sua senha de administrador.');
@@ -594,12 +605,14 @@
     async function criarLoginCliente(id, nome) {
       const senhaAdm = await pedirSenha('Criar o login no EDRAS para ' + nome + '? Confirme com a sua senha de administrador.');
       if (!senhaAdm) return;
-      const definida = await pedirSenha('Senha inicial do cliente (mínimo 8 caracteres) ou deixe em branco e confirme para gerar uma senha segura para você repassar.');
+      const definida = await pedirSenha('Senha inicial do cliente (mínimo 8 caracteres) ou deixe em branco e confirme para gerar uma senha segura para você repassar. Cancelar aqui cancela a criação do login.', { permitirVazio: true });
+      if (definida === null) return; // cancelar cancela: nenhuma chamada ao servidor
       try {
         const d = await api('/api/planejamento/clientes/' + id + '/criar-login', 'POST',
           definida ? { senha_inicial: definida } : {}, { 'X-Confirm-Password': senhaAdm });
         alert('Login criado para ' + (d.usuario && d.usuario.email ? d.usuario.email : nome) + '.'
-          + (d.senha_temporaria ? '\n\nSenha temporária para repassar ao cliente (anote agora, ela não fica exposta): ' + d.senha_temporaria + '\nO cliente troca a senha no primeiro acesso.' : '\nUse a senha inicial que você definiu.'));
+          + (d.senha_temporaria ? '\n\nSenha temporária para repassar ao cliente (anote agora, ela não fica exposta): ' + d.senha_temporaria : '\nUse a senha inicial que você definiu.')
+          + '\nO cliente é obrigado a trocar a senha no primeiro acesso.');
         await carregarMapa();
         await carregarClientes();
       } catch (e) { alert(e.message); }
@@ -620,11 +633,17 @@
 
     async function excluirCliente() {
       if (!clienteId || !confirm('Excluir este cliente e todos os dados vinculados (patrimônio, investimentos, bancos, cartões, metas, documentos, seguros)?')) return;
-      await api('/api/planejamento/clientes/' + clienteId, 'DELETE');
+      const senha = await pedirSenha('Excluir este cliente? Confirme com a sua senha de administrador.');
+      if (!senha) return;
+      const msg = document.getElementById('msg-form');
+      try {
+        await api('/api/planejamento/clientes/' + clienteId, 'DELETE', null, { 'X-Confirm-Password': senha });
+      } catch (e) { msg.textContent = e.message; msg.className = 'msg err'; return; }
       clienteId = null; clienteAtual = null;
       fecharForm();
       document.getElementById('card-detalhe').style.display = 'none';
       carregarClientes();
+      carregarMapa();
     }
 
     function abrirDetalhe(detalhe) {

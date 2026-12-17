@@ -676,14 +676,17 @@ def login_saas():
     # Sem role/perfil no banco o papel é CLIENTE — nunca ADMIN nem
     # ADMIN_CLIENTE (responsável da empresa só com papel gravado).
     role = user_row.get("role") or user_row.get("perfil") or "CLIENTE"
+    # Login criado pelo ADM: troca obrigatória no primeiro acesso
+    # (mesma regra do /api/login, flag no banco).
+    troca_obrigatoria = bool(user_row.get("troca_senha_obrigatoria"))
     # Verificação em 2 etapas (mesma regra do /api/login): senha certa
     # de quem ativou NÃO cria sessão — desafio pendente pede o código.
     # Exigência vencida sem 2FA: sessão restrita à tela de ativação.
     try:
         from routes.routes_dois_fatores import decisao_apos_senha, \
             resposta_desafio
-        decisao = decisao_apos_senha(user_row, email, role, False,
-                                     "saas_login")
+        decisao = decisao_apos_senha(user_row, email, role,
+                                     troca_obrigatoria, "saas_login")
     except Exception as e:
         current_app.logger.warning(
             "Aviso ao conferir 2FA no login SaaS: %s" % e)
@@ -699,6 +702,8 @@ def login_saas():
     session["empresa_id"] = str(user_row.get("empresa_id") or "")
     session["email"] = email
     session["role"] = role
+    if troca_obrigatoria:
+        session["troca_senha_obrigatoria"] = True
     if decisao["tipo"] == "pendente":
         session["dois_fatores_pendente"] = True
         return jsonify({
@@ -713,9 +718,11 @@ def login_saas():
                 "perfil": role,
             },
             "redirect": "/seguranca",
+            "troca_obrigatoria": troca_obrigatoria,
         }), 200
     resposta = {
         "ok": True,
+        "troca_obrigatoria": troca_obrigatoria,
         "usuario": {
             "id": str(user_row.get("id")),
             "email": email,
@@ -840,7 +847,11 @@ def alterar_senha():
             if not row or not senha_atual_ok:
                 return jsonify({"ok": False, "erro": "Senha atual incorreta."}), 401
             cur.execute(
-                "UPDATE public.usuarios SET senha_hash = %s WHERE id::text = %s",
+                "ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS "
+                "troca_senha_obrigatoria BOOLEAN NOT NULL DEFAULT FALSE")
+            cur.execute(
+                "UPDATE public.usuarios SET senha_hash = %s, "
+                "troca_senha_obrigatoria = FALSE WHERE id::text = %s",
                 (generate_password_hash(senha_nova), str(ctx["usuario_id"])),
             )
             conn.commit()
@@ -854,6 +865,9 @@ def alterar_senha():
         marcar_recuperacao_usada(ctx["usuario_id"])
     except Exception:
         pass
+    limpar = current_app.config.get("LIMPAR_TROCA_SENHA_OBRIGATORIA")
+    if limpar:
+        limpar(ctx["usuario_id"])
     return jsonify({"ok": True, "mensagem": "Senha alterada com sucesso."}), 200
 
 

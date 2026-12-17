@@ -213,6 +213,11 @@ st, d = chamar("GET", "/api/lgpd/ofertas?cliente_id=1", OUTRA)
 check("GET cliente de outra empresa 403", st == 403)
 st, d = chamar("GET", "/api/lgpd/ofertas", PARCEIRO)
 check("GET parceiro 403", st == 403)
+st, d = chamar("GET", "/api/lgpd/ofertas?empresa_id=7", CONSULTOR)
+check("A3 GET consultor ofertas qualquer empresa 403", st == 403
+      and d.get("erro_codigo") == "lgpd-sem-permissao")
+st, d = chamar("GET", "/api/lgpd/ofertas?cliente_id=1", CONSULTOR)
+check("A3 GET consultor ofertas por cliente 403", st == 403)
 st, d = chamar("GET", "/api/lgpd/ofertas", SEM_CADASTRO)
 check("GET sem cadastro vinculado sem_cadastro", st == 200
       and d.get("status") == "sem_cadastro")

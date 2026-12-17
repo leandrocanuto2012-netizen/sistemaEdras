@@ -46,6 +46,9 @@ from werkzeug.security import check_password_hash, generate_password_hash
 parceiros_bp = Blueprint("parceiros", __name__)
 
 ROLES_ADM = {"ADMIN", "SUPERADMIN", "CONSULTOR"}
+# Consulta do consentimento de ofertas de outra empresa: só ADM de
+# verdade. CONSULTOR não consulta qualquer empresa (17/12/2026).
+ROLES_ADM_VERDADEIRO = {"ADMIN", "SUPERADMIN"}
 ROLES_PARCEIRO = {"PARCEIRO_PAY", "PARCEIRO_INVESTIMENTOS"}
 ROLES_EMPRESA = {"ADMIN_CLIENTE", "CLIENTE"}
 ERRO_SO_EMPRESA_OFERTAS = (
@@ -482,7 +485,7 @@ def status_consentimento_ofertas():
     empresa_sessao = str(ctx.get("empresa_id") or "")
     pedida_empresa = (request.args.get("empresa_id") or "").strip()
     pedido_cliente = (request.args.get("cliente_id") or "").strip()
-    if role not in ROLES_ADM and role not in ROLES_EMPRESA:
+    if role not in ROLES_ADM_VERDADEIRO and role not in ROLES_EMPRESA:
         return jsonify({
             "erro": "Sem permissão para consultar o consentimento "
                     "de ofertas.",

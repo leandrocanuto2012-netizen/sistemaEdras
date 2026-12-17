@@ -990,6 +990,8 @@ def desafio_verificar():
     session["empresa_id"] = usuario["empresa_id"]
     session["email"] = usuario["email"]
     session["role"] = usuario["role"]
+    if troca_obrigatoria:
+        session["troca_senha_obrigatoria"] = True
     token_acesso = None
     registrar = current_app.config.get("REGISTRAR_TOKEN")
     if registrar:
@@ -998,6 +1000,7 @@ def desafio_verificar():
             "empresa_id": usuario["empresa_id"],
             "email": usuario["email"],
             "role": usuario["role"],
+            "troca_senha_obrigatoria": troca_obrigatoria,
         })
     if not troca_obrigatoria:
         try:

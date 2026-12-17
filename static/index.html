@@ -1455,7 +1455,7 @@
 
             <!-- CLÁUSULA DE CONFORMIDADE LGPD NO RODAPÉ DO PDF -->
             <div style="border-top:1px solid var(--border); padding-top:12px; font-size:11px; color:var(--text-muted); line-height:1.5;">
-              <strong>Conformidade LGPD (Lei nº 13.709/2018):</strong> Este relatório foi gerado mediante consentimento expresso do titular/representante legal (<span id="rel-rodape-lgpd">Protocolo LGPD-EDRAS-2026-98F4A2C1</span>), utilizando dados criptografados de e-CAC, SCR BACEN, Open Finance, CERC/CIP, Livro Eletrônico e IRPF exclusivamente para fins de consultoria financeira e análise de crédito.
+              <strong>Conformidade LGPD (Lei nº 13.709/2018):</strong> <span id="rel-rodape-lgpd">Sem aceite LGPD registrado pela empresa: este relatório não afirma consentimento expresso do titular/representante legal.</span> Os dados de e-CAC, SCR BACEN, Open Finance, CERC/CIP, Livro Eletrônico e IRPF são utilizados exclusivamente para fins de consultoria financeira e análise de crédito.
             </div>
           </div>
         </div>
@@ -1647,6 +1647,10 @@
           return;
         }
         if (data.dois_fatores_pendente) {
+          if (data.troca_obrigatoria) {
+            localStorage.setItem('edras_troca_obrigatoria', '1');
+            localStorage.setItem('edras_email', email);
+          }
           window.location.href = '/seguranca';
           return;
         }
@@ -2588,17 +2592,21 @@
         badgeTopo.className = 'badge badge-green';
         badgeTopo.innerText = 'LGPD Ativo';
         document.getElementById('rel-rodape-lgpd').innerText =
-          `Protocolo ${d.protocolo} em ${new Date(d.registrado_em).toLocaleString('pt-BR')}`;
+          `Este relatório foi gerado mediante consentimento expresso do titular/representante legal (Protocolo ${d.protocolo} em ${new Date(d.registrado_em).toLocaleString('pt-BR')}).`;
       } else if (d && d.status === 'revogado') {
         statusEl.className = 'badge badge-red';
         statusEl.innerText = 'Consentimento Revogado pelo Titular';
         badgeTopo.className = 'badge badge-red';
         badgeTopo.innerText = 'LGPD Revogado';
+        document.getElementById('rel-rodape-lgpd').innerText =
+          'Aceite LGPD revogado pela empresa: este relatório não afirma consentimento expresso vigente do titular/representante legal.';
       } else {
         statusEl.className = 'badge badge-amber';
         statusEl.innerText = 'Sem aceite registrado pela empresa';
         badgeTopo.className = 'badge badge-amber';
         badgeTopo.innerText = 'LGPD Pendente';
+        document.getElementById('rel-rodape-lgpd').innerText =
+          'Sem aceite LGPD registrado pela empresa: este relatório não afirma consentimento expresso do titular/representante legal.';
       }
       aplicarPermissaoLgpd();
     }
@@ -2617,6 +2625,9 @@
         const statusEl = document.getElementById('lgpd-status-texto');
         statusEl.className = 'badge badge-amber';
         statusEl.innerText = 'Não foi possível consultar o registro';
+        const rodape = document.getElementById('rel-rodape-lgpd');
+        if (rodape) rodape.innerText =
+          'Não foi possível consultar o aceite LGPD registrado: este relatório não afirma consentimento expresso do titular/representante legal.';
         aplicarPermissaoLgpd();
       }
     }

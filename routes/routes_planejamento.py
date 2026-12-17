@@ -34,6 +34,14 @@ GET /api/planejamento/clientes-sem-conta é o mapa de oportunidades.
 Se o ADM quiser, POST /api/planejamento/clientes/<id>/criar-login
 (também com senha do ADM) cria o login a partir desse cadastro,
 reutilizando _criar_conta_cliente; sem isso, o cliente segue sem conta.
+Editar (PUT) e excluir (DELETE) o cadastro também exigem a senha do
+ADM, com duplicado 409 na edição e leitura de volta. Essas funções
+(cliente sem conta, mapa, criar login, editar/excluir) são só do ADM
+de verdade (ADMIN/SUPERADMIN): CONSULTOR não entra (17/12/2026).
+Consentimento LGPD NÃO é registrado pelo ADM no cadastro/edição:
+só a própria empresa registra, na conta dela (/api/lgpd/aceite e
+/api/lgpd/ofertas). Login criado pelo ADM nasce com troca de senha
+obrigatória no primeiro acesso (usuarios.troca_senha_obrigatoria).
 
 Autenticação: o papel usado aqui é o papel real do banco (sessão criada
 pelo /api/login). Sessão sem papel não é ADM, e o perfil escolhido na
@@ -79,6 +87,9 @@ planejamento_bp = Blueprint("planejamento", __name__)
 
 MAX_DOC_BYTES = 5 * 1024 * 1024  # 5 MB por documento anexado
 ROLES_ADM = {"ADMIN", "SUPERADMIN", "CONSULTOR"}
+# ADM de verdade: cliente sem conta/mapa/criar login/editar/excluir e
+# consulta de aceite/ofertas de outra empresa NAO sao do CONSULTOR.
+ROLES_ADM_VERDADEIRO = {"ADMIN", "SUPERADMIN"}
 TABELAS_NOVAS = [
     "clientes_consultoria", "cliente_patrimonio", "cliente_investimentos",
     "cliente_bancos", "cliente_cartoes", "cliente_metas",
@@ -121,6 +132,21 @@ def _exigir_adm():
     role = (ctx.get("role") or "").upper()
     if role not in ROLES_ADM:
         return None, (jsonify({"erro": "Acesso restrito ao administrador."}), 403)
+    return ctx, None
+
+
+def _exigir_adm_verdadeiro():
+    """(ctx, None) só para ADMIN/SUPERADMIN; CONSULTOR recebe 403.
+
+    Vale para cliente sem conta, mapa de oportunidades, criar login e
+    editar/excluir cadastro. As demais funções do consultor (cadastro
+    geral, sucessão, fiscal, leads) seguem com _exigir_adm."""
+    ctx = _ctx()
+    role = (ctx.get("role") or "").upper()
+    if role not in ROLES_ADM_VERDADEIRO:
+        return None, (jsonify({
+            "erro": "Acesso restrito ao administrador.",
+            "erro_codigo": "somente-adm"}), 403)
     return ctx, None
 
 
@@ -307,11 +333,15 @@ def _inserir_colunas_conhecidas(cur, tabela, valores, obrigatorias=()):
 
 def _criar_conta_cliente(cur, nome, email, senha, empresa_nome, cnpj=None,
                          segmento=None, pix_cpf=None, pix_consentimento=False,
-                         origem="CONTRATO"):
+                         origem="CONTRATO", troca_senha_obrigatoria=False):
     """Cria empresas + usuarios + assinatura TRIAL para um cliente novo.
 
-    Usado pela conversão do lead (ADM, senha temporária) e pela assinatura
-    do contrato (senha criada pelo próprio cliente). Nunca sobrescreve
+    Usado pela conversão do lead (ADM, senha temporária), pelo criar
+    login do ADM (senha inicial definida/gerada) e pela assinatura
+    do contrato (senha criada pelo próprio cliente). Quando a senha
+    não foi criada pelo próprio cliente (troca_senha_obrigatoria),
+    o usuário nasce com a flag e o servidor só libera o uso normal
+    depois da troca no primeiro acesso. Nunca sobrescreve
     um usuário existente: se o e-mail já tem conta, devolve
     {"criada": False, "motivo": "usuario_existente"}.
 
@@ -344,6 +374,12 @@ def _criar_conta_cliente(cur, nome, email, senha, empresa_nome, cnpj=None,
     if not senha:
         senha_temporaria = secrets.token_urlsafe(9)
         senha = senha_temporaria
+    if troca_senha_obrigatoria:
+        # Coluna criada na hora (sem migração manual), mesmo padrão
+        # das colunas de prospecção/parceiros.
+        cur.execute(
+            "ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS "
+            "troca_senha_obrigatoria BOOLEAN NOT NULL DEFAULT FALSE")
     usuario = _inserir_colunas_conhecidas(cur, "usuarios", {
         "empresa_id": empresa_id,
         "nome": nome,
@@ -352,6 +388,7 @@ def _criar_conta_cliente(cur, nome, email, senha, empresa_nome, cnpj=None,
         "perfil": "ADMIN_CLIENTE",
         "role": "ADMIN_CLIENTE",
         "ativo": True,
+        "troca_senha_obrigatoria": True if troca_senha_obrigatoria else None,
     }, obrigatorias=("email", "senha_hash"))
     usuario_id = usuario["id"]
 
@@ -397,6 +434,7 @@ def _criar_conta_cliente(cur, nome, email, senha, empresa_nome, cnpj=None,
         "assinatura": assinatura,
         "motivo_assinatura": motivo_assinatura,
         "pix": pix_info,
+        "troca_senha_obrigatoria": bool(troca_senha_obrigatoria),
     }
 
 
@@ -983,7 +1021,7 @@ CAMPOS_CLIENTE = [
     "conjuge_nome", "conjuge_documento", "conjuge_data_nascimento",
     "conjuge_profissao", "conjuge_renda_mensal", "conjuge_telefone",
     "conjuge_email", "dependentes", "patrimonio_total_declarado",
-    "observacoes", "lgpd_aceite", "status",
+    "observacoes", "status",
 ]
 CAMPOS_NUMERICOS_CLIENTE = {
     "renda_mensal", "outras_receitas_mensais", "conjuge_renda_mensal",
@@ -1266,9 +1304,9 @@ def _campos_cliente_validados(data):
     for campo in CAMPOS_CLIENTE:
         if campo not in data:
             continue
-        if campo == "lgpd_aceite":
-            saida[campo] = _bool_estrito(data, campo)
-        elif campo == "status":
+        # lgpd_aceite enviado pelo ADM é IGNORADO de propósito: o
+        # consentimento só a própria empresa registra, na conta dela.
+        if campo == "status":
             saida[campo] = texto(data, campo, max_len=20, rotulo="status") or None
         elif campo in limpo:
             saida[campo] = limpo[campo]
@@ -1345,11 +1383,12 @@ def _campos_prospeccao_validados(data):
     return saida
 
 
-def _cliente_duplicado(cur, empresa_id, campos):
+def _cliente_duplicado(cur, empresa_id, campos, excluir_id=None):
     """Cliente já cadastrado na mesma empresa com mesmo documento ou
     e-mail (documento comparado só pelos dígitos). Retorna (linha, campo)
     ou (None, None). Serializa cadastros paralelos do mesmo documento/
-    e-mail com advisory lock da transação."""
+    e-mail com advisory lock da transação. Na edição, excluir_id é o
+    próprio cadastro (ele não é duplicado dele mesmo)."""
     documento = re.sub(r"\D", "", campos.get("documento") or "")
     email = (campos.get("email") or "").strip().lower()
     if documento:
@@ -1358,8 +1397,9 @@ def _cliente_duplicado(cur, empresa_id, campos):
         cur.execute(
             "SELECT id, nome FROM public.clientes_consultoria "
             "WHERE empresa_id::text = %s AND documento IS NOT NULL "
-            "AND regexp_replace(documento, '\\D', '', 'g') = %s LIMIT 1",
-            (empresa_id, documento))
+            "AND regexp_replace(documento, '\\D', '', 'g') = %s "
+            "AND (%s::bigint IS NULL OR id <> %s::bigint) LIMIT 1",
+            (empresa_id, documento, excluir_id, excluir_id))
         row = cur.fetchone()
         if row:
             return row, "documento"
@@ -1368,8 +1408,9 @@ def _cliente_duplicado(cur, empresa_id, campos):
                     (f"cliente-sem-conta:{empresa_id}:email:{email}",))
         cur.execute(
             "SELECT id, nome FROM public.clientes_consultoria "
-            "WHERE empresa_id::text = %s AND LOWER(email) = %s LIMIT 1",
-            (empresa_id, email))
+            "WHERE empresa_id::text = %s AND LOWER(email) = %s "
+            "AND (%s::bigint IS NULL OR id <> %s::bigint) LIMIT 1",
+            (empresa_id, email, excluir_id, excluir_id))
         row = cur.fetchone()
         if row:
             return row, "email"
@@ -1384,7 +1425,7 @@ def listar_clientes_sem_conta():
     (cadastro manual do ADM; inclui cadastros manuais antigos, que nunca
     tiveram login). Só ADM. Filtros: busca, cidade, segmento, interesse,
     origem, status, usa_edras/usa_erp (sim|nao|sem)."""
-    _, erro = _exigir_adm()
+    _, erro = _exigir_adm_verdadeiro()
     if erro:
         return erro
     try:
@@ -1489,7 +1530,7 @@ def criar_cliente():
     """Cadastra cliente SEM conta (prospecção de crédito), só ADM e com
     confirmação da senha do ADM (X-Confirm-Password). Grava só em
     clientes_consultoria: nenhum usuario/login/senha é criado aqui."""
-    ctx, erro = _exigir_adm()
+    ctx, erro = _exigir_adm_verdadeiro()
     if erro:
         return erro
     try:
@@ -1528,10 +1569,11 @@ def criar_cliente():
                     "campo": campo_dup,
                     "cliente_id": existente.get("id"),
                 }), 409
-            colunas = ["empresa_id", "criado_por", "lgpd_aceite_em", "sem_conta"]
-            valores = [empresa_id, ctx.get("email"),
-                       datetime.utcnow() if campos.get("lgpd_aceite") else None,
-                       True]
+            # Sem lgpd_aceite/lgpd_aceite_em: o ADM não registra
+            # consentimento em nome do cliente (só a empresa, na
+            # conta dela). Dado histórico antigo não é apagado.
+            colunas = ["empresa_id", "criado_por", "sem_conta"]
+            valores = [empresa_id, ctx.get("email"), True]
             for campo in CAMPOS_CLIENTE + CAMPOS_PROSPECCAO:
                 if campo not in campos:
                     continue
@@ -1578,8 +1620,9 @@ def criar_login_cliente(cliente_id):
     Exige senha do ADM (X-Confirm-Password). A senha inicial do cliente
     é definida pelo ADM (senha_inicial, mínimo 8) ou gerada de forma
     segura e devolvida uma única vez nesta resposta para o ADM repassar
-    — nunca é padrão fixo nem fica exposta em tela pública."""
-    ctx, erro = _exigir_adm()
+    — nunca é padrão fixo nem fica exposta em tela pública. O login
+    nasce com troca de senha obrigatória no primeiro acesso."""
+    ctx, erro = _exigir_adm_verdadeiro()
     if erro:
         return erro
     try:
@@ -1646,7 +1689,8 @@ def criar_login_cliente(cliente_id):
                 or cliente.get("nome"),
                 cnpj=documento if len(documento) == 14 else None,
                 segmento=cliente.get("segmento"),
-                origem="CLIENTE_SEM_CONTA")
+                origem="CLIENTE_SEM_CONTA",
+                troca_senha_obrigatoria=True)
             if not conta.get("criada"):
                 conn.rollback()
                 if conta.get("motivo") == "usuario_existente":
@@ -1692,6 +1736,7 @@ def criar_login_cliente(cliente_id):
             # Só quando gerada aqui: o ADM repassa e o cliente troca no
             # primeiro acesso. Senha definida pelo ADM não volta.
             "senha_temporaria": conta.get("senha_temporaria"),
+            "troca_senha_obrigatoria": True,
         }), 201
     except Exception as e:
         current_app.logger.warning("criar login cliente %s: %s",
@@ -1731,7 +1776,12 @@ def detalhe_cliente(cliente_id):
 @planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>", methods=["PUT", "OPTIONS"])
 @login_required_api
 def atualizar_cliente(cliente_id):
-    _, erro = _exigir_adm()
+    """Edita o cadastro: só ADM de verdade, com a senha do ADM
+    (X-Confirm-Password, igual ao cadastro), duplicado de documento/
+    e-mail 409 (excluindo o próprio; confirmar_duplicado libera, igual
+    ao cadastro) e leitura de volta antes de confirmar. Consentimento
+    LGPD não é gravado aqui: só a própria empresa registra."""
+    ctx, erro = _exigir_adm_verdadeiro()
     if erro:
         return erro
     try:
@@ -1743,15 +1793,33 @@ def atualizar_cliente(cliente_id):
         return jsonify(corpo), status
     if "nome" in campos and len(campos.get("nome") or "") < 2:
         return jsonify({"erro": "Informe o nome do cliente.", "campo": "nome"}), 400
+    confirmar_duplicado = data.get("confirmar_duplicado") is True
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
             if not ok:
                 return jsonify({"erro": msg}), 503
+            erro_senha = _confirmar_senha_adm(cur, ctx)
+            if erro_senha:
+                return erro_senha
             _garantir_prospeccao(cur)
             empresa_id = _resolver_empresa_id(cur)
             if not _cliente_pertence(cur, empresa_id, cliente_id):
                 return jsonify({"erro": "Cliente não encontrado."}), 404
+            existente, campo_dup = _cliente_duplicado(
+                cur, empresa_id, campos, excluir_id=cliente_id)
+            if existente and not confirmar_duplicado:
+                conn.rollback()
+                rotulo = "documento (CPF/CNPJ)" if campo_dup == "documento" else "e-mail"
+                return jsonify({
+                    "erro": f"Já existe outro cliente cadastrado com este "
+                            f"{rotulo}: {existente.get('nome') or ''} "
+                            f"(cadastro {existente.get('id')}). Nada foi "
+                            "gravado; confirme se quer editar mesmo assim.",
+                    "erro_codigo": "cliente-duplicado",
+                    "campo": campo_dup,
+                    "cliente_id": existente.get("id"),
+                }), 409
             sets, valores = [], []
             for campo in CAMPOS_CLIENTE + CAMPOS_PROSPECCAO:
                 if campo not in campos:
@@ -1767,16 +1835,36 @@ def atualizar_cliente(cliente_id):
                 " WHERE id = %s AND empresa_id::text = %s",
                 valores,
             )
+            # Leitura de volta: só confirma com a linha gravada.
+            cur.execute(
+                "SELECT id, nome, documento, email, sem_conta "
+                "FROM public.clientes_consultoria "
+                "WHERE id = %s AND empresa_id::text = %s",
+                (cliente_id, empresa_id))
+            gravado = cur.fetchone()
+            if not gravado:
+                conn.rollback()
+                return jsonify({
+                    "erro": "Não foi possível confirmar a edição. "
+                            "Tente novamente.",
+                    "erro_codigo": "edicao-nao-confirmada"}), 500
             conn.commit()
-        return jsonify({"ok": True}), 200
+        return jsonify({"ok": True, "cliente": _s(dict(gravado))}), 200
     except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+        current_app.logger.warning("editar cliente %s: %s", cliente_id, e)
+        return jsonify({
+            "erro": "Não foi possível editar o cliente agora. Confira a "
+                    "conexão e tente novamente.",
+            "erro_codigo": "falha-conexao"}), 500
 
 
 @planejamento_bp.route("/api/planejamento/clientes/<int:cliente_id>", methods=["DELETE", "OPTIONS"])
 @login_required_api
 def excluir_cliente(cliente_id):
-    _, erro = _exigir_adm()
+    """Exclui o cadastro: só ADM de verdade, com a senha do ADM
+    (X-Confirm-Password) e leitura de volta (o cadastro tem de ter
+    sumido) antes de confirmar."""
+    ctx, erro = _exigir_adm_verdadeiro()
     if erro:
         return erro
     try:
@@ -1784,16 +1872,36 @@ def excluir_cliente(cliente_id):
             ok, msg = _tabelas_ok(cur)
             if not ok:
                 return jsonify({"erro": msg}), 503
+            erro_senha = _confirmar_senha_adm(cur, ctx)
+            if erro_senha:
+                return erro_senha
             empresa_id = _resolver_empresa_id(cur)
+            if not _cliente_pertence(cur, empresa_id, cliente_id):
+                return jsonify({"erro": "Cliente não encontrado."}), 404
             cur.execute(
                 "DELETE FROM public.clientes_consultoria "
                 "WHERE id = %s AND empresa_id::text = %s",
                 (cliente_id, empresa_id),
             )
+            # Leitura de volta: só confirma se sumiu de verdade.
+            cur.execute(
+                "SELECT id FROM public.clientes_consultoria "
+                "WHERE id = %s AND empresa_id::text = %s",
+                (cliente_id, empresa_id))
+            if cur.fetchone():
+                conn.rollback()
+                return jsonify({
+                    "erro": "Não foi possível confirmar a exclusão. "
+                            "Tente novamente.",
+                    "erro_codigo": "exclusao-nao-confirmada"}), 500
             conn.commit()
-        return jsonify({"ok": True}), 200
+        return jsonify({"ok": True, "excluido": cliente_id}), 200
     except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+        current_app.logger.warning("excluir cliente %s: %s", cliente_id, e)
+        return jsonify({
+            "erro": "Não foi possível excluir o cliente agora. Confira "
+                    "a conexão e tente novamente.",
+            "erro_codigo": "falha-conexao"}), 500
 
 
 # --- Sub-recursos do cadastro (patrimônio, investimentos, bancos, cartões, metas, seguros)
@@ -2823,6 +2931,11 @@ def converter_lead(lead_id):
                 else:
                     valores.append(cliente[campo])
                 placeholders.append("%s")
+            # lgpd_aceite aqui vem do aceite que a PRÓPRIA pessoa deu
+            # no formulário do site (leads_site.lgpd_aceite), não de
+            # registro feito pelo ADM na conversão.
+            if "lgpd_aceite" in colunas_vivas:
+                colunas.append("lgpd_aceite"); placeholders.append("TRUE")
             if "lgpd_aceite_em" in colunas_vivas:
                 colunas.append("lgpd_aceite_em"); placeholders.append("now()")
             if "criado_por" in colunas_vivas:
@@ -2902,6 +3015,7 @@ def converter_lead(lead_id):
                         cnpj=doc_convertido if len(doc_convertido) == 14 else None,
                         segmento=lead["segmento"],
                         origem="CONVERSAO_LEAD",
+                        troca_senha_obrigatoria=True,
                     )
             except Exception as e:
                 current_app.logger.warning("lead %s: conta nao criada: %s", lead_id, e)

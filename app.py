@@ -202,6 +202,8 @@ def extrair_contexto_usuario():
             "email": session.get("email"),
             # Sessão sem papel NUNCA é ADMIN (o padrão antigo era ADMIN).
             "role": session.get("role") or "CLIENTE",
+            "troca_senha_obrigatoria": bool(
+                session.get("troca_senha_obrigatoria")),
         }
 
     auth_header = request.headers.get("Authorization", "")
@@ -230,6 +232,41 @@ def _sessao_restrita_2fa_bloqueia():
     return not request.path.startswith(ROTAS_SESSAO_RESTRITA_2FA)
 
 
+# Troca de senha obrigatória no primeiro acesso (login criado pelo
+# ADM ou senha temporária de recuperação): enquanto a flag estiver
+# ativa na sessão/token, o servidor recusa o uso normal (403) e só
+# libera a própria troca, o logout e a ativação do 2FA exigido.
+ROTAS_TROCA_SENHA_OBRIGATORIA = (
+    "/api/recuperacao/trocar-senha", "/api/saas/alterar-senha",
+    "/api/logout", "/api/saas/logout", "/api/seguranca/",
+)
+
+
+def _troca_senha_obrigatoria_bloqueia(ctx):
+    if not (ctx or {}).get("troca_senha_obrigatoria"):
+        return False
+    return not request.path.startswith(ROTAS_TROCA_SENHA_OBRIGATORIA)
+
+
+def _resposta_troca_senha_obrigatoria():
+    return jsonify({
+        "erro": "Troque a senha inicial no primeiro acesso para "
+                "continuar.",
+        "erro_codigo": "troca-senha-obrigatoria",
+        "troca_obrigatoria": True,
+        "status": 403,
+    }), 403
+
+
+def limpar_troca_senha_obrigatoria(usuario_id):
+    """Senha trocada: limpa a flag da sessão atual e dos tokens do
+    usuário (a flag do banco é limpa pela rota de troca)."""
+    session.pop("troca_senha_obrigatoria", None)
+    for ctx_token in TOKENS_ATIVOS.values():
+        if str(ctx_token.get("usuario_id") or "") == str(usuario_id):
+            ctx_token["troca_senha_obrigatoria"] = False
+
+
 def _resposta_sessao_restrita_2fa():
     return jsonify({
         "erro": "Sua empresa exige a verificação em 2 etapas. "
@@ -250,6 +287,8 @@ def login_required_api(fn):
             return jsonify({"erro": "Não autenticado", "status": 401}), 401
         if _sessao_restrita_2fa_bloqueia():
             return _resposta_sessao_restrita_2fa()
+        if _troca_senha_obrigatoria_bloqueia(ctx):
+            return _resposta_troca_senha_obrigatoria()
         request.usuario_ctx = ctx
         return fn(*args, **kwargs)
     return wrapper
@@ -272,6 +311,8 @@ def admin_required_api(fn):
             return jsonify({"erro": "Acesso restrito ao administrador.", "status": 403}), 403
         if _sessao_restrita_2fa_bloqueia():
             return _resposta_sessao_restrita_2fa()
+        if _troca_senha_obrigatoria_bloqueia(ctx):
+            return _resposta_troca_senha_obrigatoria()
         request.usuario_ctx = ctx
         return fn(*args, **kwargs)
     return wrapper
@@ -287,6 +328,7 @@ app.config["LOGIN_REQUIRED_API"] = login_required_api
 app.config["ADMIN_REQUIRED_API"] = admin_required_api
 app.config["GET_DB"] = get_db
 app.config["REGISTRAR_TOKEN"] = registrar_token
+app.config["LIMPAR_TROCA_SENHA_OBRIGATORIA"] = limpar_troca_senha_obrigatoria
 
 
 @app.route("/")
@@ -392,6 +434,8 @@ def pwa_icone(tamanho):
 
 @app.route("/api/termo-adesao/aceite", methods=["POST"])
 def termo_adesao_aceite():
+    if session.get("troca_senha_obrigatoria"):
+        return _resposta_troca_senha_obrigatoria()
     # Aceite registrado por usuário logado (quem/quando/versão).
     # Sem login, 401 — o aceite local do aparelho sincroniza após o login.
     if not session.get("usuario_id") and not session.get("email"):
@@ -529,7 +573,11 @@ def api_login():
     # Quem lembrou a senha entra normal e as temporárias pendentes são
     # canceladas. Erro genérico igual nos dois casos (não revela nada).
     # Import preguiçoso: sem o blueprint, o login segue como antes.
-    troca_obrigatoria = False
+    # Login criado pelo ADM (ou conversão de lead) nasce com a flag
+    # no banco: a senha inicial/temporária tem de ser trocada no
+    # primeiro acesso, com o servidor recusando o uso normal até lá.
+    troca_obrigatoria = bool(
+        senha_ok and user_row.get("troca_senha_obrigatoria"))
     if senha_ok:
         pass  # temporárias só cancelam depois da 2ª etapa (se houver)
     else:
@@ -579,6 +627,8 @@ def api_login():
     session["empresa_id"] = empresa_id
     session["email"] = email
     session["role"] = role
+    if troca_obrigatoria:
+        session["troca_senha_obrigatoria"] = True
 
     if decisao["tipo"] == "pendente":
         session["dois_fatores_pendente"] = True
@@ -603,6 +653,7 @@ def api_login():
         "empresa_id": empresa_id,
         "email": email,
         "role": role,
+        "troca_senha_obrigatoria": troca_obrigatoria,
     })
 
     resposta = {

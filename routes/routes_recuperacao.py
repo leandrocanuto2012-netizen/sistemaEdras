@@ -352,11 +352,12 @@ def trocar_senha_recuperacao():
         return jsonify({"ok": True}), 200
 
     ctx = _ctx()
+    usuario_id_txt = str(ctx.get("usuario_id") or "").strip()
     try:
-        usuario_id = int(str(ctx.get("usuario_id") or "0"))
+        usuario_id = int(usuario_id_txt or "0")
     except (TypeError, ValueError):
         usuario_id = 0
-    if not usuario_id:
+    if not usuario_id_txt:
         return jsonify({"ok": False, "erro": "Não autenticado."}), 401
 
     try:
@@ -379,18 +380,32 @@ def trocar_senha_recuperacao():
                 "AND usado_em IS NULL AND expira_em > now() LIMIT 1",
                 (usuario_id,),
             )
-            pedido = cur.fetchone()
-            if not pedido:
+            pedido = cur.fetchone() if usuario_id else None
+            # Primeiro acesso do login criado pelo ADM: a flag no
+            # usuário também autoriza (e exige) esta troca, mesmo sem
+            # pedido de recuperação.
+            cur.execute(
+                "ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS "
+                "troca_senha_obrigatoria BOOLEAN NOT NULL DEFAULT FALSE")
+            cur.execute(
+                "SELECT troca_senha_obrigatoria FROM public.usuarios "
+                "WHERE id::text = %s LIMIT 1", (usuario_id_txt,))
+            linha = cur.fetchone()
+            primeiro_acesso = bool(
+                linha and linha.get("troca_senha_obrigatoria"))
+            if not pedido and not primeiro_acesso:
                 return jsonify({"ok": False, "erro": "Nenhuma troca de senha obrigatória pendente."}), 400
             cur.execute(
-                "UPDATE public.usuarios SET senha_hash = %s WHERE id = %s",
-                (generate_password_hash(senha_nova), usuario_id),
+                "UPDATE public.usuarios SET senha_hash = %s, "
+                "troca_senha_obrigatoria = FALSE WHERE id::text = %s",
+                (generate_password_hash(senha_nova), usuario_id_txt),
             )
-            cur.execute(
-                "UPDATE public.recuperacao_senha "
-                "SET status = 'USADO', usado_em = now() WHERE id = %s",
-                (pedido["id"],),
-            )
+            if pedido:
+                cur.execute(
+                    "UPDATE public.recuperacao_senha "
+                    "SET status = 'USADO', usado_em = now() WHERE id = %s",
+                    (pedido["id"],),
+                )
             conn.commit()
     except RuntimeError:
         return jsonify({"ok": False, "erro": "Banco de dados indisponível."}), 503
@@ -398,6 +413,9 @@ def trocar_senha_recuperacao():
         current_app.logger.warning(f"recuperacao: trocar-senha falhou: {e}")
         return jsonify({"ok": False, "erro": "Não foi possível trocar a senha."}), 500
 
+    limpar = current_app.config.get("LIMPAR_TROCA_SENHA_OBRIGATORIA")
+    if limpar:
+        limpar(usuario_id_txt)
     return jsonify({"ok": True, "mensagem": "Senha alterada com sucesso."}), 200
 
 
