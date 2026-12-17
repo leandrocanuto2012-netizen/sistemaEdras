@@ -95,8 +95,10 @@ class CurFake:
                           if c["id"] == params[0]
                           and str(c.get("empresa_id")) == str(params[1])]
         elif "SELECT c.id" in s and "clientes_consultoria c" in s:
+            # Master consolidado: sem param = todas as empresas.
             self._rows = [dict(c) for c in ESTADO["clientes"]
-                          if str(c.get("empresa_id")) == str(params[0])
+                          if (not params
+                              or str(c.get("empresa_id")) == str(params[0]))
                           and c.get("sem_conta")]
         elif s.startswith("SELECT id FROM public.clientes_consultoria"):
             self._rows = [{"id": c["id"]} for c in ESTADO["clientes"]
@@ -124,6 +126,13 @@ class CurFake:
                 if c["id"] == params[-2]:
                     for campo, valor in zip(campos, params):
                         c[campo] = valor
+        elif s.startswith("SELECT empresa_id::text AS empresa_id "
+                          "FROM public.clientes_consultoria"):
+            self._rows = [{"empresa_id": str(c.get("empresa_id"))}
+                          for c in ESTADO["clientes"]
+                          if c["id"] == params[0]]
+        elif "FROM public.empresas" in s:
+            self._rows = [{"id": "1", "nome": "Empresa Teste"}]
         elif "SELECT id, nome, documento, email, sem_conta" in s:
             self._rows = [dict(c) for c in ESTADO["clientes"]
                           if c["id"] == params[0]]

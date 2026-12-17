@@ -189,6 +189,57 @@ def _empresa_id(ctx):
     return str(ctx.get("empresa_id") or "")
 
 
+def _eh_master(ctx):
+    """Master = SUPERADMIN: enxerga parceiros/clientes de todas as
+    empresas. ADMIN/CONSULTOR seguem no escopo da empresa da sessão."""
+    return (ctx.get("role") or "").upper() == "SUPERADMIN"
+
+
+def _empresa_pedida(data=None):
+    emp = request.args.get("empresa_id")
+    if not emp and isinstance(data, dict):
+        emp = data.get("empresa_id")
+    emp = str(emp).strip() if emp else ""
+    return emp or None
+
+
+def _escopo_leitura(ctx):
+    """empresa_id p/ filtrar, ou None = todas (só master sem pedido).
+    Master sem empresa na sessão NÃO volta lista vazia nem cai numa
+    empresa qualquer: vê o consolidado."""
+    if _eh_master(ctx):
+        return _empresa_pedida()
+    return _empresa_id(ctx)
+
+
+def _empresas_para_seletor(cur):
+    try:
+        cur.execute("SELECT to_regclass('public.empresas') AS exists")
+        row = cur.fetchone()
+        if not row or not (row.get("exists") or row.get("reg")):
+            return []
+        cur.execute("SELECT id::text AS id, nome FROM public.empresas "
+                    "ORDER BY nome ASC")
+        return [{"id": str(r["id"]), "nome": r.get("nome") or str(r["id"])}
+                for r in cur.fetchall()]
+    except Exception:
+        return []
+
+
+def _empresa_do_parceiro(cur, ctx, parceiro_id):
+    """Empresa dona do parceiro: master alcança qualquer um; os
+    demais só o da empresa da sessão (outro = não encontrado)."""
+    if _eh_master(ctx):
+        cur.execute("SELECT empresa_id FROM public.parceiros_edras "
+                    "WHERE id=%s", (parceiro_id,))
+    else:
+        cur.execute("SELECT empresa_id FROM public.parceiros_edras "
+                    "WHERE id=%s AND empresa_id=%s",
+                    (parceiro_id, _empresa_id(ctx)))
+    row = cur.fetchone()
+    return str(row["empresa_id"]) if row else None
+
+
 def _ids_validos(valores):
     return [int(v) for v in (valores or []) if str(v).isdigit()][:500]
 
@@ -216,6 +267,28 @@ def parceiros():
             _garantir_tabelas(cur)
             if request.method == "POST":
                 data = request.get_json(silent=True) or {}
+                if _eh_master(ctx):
+                    # Parceiro nasce numa empresa: a pedida, a da
+                    # sessão ou a dos clientes escolhidos (todos da
+                    # mesma empresa). Sem nenhuma, pede a escolha —
+                    # nunca lista vazia nem empresa chutada.
+                    empresa_id = _empresa_pedida(data) or empresa_id
+                    if not empresa_id:
+                        ids_tmp = _ids_validos(data.get("cliente_ids"))
+                        if ids_tmp:
+                            cur.execute(
+                                "SELECT DISTINCT empresa_id::text AS e "
+                                "FROM public.clientes_consultoria "
+                                "WHERE id = ANY(%s)", (ids_tmp,))
+                            donas = [r["e"] for r in cur.fetchall()]
+                            if len(donas) == 1:
+                                empresa_id = donas[0]
+                    if not empresa_id:
+                        return jsonify({
+                            "erro": "Selecione a empresa do parceiro "
+                                    "(ou escolha clientes de uma só "
+                                    "empresa para a carteira).",
+                            "erro_codigo": "empresa-obrigatoria"}), 400
                 tipo = str(data.get("tipo") or "").strip().upper()
                 if tipo not in ("PAY", "INVESTIMENTOS"):
                     return jsonify({"erro": "Escolha o tipo: Pay ou Investimentos."}), 400
@@ -270,7 +343,15 @@ def parceiros():
                 if senha_temporaria:
                     saida["senha_temporaria"] = senha_temporaria
                 return jsonify(saida), 201
-            # GET: lista + monitoramento + clientes com LGPD para escolher
+            # GET: lista + monitoramento + clientes com LGPD para
+            # escolher. Master sem empresa pedida vê TODAS as empresas
+            # (consolidado, com a empresa em cada linha); os demais
+            # seguem no escopo da sessão.
+            escopo = _escopo_leitura(ctx)
+            empresas = _empresas_para_seletor(cur) if _eh_master(ctx) else []
+            nomes = {e["id"]: e["nome"] for e in empresas}
+            filtro_p = "" if escopo is None else "WHERE p.empresa_id=%s "
+            params_p = () if escopo is None else (escopo,)
             cur.execute(
                 "SELECT p.*, "
                 "(SELECT COUNT(*) FROM public.parceiro_clientes pc "
@@ -279,18 +360,43 @@ def parceiros():
                 " WHERE po.parceiro_id=p.id) AS total_ofertas, "
                 "(SELECT MAX(po.criado_em) FROM public.parceiro_ofertas po "
                 " WHERE po.parceiro_id=p.id) AS ultima_oferta_em "
-                "FROM public.parceiros_edras p WHERE p.empresa_id=%s "
-                "ORDER BY p.tipo, p.nome", (empresa_id,))
+                "FROM public.parceiros_edras p " + filtro_p +
+                "ORDER BY p.tipo, p.nome", params_p)
             lista = [dict(r) for r in cur.fetchall()]
+            for parceiro in lista:
+                parceiro["empresa_nome"] = nomes.get(
+                    str(parceiro.get("empresa_id") or ""))
+            filtro_c = "" if escopo is None else "WHERE empresa_id::text=%s "
             cur.execute(
-                "SELECT id, nome, aceita_ofertas_lgpd, ofertas_lgpd_protocolo, "
-                "ofertas_lgpd_registrado_em, ofertas_lgpd_registrado_por, "
-                "ofertas_lgpd_revogado_em FROM public.clientes_consultoria "
-                "WHERE empresa_id::text=%s ORDER BY nome ASC LIMIT 500", (empresa_id,))
+                "SELECT id, empresa_id, nome, aceita_ofertas_lgpd, "
+                "ofertas_lgpd_protocolo, ofertas_lgpd_registrado_em, "
+                "ofertas_lgpd_registrado_por, ofertas_lgpd_revogado_em "
+                "FROM public.clientes_consultoria " + filtro_c +
+                "ORDER BY nome ASC", params_p)
             clientes = [dict(r) for r in cur.fetchall()]
+            for cliente in clientes:
+                cliente["empresa_nome"] = nomes.get(
+                    str(cliente.get("empresa_id") or ""))
+            try:
+                limite = max(1, min(int(request.args.get("limite")
+                                        or 500), 1000))
+            except (TypeError, ValueError):
+                limite = 500
+            try:
+                offset = max(0, int(request.args.get("offset") or 0))
+            except (TypeError, ValueError):
+                offset = 0
             conn.commit()
-            return jsonify({"ok": True, "parceiros": _s(lista),
-                            "clientes": _s(clientes)}), 200
+            return jsonify({
+                "ok": True, "parceiros": _s(lista),
+                "total_parceiros": len(lista),
+                "clientes": _s(clientes[offset:offset + limite]),
+                "total_clientes": len(clientes),
+                "exibidos_clientes": len(clientes[offset:offset + limite]),
+                "limite": limite, "offset": offset,
+                "tem_mais_clientes": offset + limite < len(clientes),
+                "escopo": "todas" if escopo is None else escopo,
+                "empresas": empresas}), 200
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
 
@@ -311,10 +417,13 @@ def liberar_carteira(parceiro_id):
             erro_senha = _confirmar_senha_adm(cur, ctx)
             if erro_senha:
                 return erro_senha
+            empresa_dona = _empresa_do_parceiro(cur, ctx, parceiro_id)
+            if empresa_dona is None:
+                return jsonify({"erro": "Parceiro não encontrado."}), 404
             cur.execute(
                 "UPDATE public.parceiros_edras SET carteira_liberada=%s "
                 "WHERE id=%s AND empresa_id=%s RETURNING id",
-                (liberar, parceiro_id, _empresa_id(ctx)))
+                (liberar, parceiro_id, empresa_dona))
             if not cur.fetchone():
                 return jsonify({"erro": "Parceiro não encontrado."}), 404
             _auditar(cur, parceiro_id,
@@ -343,10 +452,13 @@ def ativar_parceiro(parceiro_id):
             erro_senha = _confirmar_senha_adm(cur, ctx)
             if erro_senha:
                 return erro_senha
+            empresa_dona = _empresa_do_parceiro(cur, ctx, parceiro_id)
+            if empresa_dona is None:
+                return jsonify({"erro": "Parceiro não encontrado."}), 404
             cur.execute(
                 "UPDATE public.parceiros_edras SET ativo=%s "
                 "WHERE id=%s AND empresa_id=%s RETURNING usuario_id",
-                (ativo, parceiro_id, _empresa_id(ctx)))
+                (ativo, parceiro_id, empresa_dona))
             row = cur.fetchone()
             if not row:
                 return jsonify({"erro": "Parceiro não encontrado."}), 404
@@ -372,16 +484,15 @@ def trocar_carteira(parceiro_id):
         return erro
     data = request.get_json(silent=True) or {}
     ids = _ids_validos(data.get("cliente_ids"))
-    empresa_id = _empresa_id(ctx)
+    empresa_id = _empresa_id(ctx)  # refinado p/ a empresa dona abaixo
     try:
         with get_db() as conn, conn.cursor() as cur:
             _garantir_tabelas(cur)
             erro_senha = _confirmar_senha_adm(cur, ctx)
             if erro_senha:
                 return erro_senha
-            cur.execute("SELECT id FROM public.parceiros_edras "
-                        "WHERE id=%s AND empresa_id=%s", (parceiro_id, empresa_id))
-            if not cur.fetchone():
+            empresa_id = _empresa_do_parceiro(cur, ctx, parceiro_id)
+            if empresa_id is None:
                 return jsonify({"erro": "Parceiro não encontrado."}), 404
             validos = _clientes_lgpd(cur, empresa_id, ids)
             if len(validos) != len(ids):

@@ -336,6 +336,8 @@
         if (!r.ok) throw new Error('carteira indisponível');
         const d = await r.json();
         empresas = Array.isArray(d) ? d : (d.empresas || []);
+        window.__carteiraTotalEmpresas = Array.isArray(d) ? d.length : (d.total_empresas ?? empresas.length);
+        window.__carteiraTemMais = !Array.isArray(d) && d.tem_mais === true;
       } catch (e) {
         empresas = [];
       }
@@ -365,7 +367,7 @@
           : '<option value="">Nenhuma empresa cadastrada</option>';
         if (atualKb) selKb.value = atualKb;
       }
-      document.getElementById('total-empresas').textContent = empresas.length;
+      document.getElementById('total-empresas').textContent = (window.__carteiraTotalEmpresas != null ? window.__carteiraTotalEmpresas : empresas.length) + ((window.__carteiraTemMais) ? ' (mostrando ' + empresas.length + ')' : '');
       document.getElementById('total-faturamento').textContent = formatarBRL(empresas.reduce((a, e) => a + (Number(e.faturamento_mensal) || 0), 0));
       document.getElementById('total-potencial').textContent = formatarBRL(empresas.reduce((a, e) => a + (Number(e.potencial_receita_edras) || 0), 0));
 

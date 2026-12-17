@@ -1829,12 +1829,12 @@
         const r=await apiFetch('/api/parceiros'); const d=await r.json();
         if(!r.ok) throw new Error(d.erro||'indisponível');
         box.innerHTML=(d.clientes||[]).map(c=>`<label style="display:flex;gap:8px;align-items:center;padding:3px 0;">
-          <input type="checkbox" class="parc-cliente-check" value="${c.id}" ${c.aceita_ofertas_lgpd?'':'disabled'} />
-          <span>${escParc(c.nome)} ${c.aceita_ofertas_lgpd?'<span class="badge badge-green">LGPD ofertas</span>':'<span class="badge badge-red">sem consentimento</span>'}</span>
+          <input type="checkbox" class="parc-cliente-check" value="${c.id}" data-empresa="${escParc(c.empresa_id||'')}" ${c.aceita_ofertas_lgpd?'':'disabled'} />
+          <span>${escParc(c.nome)}${c.empresa_nome?(' · '+escParc(c.empresa_nome)):''} ${c.aceita_ofertas_lgpd?'<span class="badge badge-green">LGPD ofertas</span>':'<span class="badge badge-red">sem consentimento</span>'}</span>
           <span style="color:var(--text-muted); font-size:12px;">somente leitura${c.ofertas_lgpd_protocolo?(' · protocolo '+escParc(c.ofertas_lgpd_protocolo)):''}</span>
         </label>`).join('') || 'Nenhum cliente cadastrado.';
         lista.innerHTML=(d.parceiros||[]).map(p=>`<div style="border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:8px;">
-          <strong>[${escParc(p.tipo)}] ${escParc(p.nome)}</strong> ${escParc(p.instituicao||'')} — ${p.ativo?'ativo':'desativado'} · carteira ${p.carteira_liberada?'liberada':'fechada'} · ${p.total_clientes} cliente(s) · acessos ${p.total_acessos} · ofertas/indicações ${p.total_ofertas}
+          <strong>[${escParc(p.tipo)}] ${escParc(p.nome)}</strong>${p.empresa_nome?(' · '+escParc(p.empresa_nome)):''} ${escParc(p.instituicao||'')} — ${p.ativo?'ativo':'desativado'} · carteira ${p.carteira_liberada?'liberada':'fechada'} · ${p.total_clientes} cliente(s) · acessos ${p.total_acessos} · ofertas/indicações ${p.total_ofertas}
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
             <button class="btn-outline" onclick="liberarCarteiraParceiro(${p.id}, ${p.carteira_liberada?'false':'true'})">${p.carteira_liberada?'Fechar carteira':'Liberar compra da carteira'}</button>
             <button class="btn-outline" onclick="ativarParceiro(${p.id}, ${p.ativo?'false':'true'})">${p.ativo?'Desativar acesso':'Ativar acesso'}</button>
@@ -1843,10 +1843,13 @@
     }
     async function criarParceiro(){
       const msg=document.getElementById('parc-msg');
-      const ids=[...document.querySelectorAll('.parc-cliente-check:checked')].map(x=>Number(x.value));
+      const marcados=[...document.querySelectorAll('.parc-cliente-check:checked')];
+      const ids=marcados.map(x=>Number(x.value));
+      const empresasSel=[...new Set(marcados.map(x=>x.dataset.empresa).filter(Boolean))];
+      if(empresasSel.length>1){ msg.innerText='Escolha clientes de uma só empresa para a carteira do parceiro.'; return; }
       const corpo={tipo:document.getElementById('parc-tipo').value,nome:document.getElementById('parc-nome').value,
         instituicao:document.getElementById('parc-instituicao').value,produto:document.getElementById('parc-produto').value,
-        email:document.getElementById('parc-email').value,senha:document.getElementById('parc-senha').value,cliente_ids:ids};
+        email:document.getElementById('parc-email').value,senha:document.getElementById('parc-senha').value,cliente_ids:ids,empresa_id:empresasSel[0]||undefined};
       const r=await apiFetch('/api/parceiros',{method:'POST',body:JSON.stringify(corpo)}); const d=await r.json();
       msg.innerText=r.ok?('Parceiro criado.'+(d.senha_temporaria?(' Senha temporária (mostrada uma vez): '+d.senha_temporaria):'')):(d.erro||'Não foi possível criar.');
       if(r.ok) carregarParceirosAdm();
@@ -3369,7 +3372,7 @@
     // =========================================================================
     // 6. PAINEL ADMINISTRATIVO (CARTEIRA & OPORTUNIDADES GRANDES)
     // =========================================================================
-    let carteiraAdminCache = [];
+    let carteiraAdminCache = []; let carteiraAdminTotal = 0;
 
     async function carregarCarteiraAdmin() {
       try {
@@ -3378,8 +3381,9 @@
         const data = await res.json();
         const empresas = Array.isArray(data) ? data : (data.empresas || []);
         carteiraAdminCache = empresas;
+        carteiraAdminTotal = (data && data.total_empresas != null) ? data.total_empresas : empresas.length;
       } catch (e) {
-        carteiraAdminCache = [];
+        carteiraAdminCache = []; carteiraAdminTotal = 0;
       }
       renderizarCarteiraAdmin();
     }
@@ -3390,7 +3394,7 @@
         ? carteiraAdminCache.filter(e => e.oportunidade_grande)
         : carteiraAdminCache;
 
-      document.getElementById('adm-total-empresas').innerText = carteiraAdminCache.length;
+      document.getElementById('adm-total-empresas').innerText = carteiraAdminTotal;
       document.getElementById('adm-total-oportunidades').innerText = carteiraAdminCache.filter(e => e.oportunidade_grande).length;
       document.getElementById('adm-volume-carteira').innerText = formatBRL(carteiraAdminCache.reduce((a, e) => a + (e.faturamento_mensal || 0), 0));
       document.getElementById('adm-potencial-fee').innerText = formatBRL(carteiraAdminCache.reduce((a, e) => a + (e.potencial_receita_edras || 0), 0));

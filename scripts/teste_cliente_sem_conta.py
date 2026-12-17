@@ -85,12 +85,14 @@ class CurFake:
             doc = params[1]
             excluir = params[2] if len(params) > 2 else None
             self._rows = [c for c in ESTADO["clientes"]
-                          if re.sub(r"\D", "", c.get("documento") or "") == doc
+                          if str(c.get("empresa_id")) == str(params[0])
+                          and re.sub(r"\D", "", c.get("documento") or "") == doc
                           and c["id"] != excluir]
         elif "FROM public.clientes_consultoria" in s and "TRIM(email)" in s:
             excluir = params[2] if len(params) > 2 else None
             self._rows = [c for c in ESTADO["clientes"]
-                          if (c.get("email") or "").lower() == params[1]
+                          if str(c.get("empresa_id")) == str(params[0])
+                          and (c.get("email") or "").lower() == params[1]
                           and c["id"] != excluir]
         elif s.startswith("INSERT INTO public.clientes_consultoria"):
             cols = [c.strip() for c in
@@ -158,6 +160,15 @@ class CurFake:
                 if c["id"] == params[1]:
                     c["sem_conta"] = False
                     c["usuario_id"] = params[0]
+        elif s.startswith("SELECT empresa_id::text AS empresa_id "
+                          "FROM public.clientes_consultoria"):
+            self._rows = [{"empresa_id": str(c.get("empresa_id"))}
+                          for c in ESTADO["clientes"]
+                          if c["id"] == params[0]]
+        elif "FROM public.empresas" in s:
+            self._rows = [{"id": str(e.get("id")),
+                           "nome": e.get("nome") or e.get("razao_social")}
+                          for e in ESTADO["empresas"]]
         elif "FROM public.usuarios WHERE id::text" in s:
             self._rows = [{k: u.get(k) for k in ("id", "nome", "email", "perfil")}
                           for u in ESTADO["usuarios"] if u["id"] == params[0]]

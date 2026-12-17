@@ -56,8 +56,15 @@ class CursorFake:
             self._rows = [{"reg": tabela if tabela in e["tabelas"] else None}]
         elif "information_schema.columns" in sql_norm:
             self._rows = [{"?column?": 1}] if e.get("created_at") else []
+        elif "COUNT(*) AS total FROM public.empresas" in sql_norm:
+            self._rows = [{"total": e.get("total_empresas",
+                                          len(e["empresas"]))}]
         elif "FROM public.empresas" in sql_norm:
-            self._rows = list(e["empresas"])
+            linhas = list(e["empresas"])
+            if params and len(params) == 2:  # LIMIT/OFFSET
+                limite, offset = params
+                linhas = linhas[offset:offset + limite]
+            self._rows = linhas
         elif "COUNT(*) AS total FROM public.clientes_consultoria" in sql_norm:
             self._rows = [{"total": e["clientes"]}]
         elif "FROM public.leads_site" in sql_norm:

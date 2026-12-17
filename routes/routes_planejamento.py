@@ -245,6 +245,82 @@ def _resolver_empresa_id(cur):
     return os.getenv("DEFAULT_EMPRESA_ID", "00000000-0000-0000-0000-000000000001")
 
 
+def _eh_master(ctx=None):
+    """Master = SUPERADMIN (dono da plataforma): enxerga todas as
+    empresas. ADMIN comum segue no escopo da empresa da sessão (ou da
+    empresa pedida explicitamente, como já era); CONSULTOR idem e
+    continua fora do cliente sem conta/mapa."""
+    ctx = ctx if ctx is not None else _ctx()
+    return (ctx.get("role") or "").upper() == "SUPERADMIN"
+
+
+def _empresa_pedida():
+    emp_id = request.args.get("empresa_id")
+    if not emp_id and request.is_json:
+        emp_id = (request.get_json(silent=True) or {}).get("empresa_id")
+    emp_id = str(emp_id).strip() if emp_id else ""
+    return emp_id or None
+
+
+def _escopo_leitura(cur):
+    """Escopo de LEITURA das listas de clientes/carteiras/mapa.
+
+    Retorna empresa_id (str) para filtrar, ou None = todas as empresas
+    (só o master sem empresa pedida). Master NUNCA cai na primeira
+    empresa cadastrada: sem pedido, vê o consolidado."""
+    ctx = _ctx()
+    pedida = _empresa_pedida()
+    if _eh_master(ctx):
+        return pedida  # None = consolidado de todas
+    return _resolver_empresa_id(cur)
+
+
+def _paginacao(padrao=200, maximo=1000):
+    try:
+        limite = int(request.args.get("limite") or padrao)
+    except (TypeError, ValueError):
+        limite = padrao
+    try:
+        offset = int(request.args.get("offset") or 0)
+    except (TypeError, ValueError):
+        offset = 0
+    return max(1, min(limite, maximo)), max(0, offset)
+
+
+def _empresas_para_seletor(cur):
+    """Empresas (id/nome) para o seletor do master; [] se não houver
+    tabela de empresas (nunca inventa empresa)."""
+    try:
+        cur.execute("SELECT to_regclass('public.empresas') AS exists")
+        if not cur.fetchone()["exists"]:
+            return []
+        cols = _colunas(cur, "empresas")
+        nome_expr = "nome" if "nome" in cols else (
+            "razao_social" if "razao_social" in cols else "id::text")
+        cur.execute(
+            f"SELECT id::text AS id, {nome_expr} AS nome "
+            "FROM public.empresas ORDER BY nome ASC")
+        return [{"id": str(r["id"]), "nome": r.get("nome") or str(r["id"])}
+                for r in cur.fetchall()]
+    except Exception:
+        return []
+
+
+def _empresa_do_cliente(cur, cliente_id):
+    """Empresa dona do cliente para detalhe/edição/exclusão/criar-login:
+    master alcança cliente de qualquer empresa; os demais seguem no
+    escopo resolvido da sessão (cliente de outra empresa = 404)."""
+    if _eh_master():
+        cur.execute(
+            "SELECT empresa_id::text AS empresa_id "
+            "FROM public.clientes_consultoria WHERE id = %s",
+            (cliente_id,))
+        row = cur.fetchone()
+        if row:
+            return str(row["empresa_id"])
+    return _resolver_empresa_id(cur)
+
+
 def _tabela_existe(cur, nome):
     cur.execute("SELECT to_regclass(%s) AS reg", (f"public.{nome}",))
     return bool(cur.fetchone()["reg"])
@@ -1078,21 +1154,32 @@ def listar_clientes():
             ok, msg = _tabelas_ok(cur)
             if not ok:
                 return jsonify({"erro": msg}), 503
-            empresa_id = _resolver_empresa_id(cur)
-            sql = ("SELECT * FROM public.clientes_consultoria "
-                   "WHERE empresa_id::text = %s")
-            params = [empresa_id]
+            escopo = _escopo_leitura(cur)
+            sql = "SELECT * FROM public.clientes_consultoria WHERE TRUE"
+            params = []
+            if escopo is not None:
+                sql += " AND empresa_id::text = %s"
+                params.append(escopo)
             if status:
                 sql += " AND status = %s"
                 params.append(status)
-            sql += " ORDER BY nome ASC LIMIT 500"
+            sql += " ORDER BY nome ASC"
             cur.execute(sql, params)
-            clientes = cur.fetchall()
+            clientes = [dict(c) for c in cur.fetchall()]
             if busca:
                 clientes = [c for c in clientes if _confere_busca(
                     busca, c.get("nome"), c.get("documento"), c.get("email"),
                     c.get("whatsapp"), c.get("telefone"), c.get("empresa_trabalho"))]
-            return jsonify({"ok": True, "clientes": _s(clientes[:200])}), 200
+            limite, offset = _paginacao()
+            total = len(clientes)
+            pagina = clientes[offset:offset + limite]
+            return jsonify({
+                "ok": True, "clientes": _s(pagina), "total": total,
+                "exibidos": len(pagina), "limite": limite,
+                "offset": offset, "tem_mais": offset + len(pagina) < total,
+                "escopo": "todas" if escopo is None else escopo,
+                "empresas": _empresas_para_seletor(cur) if _eh_master() else [],
+            }), 200
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
 
@@ -1123,6 +1210,12 @@ def carteiras():
             if not ok:
                 return jsonify({"erro": msg}), 503
             _garantir_carteiras(cur)
+            if request.method == "POST" and _eh_master(ctx) \
+                    and not _empresa_pedida() and not ctx.get("empresa_id"):
+                return jsonify({
+                    "erro": "Selecione a empresa da carteira (o master "
+                            "não cai na primeira empresa cadastrada).",
+                    "erro_codigo": "empresa-obrigatoria"}), 400
             empresa_id = _resolver_empresa_id(cur)
             if request.method == "POST":
                 data = request.get_json(silent=True) or {}
@@ -1143,21 +1236,32 @@ def carteiras():
                 nova = cur.fetchone()
                 conn.commit()
                 return jsonify({"ok": True, "carteira": _s(dict(nova))}), 201
+            escopo = _escopo_leitura(cur)
+            filtro = "" if escopo is None else "WHERE ct.empresa_id = %s "
+            params = [] if escopo is None else [escopo]
             cur.execute(
-                "SELECT ct.id, ct.nome, ct.criado_em, COUNT(c.id) AS total "
+                "SELECT ct.id, ct.nome, ct.criado_em, ct.empresa_id, "
+                "COUNT(c.id) AS total "
                 "FROM public.carteiras_clientes ct "
                 "LEFT JOIN public.clientes_consultoria c "
-                "ON c.carteira_id = ct.id AND c.empresa_id::text = %s "
-                "WHERE ct.empresa_id = %s GROUP BY ct.id, ct.nome, ct.criado_em "
-                "ORDER BY ct.nome ASC", (empresa_id, empresa_id))
+                "ON c.carteira_id = ct.id "
+                "AND c.empresa_id::text = ct.empresa_id "
+                + filtro +
+                "GROUP BY ct.id, ct.nome, ct.criado_em, ct.empresa_id "
+                "ORDER BY ct.nome ASC", params)
             lista = [dict(r) for r in cur.fetchall()]
-            cur.execute(
-                "SELECT COUNT(*) AS total FROM public.clientes_consultoria "
-                "WHERE empresa_id::text=%s AND carteira_id IS NULL", (empresa_id,))
+            sql_sem = ("SELECT COUNT(*) AS total FROM "
+                       "public.clientes_consultoria WHERE carteira_id IS NULL")
+            if escopo is not None:
+                sql_sem += " AND empresa_id::text=%s"
+            cur.execute(sql_sem, params)
             sem = cur.fetchone()["total"]
             conn.commit()
             return jsonify({"ok": True, "carteiras": _s(lista),
-                            "sem_carteira": sem}), 200
+                            "sem_carteira": sem,
+                            "escopo": "todas" if escopo is None else escopo,
+                            "empresas": _empresas_para_seletor(cur)
+                            if _eh_master(ctx) else []}), 200
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
 
@@ -1178,11 +1282,19 @@ def excluir_carteira(carteira_id):
             erro_senha = _confirmar_senha_adm(cur, ctx)
             if erro_senha:
                 return erro_senha
-            empresa_id = _resolver_empresa_id(cur)
-            cur.execute(
-                "SELECT id, nome FROM public.carteiras_clientes "
-                "WHERE id=%s AND empresa_id=%s", (carteira_id, empresa_id))
-            if not cur.fetchone():
+            if _eh_master(ctx):
+                cur.execute(
+                    "SELECT id, nome, empresa_id FROM "
+                    "public.carteiras_clientes WHERE id=%s", (carteira_id,))
+            else:
+                empresa_id = _resolver_empresa_id(cur)
+                cur.execute(
+                    "SELECT id, nome, empresa_id FROM "
+                    "public.carteiras_clientes "
+                    "WHERE id=%s AND empresa_id=%s", (carteira_id, empresa_id))
+            achada = cur.fetchone()
+            empresa_id = str(achada["empresa_id"]) if achada else None
+            if not achada:
                 return jsonify({"erro": "Carteira não encontrada.",
                                 "erro_codigo": "nao-encontrada"}), 404
             # Excluir a carteira NUNCA apaga clientes: voltam a sem carteira.
@@ -1226,18 +1338,37 @@ def mover_clientes_carteira():
             erro_senha = _confirmar_senha_adm(cur, ctx)
             if erro_senha:
                 return erro_senha
-            empresa_id = _resolver_empresa_id(cur)
+            empresa_id = None
             if carteira_id is not None:
-                cur.execute(
-                    "SELECT id FROM public.carteiras_clientes "
-                    "WHERE id=%s AND empresa_id=%s", (carteira_id, empresa_id))
-                if not cur.fetchone():
+                if _eh_master(ctx):
+                    cur.execute(
+                        "SELECT id, empresa_id FROM "
+                        "public.carteiras_clientes WHERE id=%s",
+                        (carteira_id,))
+                else:
+                    cur.execute(
+                        "SELECT id, empresa_id FROM "
+                        "public.carteiras_clientes "
+                        "WHERE id=%s AND empresa_id=%s",
+                        (carteira_id, _resolver_empresa_id(cur)))
+                achada = cur.fetchone()
+                if not achada:
                     return jsonify({"erro": "Carteira não encontrada.",
                                     "erro_codigo": "nao-encontrada"}), 404
-            cur.execute(
-                "UPDATE public.clientes_consultoria SET carteira_id=%s "
-                "WHERE id = ANY(%s) AND empresa_id::text=%s",
-                (carteira_id, ids, empresa_id))
+                empresa_id = str(achada["empresa_id"])
+            elif not _eh_master(ctx):
+                empresa_id = _resolver_empresa_id(cur)
+            if empresa_id is None:
+                # Master removendo da carteira: vale para os clientes
+                # escolhidos, de qualquer empresa.
+                cur.execute(
+                    "UPDATE public.clientes_consultoria SET carteira_id=%s "
+                    "WHERE id = ANY(%s)", (carteira_id, ids))
+            else:
+                cur.execute(
+                    "UPDATE public.clientes_consultoria SET carteira_id=%s "
+                    "WHERE id = ANY(%s) AND empresa_id::text=%s",
+                    (carteira_id, ids, empresa_id))
             afetados = cur.rowcount
             conn.commit()
             return jsonify({"ok": True, "afetados": afetados}), 200
@@ -1264,13 +1395,14 @@ def carteira_clientes():
             if not ok:
                 return jsonify({"erro": msg}), 503
             _garantir_carteiras(cur)
-            empresa_id = _resolver_empresa_id(cur)
+            escopo = _escopo_leitura(cur)
             cols = _colunas(cur, "clientes_consultoria")
             score_expr = "c.score" if "score" in cols else "NULL"
             risco_expr = "c.risco" if "risco" in cols else ("c.nivel_risco" if "nivel_risco" in cols else "NULL")
             criado_expr = "c.criado_em" if "criado_em" in cols else ("c.created_at" if "created_at" in cols else "NULL")
             cur.execute(
-                "SELECT c.id, c.nome, c.tipo_pessoa, c.documento, c.email, "
+                "SELECT c.id, c.empresa_id, c.nome, c.tipo_pessoa, "
+                "c.documento, c.email, "
                 "c.whatsapp, c.telefone, c.status, c.empresa_trabalho, "
                 f"{score_expr} AS score, {risco_expr} AS risco, "
                 f"COALESCE({criado_expr}, l.criado_em) AS cadastrado_em, "
@@ -1281,8 +1413,10 @@ def carteira_clientes():
                 "LEFT JOIN LATERAL (SELECT id, origem, criado_em FROM public.leads_site "
                 "WHERE convertido_cliente_id = c.id ORDER BY criado_em DESC LIMIT 1) l ON TRUE "
                 "LEFT JOIN public.carteiras_clientes ct ON ct.id = c.carteira_id "
-                "WHERE c.empresa_id::text = %s ORDER BY c.nome ASC LIMIT 500",
-                (empresa_id,))
+                + ("" if escopo is None
+                   else "WHERE c.empresa_id::text = %s ")
+                + "ORDER BY c.nome ASC",
+                (() if escopo is None else (escopo,)))
             clientes = [dict(c) for c in cur.fetchall()]
             origens_map = {}
             for c in clientes:
@@ -1303,8 +1437,17 @@ def carteira_clientes():
                 clientes = [c for c in clientes if _confere_busca(
                     busca, c.get("nome"), c.get("documento"), c.get("email"),
                     c.get("whatsapp"), c.get("telefone"), c.get("empresa_trabalho"))]
-            return jsonify({"ok": True, "clientes": _s(clientes[:200]),
-                            "origens": origens, "total": len(clientes)}), 200
+            limite, offset = _paginacao()
+            total = len(clientes)
+            pagina = clientes[offset:offset + limite]
+            return jsonify({"ok": True, "clientes": _s(pagina),
+                            "origens": origens, "total": total,
+                            "exibidos": len(pagina), "limite": limite,
+                            "offset": offset,
+                            "tem_mais": offset + len(pagina) < total,
+                            "escopo": "todas" if escopo is None else escopo,
+                            "empresas": _empresas_para_seletor(cur)
+                            if _eh_master() else []}), 200
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
 
@@ -1585,20 +1728,27 @@ def listar_clientes_sem_conta():
             if not ok:
                 return jsonify({"erro": msg}), 503
             _garantir_prospeccao(cur)
-            empresa_id = _resolver_empresa_id(cur)
+            escopo = _escopo_leitura(cur)
+            empresas = _empresas_para_seletor(cur) if _eh_master() else []
+            nomes_empresas = {e["id"]: e["nome"] for e in empresas}
             cur.execute(
-                "SELECT c.id, c.nome, c.tipo_pessoa, c.documento, c.email, "
+                "SELECT c.id, c.empresa_id, c.nome, c.tipo_pessoa, "
+                "c.documento, c.email, "
                 "c.whatsapp, c.telefone, c.empresa_trabalho, c.segmento, "
                 "c.endereco_cidade, c.endereco_uf, c.interesse_credito, "
                 "c.valor_credito_pretendido, c.origem_prospeccao, "
                 "c.usa_edras, c.usa_erp, c.observacoes, c.status, "
                 "c.criado_em, c.usuario_id, c.conta_criada_em "
                 "FROM public.clientes_consultoria c "
-                "WHERE c.empresa_id::text = %s "
-                "AND COALESCE(c.sem_conta, FALSE) = TRUE "
-                "ORDER BY c.nome ASC LIMIT 500",
-                (empresa_id,))
+                "WHERE COALESCE(c.sem_conta, FALSE) = TRUE "
+                + ("" if escopo is None
+                   else "AND c.empresa_id::text = %s ")
+                + "ORDER BY c.nome ASC",
+                (() if escopo is None else (escopo,)))
             todos = [dict(c) for c in cur.fetchall()]
+            for c in todos:
+                c["empresa_nome"] = nomes_empresas.get(
+                    str(c.get("empresa_id") or ""))
             conn.commit()
     except Exception as e:
         current_app.logger.warning("clientes sem conta: %s", e)
@@ -1670,9 +1820,18 @@ def listar_clientes_sem_conta():
         "sem_nenhum": sum(1 for c in clientes
                           if c.get("usa_edras") is False
                           and c.get("usa_erp") is False),
+        "por_empresa": _contagem("empresa_nome"),
     }
-    return jsonify({"ok": True, "clientes": _s(clientes[:200]),
-                    "resumo": resumo}), 200
+    limite, offset = _paginacao()
+    pagina = clientes[offset:offset + limite]
+    resumo["exibidos"] = len(pagina)
+    resumo["limite"] = limite
+    resumo["offset"] = offset
+    resumo["tem_mais"] = offset + len(pagina) < len(clientes)
+    return jsonify({"ok": True, "clientes": _s(pagina),
+                    "resumo": resumo,
+                    "escopo": "todas" if escopo is None else escopo,
+                    "empresas": empresas}), 200
 
 
 @planejamento_bp.route("/api/planejamento/clientes", methods=["POST", "OPTIONS"])
@@ -1707,6 +1866,13 @@ def criar_cliente():
             if erro_senha:
                 return erro_senha
             _garantir_prospeccao(cur)
+            if _eh_master(ctx) and not _empresa_pedida() \
+                    and not ctx.get("empresa_id"):
+                return jsonify({
+                    "erro": "Selecione a empresa do cadastro (o master "
+                            "não cai na primeira empresa cadastrada).",
+                    "erro_codigo": "empresa-obrigatoria",
+                    "campo": "empresa_id"}), 400
             empresa_id = _resolver_empresa_id(cur)
             existente, campo_dup = _cliente_duplicado(cur, empresa_id, campos)
             if existente:
@@ -1797,7 +1963,7 @@ def criar_login_cliente(cliente_id):
             if erro_senha:
                 return erro_senha
             _garantir_prospeccao(cur)
-            empresa_id = _resolver_empresa_id(cur)
+            empresa_id = _empresa_do_cliente(cur, cliente_id)
             cur.execute(
                 "SELECT * FROM public.clientes_consultoria "
                 "WHERE id = %s AND empresa_id::text = %s FOR UPDATE",
@@ -1906,7 +2072,7 @@ def detalhe_cliente(cliente_id):
             ok, msg = _tabelas_ok(cur)
             if not ok:
                 return jsonify({"erro": msg}), 503
-            empresa_id = _resolver_empresa_id(cur)
+            empresa_id = _empresa_do_cliente(cur, cliente_id)
             cur.execute(
                 "SELECT * FROM public.clientes_consultoria "
                 "WHERE id = %s AND empresa_id::text = %s",
@@ -1951,7 +2117,7 @@ def atualizar_cliente(cliente_id):
             if erro_senha:
                 return erro_senha
             _garantir_prospeccao(cur)
-            empresa_id = _resolver_empresa_id(cur)
+            empresa_id = _empresa_do_cliente(cur, cliente_id)
             cur.execute(
                 "SELECT id, documento FROM public.clientes_consultoria "
                 "WHERE id = %s AND empresa_id::text = %s",
@@ -2032,7 +2198,7 @@ def excluir_cliente(cliente_id):
             erro_senha = _confirmar_senha_adm(cur, ctx)
             if erro_senha:
                 return erro_senha
-            empresa_id = _resolver_empresa_id(cur)
+            empresa_id = _empresa_do_cliente(cur, cliente_id)
             if not _cliente_pertence(cur, empresa_id, cliente_id):
                 return jsonify({"erro": "Cliente não encontrado."}), 404
             cur.execute(

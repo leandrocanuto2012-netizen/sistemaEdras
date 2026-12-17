@@ -174,7 +174,8 @@ def _resumo_diagnostico(registro, nomes_por_empresa):
 
 def montar_visao(empresas, clientes_total, leads_por_status,
                  diagnosticos, visitas, estados_por_erp,
-                 vinculos, planos, disponivel):
+                 vinculos, planos, disponivel, total_empresas=None,
+                 limite=None, offset=0):
     """Monta o corpo da visão a partir de dados já lidos/confirmados.
 
     empresas: linhas dict (id, nome/razao_social, created_at?)
@@ -263,7 +264,9 @@ def montar_visao(empresas, clientes_total, leads_por_status,
         "ok": True,
         "gerado_em": datetime.now(timezone.utc).isoformat(),
         "resumo": {
-            "empresas": len(lista),
+            "empresas": (total_empresas if total_empresas is not None
+                         else len(lista)),
+            "empresas_exibidas": len(lista),
             "clientes_consultoria": clientes_total,
             "leads": sum(por_status.values()),
             "diagnosticos_registrados": len(diagnosticos),
@@ -275,7 +278,14 @@ def montar_visao(empresas, clientes_total, leads_por_status,
         },
         "empresas": {
             "disponivel": disponivel.get("empresas", False),
-            "total": len(lista),
+            "total": (total_empresas if total_empresas is not None
+                      else len(lista)),
+            "exibidas": len(lista),
+            "limite": limite,
+            "offset": offset,
+            "tem_mais": bool(
+                total_empresas is not None
+                and offset + len(lista) < total_empresas),
             "clientes_consultoria_total": clientes_total,
             "lista": lista,
         },
@@ -331,7 +341,16 @@ def admin_ecossistema():
     from routes.routes_visitas import DDL_CONFIGURACOES, agregar
     from routes.routes_visitas import _ler_registros as ler_visitas
 
-    empresas, clientes_total = [], 0
+    try:
+        limite = max(1, min(int(request.args.get("limite")
+                                or LIMITE_EMPRESAS), 500))
+    except (TypeError, ValueError):
+        limite = LIMITE_EMPRESAS
+    try:
+        offset = max(0, int(request.args.get("offset") or 0))
+    except (TypeError, ValueError):
+        offset = 0
+    empresas, clientes_total, total_empresas = [], 0, None
     leads_por_status, diagnosticos, visitas = {}, [], None
     vinculos, planos, canceladas = {}, {}, set()
     disponivel = {"empresas": False, "leads": False,
@@ -343,9 +362,12 @@ def admin_ecossistema():
                 ordem = ("created_at DESC"
                          if _coluna_existe(cur, "empresas", "created_at")
                          else "id DESC")
+                cur.execute("SELECT COUNT(*) AS total "
+                            "FROM public.empresas")
+                total_empresas = int(cur.fetchone()["total"])
                 cur.execute(
                     f"SELECT * FROM public.empresas ORDER BY {ordem} "
-                    f"LIMIT {LIMITE_EMPRESAS}")
+                    "LIMIT %s OFFSET %s", (limite, offset))
                 empresas = cur.fetchall()
             if _tabela_existe(cur, "clientes_consultoria"):
                 cur.execute("SELECT COUNT(*) AS total "
@@ -408,4 +430,6 @@ def admin_ecossistema():
 
     return jsonify(montar_visao(
         empresas, clientes_total, leads_por_status, diagnosticos,
-        visitas, estados, vinculos, planos, disponivel)), 200
+        visitas, estados, vinculos, planos, disponivel,
+        total_empresas=total_empresas, limite=limite,
+        offset=offset)), 200

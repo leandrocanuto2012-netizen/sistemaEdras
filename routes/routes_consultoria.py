@@ -604,18 +604,32 @@ def admin_carteira_360():
     if not _data_valida(data_inicio) or not _data_valida(data_fim):
         return jsonify({"erro": "Datas inválidas. Use o formato AAAA-MM-DD."}), 400
     empresas_resultado = []
+    total_empresas = 0
+    try:
+        limite = max(1, min(int(request.args.get("limite") or 100), 500))
+    except (TypeError, ValueError):
+        limite = 100
+    try:
+        offset = max(0, int(request.args.get("offset") or 0))
+    except (TypeError, ValueError):
+        offset = 0
 
     try:
         with get_db() as conn, conn.cursor() as cur:
             cur.execute("SELECT to_regclass('public.empresas') AS exists")
             if cur.fetchone()["exists"]:
+                cur.execute("SELECT COUNT(*) AS total "
+                            "FROM public.empresas")
+                total_empresas = int(cur.fetchone()["total"])
                 # created_at existe desde sql/03; sem ela, ordena por id.
                 ordem = (
                     "created_at DESC"
                     if _coluna_existe(cur, "empresas", "created_at")
                     else "id DESC"
                 )
-                cur.execute(f"SELECT * FROM public.empresas ORDER BY {ordem} LIMIT 100")
+                cur.execute(
+                    f"SELECT * FROM public.empresas ORDER BY {ordem} "
+                    "LIMIT %s OFFSET %s", (limite, offset))
                 lista_emp = cur.fetchall()
             else:
                 lista_emp = []
@@ -674,7 +688,11 @@ def admin_carteira_360():
 
     return jsonify({
         "ok": True,
-        "total_empresas": len(empresas_resultado),
+        "total_empresas": total_empresas,
+        "exibidas": len(empresas_resultado),
+        "limite": limite,
+        "offset": offset,
+        "tem_mais": offset + len(empresas_resultado) < total_empresas,
         "empresas": empresas_resultado,
     }), 200
 
