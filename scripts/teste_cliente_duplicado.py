@@ -87,6 +87,15 @@ class CurFake:
         elif "SELECT id, nome, sem_conta FROM public.clientes_consultoria" in s:
             self._rows = [dict(c) for c in ESTADO["clientes"]
                           if c["id"] == params[0]]
+        elif s.startswith("SELECT id, documento FROM public.clientes_consultoria"):
+            self._rows = [{"id": c["id"], "documento": c.get("documento")}
+                          for c in ESTADO["clientes"]
+                          if c["id"] == params[0]
+                          and str(c.get("empresa_id")) == str(params[1])]
+        elif "SELECT c.id" in s and "clientes_consultoria c" in s:
+            self._rows = [dict(c) for c in ESTADO["clientes"]
+                          if str(c.get("empresa_id")) == str(params[0])
+                          and c.get("sem_conta")]
         elif s.startswith("SELECT id FROM public.clientes_consultoria"):
             self._rows = [{"id": c["id"]} for c in ESTADO["clientes"]
                           if c["id"] == params[0]
@@ -256,6 +265,99 @@ check("front sem confirmar_duplicado / 'mesmo assim'",
 check("front mostra erro_i18n no idioma da tela",
       "erro_i18n" in html and "edras_idioma" in html)
 
+# --- CPF/CNPJ obrigatório no cadastro novo (dono, 17/12/2026) ---
+antes = len(ESTADO["clientes"])
+r = http.post("/api/planejamento/clientes", headers=H,
+              json={"nome": "Sem Documento Teste",
+                    "email": "sem.doc@exemplo.com"})
+corpo = r.get_json() or {}
+check("sem documento bloqueia = 400 documento-obrigatorio pt/en/es",
+      r.status_code == 400
+      and corpo.get("erro_codigo") == "documento-obrigatorio"
+      and corpo.get("campo") == "documento"
+      and "obrigatório" in (corpo.get("erro") or "")
+      and "required" in corpo.get("erro_i18n", {}).get("en", "")
+      and "obligatorio" in corpo.get("erro_i18n", {}).get("es", "")
+      and len(ESTADO["clientes"]) == antes, r.status_code)
+r = http.post("/api/planejamento/clientes", headers=H,
+              json={"nome": "CPF Invalido Teste",
+                    "documento": "111.444.777-36",
+                    "email": "cpf.invalido@exemplo.com"})
+check("CPF com dígito verificador inválido bloqueia = 400, nada gravado",
+      r.status_code == 400 and len(ESTADO["clientes"]) == antes,
+      r.status_code)
+r = http.post("/api/planejamento/clientes", headers=H,
+              json={"nome": "Empresa CNPJ Teste", "tipo_pessoa": "PJ",
+                    "documento": "11.222.333/0001-81",
+                    "email": "cnpj.teste@exemplo.com"})
+check("CNPJ válido passa = 201", r.status_code == 201, r.status_code)
+
+# cliente antigo sem documento: lista e edita sem mexer no documento
+ESTADO["clientes"].append({
+    "id": 50, "empresa_id": "1", "nome": "Cliente Antigo Sem Documento",
+    "documento": None, "email": "antigo@exemplo.com", "sem_conta": True,
+    "status": "ATIVO"})
+r = http.get("/api/planejamento/clientes-sem-conta")
+nomes = [c.get("nome") for c in (r.get_json() or {}).get("clientes", [])]
+check("cliente antigo sem documento continua listando no mapa",
+      r.status_code == 200
+      and "Cliente Antigo Sem Documento" in nomes, r.status_code)
+r = http.put("/api/planejamento/clientes/50", headers=H,
+             json={"nome": "Cliente Antigo Editado"})
+check("editar antigo sem mexer no documento = 200",
+      r.status_code == 200, r.status_code)
+r = http.put("/api/planejamento/clientes/50", headers=H,
+             json={"documento": ""})
+check("editar antigo mantendo documento vazio = 200",
+      r.status_code == 200, r.status_code)
+r = http.put("/api/planejamento/clientes/50", headers=H,
+             json={"documento": "111.444.777-36"})
+check("editar mexendo p/ documento inválido = 400",
+      r.status_code == 400, r.status_code)
+r = http.put(f"/api/planejamento/clientes/{primeiro_id}", headers=H,
+             json={"documento": ""})
+check("apagar documento de quem tem = 400 documento-obrigatorio",
+      r.status_code == 400
+      and (r.get_json() or {}).get("erro_codigo")
+      == "documento-obrigatorio", r.status_code)
+
+# conversão de lead sem documento: não converte
+ESTADO["leads"].append({
+    "id": 8, "nome": "Lead Sem Documento", "email": "lead.sem.doc@exemplo.com",
+    "whatsapp": None, "empresa": None, "origem": "SITE_PUBLICO",
+    "segmento": None, "faturamento_faixa": None, "interesse": None,
+    "status": "NOVO", "convertido_cliente_id": None, "dados_completos": {}})
+antes = len(ESTADO["clientes"])
+r = http.post("/api/planejamento/leads/8/converter", json={}, headers=H)
+check("conversão de lead sem documento = 400, lead não convertido",
+      r.status_code == 400
+      and (r.get_json() or {}).get("erro_codigo")
+      == "documento-obrigatorio"
+      and len(ESTADO["clientes"]) == antes
+      and ESTADO["leads"][-1]["status"] == "NOVO", r.status_code)
+
+# cadastro completo do site sem documento: 400 antes de gravar lead
+r = http.post("/api/public/lead-completo", json={
+    "nome": "Site Sem Documento", "email": "site.sem.doc@exemplo.com",
+    "lgpd": True, "cliente": {"nome": "Site Sem Documento"}})
+check("cadastro completo do site sem documento = 400",
+      r.status_code == 400
+      and (r.get_json() or {}).get("erro_codigo")
+      == "documento-obrigatorio", r.status_code)
+
+# Pix Automático: campo de marcar fora das telas (por enquanto)
+raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+portal = open(os.path.join(raiz, "static", "portal.html"),
+              encoding="utf-8").read()
+contrato = open(os.path.join(raiz, "static", "contrato-adesao.html"),
+                encoding="utf-8").read()
+check("portal sem checkbox Pix Automático e sem CPF do Pix",
+      "pixConsent" not in portal and "ownerCpf" not in portal
+      and "CPF ou CNPJ (obrigatório)" in portal)
+check("contrato sem checkbox Pix Automático",
+      "pix-consentimento" not in contrato)
+
+
 # --- cadastro público de empresa (signup): e-mail/CNPJ duplicados ---
 try:
     from routes import routes_saas as rs
@@ -301,6 +403,7 @@ try:
     app_saas.register_blueprint(saas_bp)
     http = app_saas.test_client()
     registro = {"nome": "Teste Signup", "empresa": "Empresa Signup Teste",
+                "documento": "11.222.333/0001-81",
                 "senha": secrets.token_urlsafe(12), "plano": "ANTECIPADO"}
     r = http.post("/api/saas/registro",
                   json={**registro, "email": "JA.EXISTE@exemplo.com"})
@@ -309,12 +412,31 @@ try:
           r.status_code == 409 and corpo.get("campo") == "email"
           and "já é cadastrado" in (corpo.get("erro") or ""), r.status_code)
     r = http.post("/api/saas/registro",
-                  json={**registro, "email": "novo@exemplo.com",
-                        "cnpj": "11.222.333/0001-81"})
+                  json={**registro, "email": "novo@exemplo.com"})
     corpo = r.get_json() or {}
     check("signup CNPJ duplicado = 409 campo documento já é cadastrado",
           r.status_code == 409 and corpo.get("campo") == "documento"
           and "já é cadastrado" in (corpo.get("erro") or ""), r.status_code)
+
+    r = http.post("/api/saas/registro",
+                  json={k: v for k, v in registro.items()
+                        if k != "documento"} | {"email": "sem.doc@exemplo.com"})
+    corpo = r.get_json() or {}
+    check("signup sem documento = 400 documento-obrigatorio",
+          r.status_code == 400
+          and corpo.get("erro_codigo") == "documento-obrigatorio",
+          r.status_code)
+    r = http.post("/api/saas/registro",
+                  json={**registro, "documento": "111.444.777-36",
+                        "email": "cpf.inv@exemplo.com"})
+    check("signup CPF dígito verificador inválido = 400",
+          r.status_code == 400, r.status_code)
+    r = http.post("/api/saas/registro",
+                  json={**registro, "plano": "EDRAS360",
+                        "email": "ja.existe@exemplo.com"})
+    check("signup mensal sem marcar Pix não trava no Pix (409 e-mail)",
+          r.status_code == 409
+          and (r.get_json() or {}).get("campo") == "email", r.status_code)
 except ImportError as e:
     print(f"(signup pulado sem dependências: {e})")
 

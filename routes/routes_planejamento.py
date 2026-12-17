@@ -40,7 +40,14 @@ duplicado é NEGADO (regra do dono, 17/12/2026): mesmo documento
 (CPF/CNPJ, só dígitos), mesmo e-mail ou mesmo nome+e-mail dentro da
 mesma empresa/escopo (clientes_consultoria.empresa_id) devolve 409
 "já é cadastrado" nomeando o campo que bateu, sem gravar nada e sem
-opção de cadastrar mesmo assim. Nome igual sozinho NÃO bloqueia
+opção de cadastrar mesmo assim. CPF ou CNPJ válido é OBRIGATÓRIO
+no cadastro novo (dono, 17/12/2026): sem documento ou com dígito
+verificador inválido não cadastra (400 pt/en/es) — vale cadastro
+manual do ADM, cadastro completo do site e conversão de lead.
+Cliente antigo sem documento não é apagado nem bloqueado: continua
+listando e editando; só a edição que mexe no documento exige
+documento válido (não pode apagar/trocar por inválido). Nome igual
+sozinho NÃO bloqueia
 (homônimo legítimo, com e-mail/documento diferentes). A mesma regra
 vale na edição (excluindo o próprio) e na conversão de lead. Essas funções
 (cliente sem conta, mapa, criar login, editar/excluir) são só do ADM
@@ -713,6 +720,12 @@ def lead_completo_publico():
     except ErroValidacao as e:
         corpo, status = e.resposta()
         return jsonify(corpo), status
+    # Cadastro completo do site é cadastro de cliente: CPF/CNPJ
+    # válido obrigatório (dono, 17/12/2026). Lead simples de contato
+    # (POST /api/public/lead) não é cliente e segue sem documento;
+    # a conversão dele exige o documento na hora de virar cliente.
+    if not documento_valido(dados_completos["cliente"].get("documento")):
+        return _resposta_documento_obrigatorio()
     docs = data.get("documentos")
     if docs is not None and not isinstance(docs, list):
         return jsonify({"erro": "O bloco documentos deve ser uma lista válida.", "campo": "documentos"}), 400
@@ -1394,6 +1407,24 @@ def _campos_prospeccao_validados(data):
     return saida
 
 
+def _resposta_documento_obrigatorio():
+    """400: CPF/CNPJ válido obrigatório no cadastro novo (pt/en/es)."""
+    return jsonify({
+        "erro": "Informe um CPF ou CNPJ válido: o documento é "
+                "obrigatório para cadastrar o cliente. Nada foi gravado.",
+        "erro_i18n": {
+            "pt": "Informe um CPF ou CNPJ válido: o documento é "
+                  "obrigatório para cadastrar o cliente. Nada foi gravado.",
+            "en": "Enter a valid CPF or CNPJ: the document is required "
+                  "to register the client. Nothing was saved.",
+            "es": "Informe un CPF o CNPJ válido: el documento es "
+                  "obligatorio para registrar al cliente. No se guardó nada.",
+        },
+        "erro_codigo": "documento-obrigatorio",
+        "campo": "documento",
+    }), 400
+
+
 def _normalizar_nome(v):
     """Nome p/ comparação: sem acento, minúsculo, espaços colapsados."""
     return " ".join(_normalizar_busca(v).split())
@@ -1610,6 +1641,8 @@ def criar_cliente():
         return jsonify({"erro": "Informe o nome do cliente (nome ou razão "
                                 "social, pelo menos 2 caracteres).",
                         "campo": "nome"}), 400
+    if not documento_valido(campos.get("documento")):
+        return _resposta_documento_obrigatorio()
     try:
         with get_db() as conn, conn.cursor() as cur:
             ok, msg = _tabelas_ok(cur)
@@ -1864,8 +1897,24 @@ def atualizar_cliente(cliente_id):
                 return erro_senha
             _garantir_prospeccao(cur)
             empresa_id = _resolver_empresa_id(cur)
-            if not _cliente_pertence(cur, empresa_id, cliente_id):
+            cur.execute(
+                "SELECT id, documento FROM public.clientes_consultoria "
+                "WHERE id = %s AND empresa_id::text = %s",
+                (cliente_id, empresa_id))
+            atual = cur.fetchone()
+            if not atual:
                 return jsonify({"erro": "Cliente não encontrado."}), 404
+            # Cliente antigo sem documento não é bloqueado: só a
+            # edição que MEXER no documento exige CPF/CNPJ válido
+            # (trocar por vazio/inválido não passa; manter como está,
+            # mesmo vazio, passa).
+            if "documento" in campos:
+                novo_doc = campos.get("documento") or ""
+                if (re.sub(r"\D", "", novo_doc)
+                        != re.sub(r"\D", "", atual.get("documento") or "")
+                        and not documento_valido(novo_doc)):
+                    conn.rollback()
+                    return _resposta_documento_obrigatorio()
             existente, campo_dup = _cliente_duplicado(
                 cur, empresa_id, campos, excluir_id=cliente_id)
             if existente:
@@ -2951,6 +3000,11 @@ def converter_lead(lead_id):
                 cliente["tipo_pessoa"] = "PJ" if not dc else "PF"
 
             documento = (cliente.get("documento") or "").strip()
+            if not documento_valido(documento):
+                # Virar cliente exige CPF/CNPJ válido: lead sem
+                # documento não converte e nada é gravado.
+                conn.rollback()
+                return _resposta_documento_obrigatorio()
             # Mesma regra do cadastro manual (dono, 17/12/2026):
             # documento/e-mail/nome+e-mail já cadastrados na mesma
             # empresa negam a conversão com 409 "já é cadastrado" —

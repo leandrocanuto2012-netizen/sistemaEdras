@@ -147,6 +147,9 @@ class CurFake:
         elif s.startswith("SELECT id, nome, documento, email, sem_conta"):
             self._rows = [dict(c) for c in ESTADO["clientes"]
                           if c["id"] == params[0]]
+        elif s.startswith("SELECT id, documento FROM public.clientes_consultoria"):
+            self._rows = [{"id": c["id"], "documento": c.get("documento")}
+                          for c in ESTADO["clientes"] if c["id"] == params[0]]
         elif s.startswith("SELECT id FROM public.clientes_consultoria"):
             self._rows = [{"id": c["id"]} for c in ESTADO["clientes"]
                           if c["id"] == params[0]]
@@ -395,7 +398,8 @@ check("depois do login sai do mapa sem conta",
 
 # --- cliente sem e-mail não cria login ---
 r = http.post("/api/planejamento/clientes",
-              json={"nome": "Sem Email Teste", "segmento": "Serviços"},
+              json={"nome": "Sem Email Teste", "segmento": "Serviços",
+                    "documento": "390.533.447-05"},
               headers=H)
 sem_email_id = (r.get_json() or {}).get("id")
 r = http.post(f"/api/planejamento/clientes/{sem_email_id}/criar-login",
@@ -498,7 +502,8 @@ def get_db_falha():
 
 rp.get_db = get_db_falha
 r = http.post("/api/planejamento/clientes",
-              json={"nome": "Falha Conexão Teste"}, headers=H)
+              json={"nome": "Falha Conexão Teste",
+                    "documento": "145.382.067-17"}, headers=H)
 check("falha de conexão cadastro = 500 genérico sem detalhe interno",
       r.status_code == 500
       and r.get_json().get("erro_codigo") == "falha-conexao"

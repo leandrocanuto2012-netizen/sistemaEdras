@@ -245,10 +245,7 @@
           <label style="margin-top:10px;">Confirme a senha
             <input id="senha-acesso-conf" type="password" minlength="8" autocomplete="new-password" placeholder="Repita a senha" />
           </label>
-          <label class="lgpd" style="margin-top:12px;">
-            <input type="checkbox" id="pix-consentimento" />
-            <span><strong>Pix Automático (obrigatório):</strong> autorizo o débito automático via Pix Automático de <strong>R$ 9,90/mês por empresa</strong>, a partir do fim dos 6 meses grátis. O débito usa o CPF informado neste contrato. Posso cancelar quando quiser.</span>
-          </label>
+          <!-- Pix Automático: campo de marcar removido por enquanto (dono, 17/12/2026); lógica interna preservada, sem consentimento inventado. -->
         </div>
 
         <button type="button" class="btn btn-block" id="btn-assinar" onclick="assinarContrato()">Assinar digitalmente</button>
@@ -458,8 +455,6 @@
         var senhaConf = document.getElementById('senha-acesso-conf').value;
         if (senhaAcesso.length < 8) { msg.textContent = 'Crie uma senha de acesso com no mínimo 8 caracteres.'; msg.className = 'msg err'; return; }
         if (senhaAcesso !== senhaConf) { msg.textContent = 'A confirmação da senha não confere.'; msg.className = 'msg err'; return; }
-        pixConsentimento = document.getElementById('pix-consentimento').checked;
-        if (!pixConsentimento) { msg.textContent = 'É obrigatório autorizar o Pix Automático para criar a conta (o débito de R$ 9,90/mês só começa após os 6 meses grátis).'; msg.className = 'msg err'; return; }
       }
 
       btn.disabled = true;
@@ -476,7 +471,7 @@
         };
         if (leadId) {
           corpo.senha_acesso = senhaAcesso;
-          corpo.pix_automatico = { cpf: documento.replace(/\D/g, ''), consentimento: pixConsentimento };
+          /* sem campo de marcar Pix Automático por enquanto: nenhum consentimento é enviado/inventado */
         }
         var r = await fetch('/api/public/contrato-assinar', {
           method: 'POST',

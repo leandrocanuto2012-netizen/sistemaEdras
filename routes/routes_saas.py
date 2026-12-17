@@ -59,6 +59,7 @@ from services.saas import (
 from services.validacao import (
     ErroValidacao,
     cnpj_valido,
+    documento_valido,
     corpo_json,
     cpf_valido,
     email_valido,
@@ -452,6 +453,8 @@ def registrar_empresa():
         nome_empresa = texto(data, "nome_empresa", max_len=200, rotulo="empresa") \
             or texto(data, "empresa", max_len=200, rotulo="empresa")
         cnpj = texto(data, "cnpj", max_len=30, rotulo="CNPJ") or None
+        documento = texto(data, "documento", max_len=30,
+                          rotulo="documento") or None
         segmento = texto(data, "segmento", max_len=100, rotulo="segmento") or None
         email = email_valido(data)
         senha = senha_texto(data, "senha", rotulo="senha")
@@ -485,17 +488,34 @@ def registrar_empresa():
         return jsonify({"ok": False, "erro": "Informe um e-mail válido."}), 400
     if len(senha) < 8:
         return jsonify({"ok": False, "erro": "A senha deve ter no mínimo 8 caracteres."}), 400
-    # Plano mensal: a autorização do Pix Automático é obrigatória (é o
-    # meio de cobrança após os 6 meses grátis). Compra Antecipada: o
-    # pagamento é único via Pix — sem autorização recorrente.
-    if plano_codigo == PLANO_CODIGO and (not pix_consentimento or not cpf_valido(pix_cpf)):
+    # CPF ou CNPJ válido é obrigatório no cadastro (dono, 17/12/2026):
+    # aceita documento (CPF/CNPJ), cnpj ou o CPF do responsável.
+    documento_digitos = re.sub(
+        r"\D", "", documento or cnpj or pix_cpf or "")
+    if not documento_valido(documento_digitos):
         return jsonify({
             "ok": False,
-            "erro": (
-                "Para os 6 meses grátis é preciso autorizar o Pix Automático: "
-                "informe o CPF do responsável e aceite a autorização."
-            ),
+            "erro": "Informe um CPF ou CNPJ válido: o documento é "
+                    "obrigatório para cadastrar. Nada foi gravado.",
+            "erro_i18n": {
+                "pt": "Informe um CPF ou CNPJ válido: o documento é "
+                      "obrigatório para cadastrar. Nada foi gravado.",
+                "en": "Enter a valid CPF or CNPJ: the document is "
+                      "required to register. Nothing was saved.",
+                "es": "Informe un CPF o CNPJ válido: el documento es "
+                      "obligatorio para registrar. No se guardó nada.",
+            },
+            "erro_codigo": "documento-obrigatorio",
+            "campo": "documento",
         }), 400
+    if len(documento_digitos) == 14:
+        cnpj = documento_digitos
+    # Pix Automático: o campo de marcar saiu da tela por enquanto
+    # (dono, 17/12/2026) — o cadastro NÃO exige mais a autorização
+    # aqui e nenhum consentimento é inventado. A lógica interna de
+    # cobrança/Mercado Pago e os registros existentes ficam intactos;
+    # se o consentimento vier (API/ativação posterior), ele é
+    # registrado como antes.
 
     try:
         with get_db() as conn, conn.cursor() as cur:
@@ -544,10 +564,39 @@ def registrar_empresa():
                         "campo": "documento",
                     }), 409
 
+            if len(documento_digitos) == 11:
+                # CPF do responsável: coluna própria criada na hora
+                # (mesmo padrão das outras colunas sem migração manual).
+                cur.execute(
+                    "ALTER TABLE public.empresas ADD COLUMN IF NOT EXISTS "
+                    "documento_responsavel TEXT")
+                cur.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                    (f"documento:{documento_digitos}",))
+                cur.execute(
+                    "SELECT id FROM public.empresas WHERE "
+                    "regexp_replace(COALESCE(documento_responsavel, ''), "
+                    "'\\D', '', 'g') = %s LIMIT 1",
+                    (documento_digitos,))
+                if cur.fetchone():
+                    return jsonify({
+                        "ok": False,
+                        "erro": "Este CPF já é cadastrado. Nada foi gravado.",
+                        "erro_i18n": {
+                            "pt": "Este CPF já é cadastrado. Nada foi gravado.",
+                            "en": "This CPF is already registered. Nothing was saved.",
+                            "es": "Este CPF ya está registrado. No se guardó nada.",
+                        },
+                        "erro_codigo": "cliente-duplicado",
+                        "campo": "documento",
+                    }), 409
             empresa = _inserir(cur, "empresas", {
                 "nome": nome_empresa,
                 "razao_social": nome_empresa,
                 "cnpj": cnpj,
+                "documento_responsavel": (
+                    documento_digitos if len(documento_digitos) == 11
+                    else None),
                 "setor_codigo": segmento,
                 "porte": "ME",
             })
@@ -572,9 +621,16 @@ def registrar_empresa():
             pix_info = None
             pagamento = None
             if plano_codigo == PLANO_CODIGO:
-                pix_info = registrar_autorizacao(
-                    cur, empresa_id, usuario_id, pix_cpf, origem="REGISTRO"
-                )
+                if pix_consentimento and cpf_valido(pix_cpf):
+                    pix_info = registrar_autorizacao(
+                        cur, empresa_id, usuario_id, pix_cpf,
+                        origem="REGISTRO")
+                else:
+                    # Sem o campo de marcar (removido por enquanto):
+                    # assinatura nasce com Pix pendente, sem
+                    # consentimento inventado; ativa depois.
+                    pix_info = {"psp_status": "PENDENTE",
+                                "registrada": False}
             else:
                 # Compra Antecipada: tenta gerar a cobrança Pix de R$ 30
                 # na hora (só quando o PSP está configurado). Falha aqui
