@@ -3005,21 +3005,72 @@ def converter_lead(lead_id):
                 # documento não converte e nada é gravado.
                 conn.rollback()
                 return _resposta_documento_obrigatorio()
-            # Mesma regra do cadastro manual (dono, 17/12/2026):
-            # documento/e-mail/nome+e-mail já cadastrados na mesma
-            # empresa negam a conversão com 409 "já é cadastrado" —
-            # nada é gravado e o lead NÃO é marcado convertido; o
-            # ADM usa o cadastro existente.
+            # Conversão de lead (dono, 17/12/2026): documento/
+            # e-mail/nome+e-mail já cadastrados na mesma empresa
+            # VINCULAM o lead ao cliente existente — sem duplicar
+            # cadastro nem importar subdados de novo. Cadastro
+            # manual/edição/signup continuam negando duplicado.
             existente, campo_dup = _cliente_duplicado(cur, empresa_id, {
                 "nome": cliente.get("nome"),
                 "documento": documento,
                 "email": cliente.get("email"),
             })
             if existente:
-                conn.rollback()
+                cliente_id = existente["id"]
+                cur.execute(
+                    "UPDATE public.leads_site SET status = 'CONVERTIDO', "
+                    "convertido_cliente_id = %s, empresa_id = %s "
+                    "WHERE id = %s",
+                    (cliente_id, empresa_id, lead_id))
+                cur.execute(
+                    "SELECT UPPER(TRIM(status)) AS status, "
+                    "convertido_cliente_id FROM public.leads_site "
+                    "WHERE id = %s", (lead_id,))
+                conferido = cur.fetchone()
+                if (not conferido or conferido["status"] != "CONVERTIDO"
+                        or conferido["convertido_cliente_id"] != cliente_id):
+                    conn.rollback()
+                    return jsonify({
+                        "erro": "Não foi possível confirmar a "
+                                "conversão. Tente novamente.",
+                        "erro_codigo": "conversao-nao-confirmada"}), 500
+                conn.commit()
+                rotulo_pt, rotulo_en, rotulo_es = _ROTULOS_DUPLICADO.get(
+                    campo_dup, _ROTULOS_DUPLICADO["email"])
+                nome_existente = existente.get("nome") or ""
                 current_app.logger.info(
-                    "conversao lead negada: duplicado campo=%s", campo_dup)
-                return _resposta_cliente_duplicado(existente, campo_dup)
+                    "conversao lead vinculada: campo=%s cliente=%s",
+                    campo_dup, cliente_id)
+                return jsonify({
+                    "ok": True,
+                    "status": "CONVERTIDO",
+                    "cliente_id": cliente_id,
+                    "vinculado": True,
+                    "ja_cadastrado": True,
+                    "campo": campo_dup,
+                    "mensagem": (
+                        f"Lead vinculado ao cliente já cadastrado: "
+                        f"{nome_existente} (cadastro {cliente_id}), "
+                        f"mesmo {rotulo_pt}. Nenhum cadastro novo "
+                        "foi criado."),
+                    "mensagem_i18n": {
+                        "pt": (f"Lead vinculado ao cliente já "
+                               f"cadastrado: {nome_existente} "
+                               f"(cadastro {cliente_id}), mesmo "
+                               f"{rotulo_pt}. Nenhum cadastro novo "
+                               "foi criado."),
+                        "en": (f"Lead linked to the already "
+                               f"registered client: {nome_existente} "
+                               f"(record {cliente_id}), same "
+                               f"{rotulo_en}. No new record was "
+                               "created."),
+                        "es": (f"Lead vinculado al cliente ya "
+                               f"registrado: {nome_existente} "
+                               f"(registro {cliente_id}), mismo "
+                               f"{rotulo_es}. No se creó ningún "
+                               "registro nuevo."),
+                    },
+                }), 200
 
             colunas_vivas = _colunas(cur, "clientes_consultoria")
             colunas = ["empresa_id"]

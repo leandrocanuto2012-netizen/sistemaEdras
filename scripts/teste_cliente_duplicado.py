@@ -10,7 +10,9 @@ mesma empresa/escopo => 409 "já é cadastrado" nomeando o campo,
 nada gravado, sem "cadastrar mesmo assim" (confirmar_duplicado é
 ignorado). Nome igual sozinho NÃO bloqueia (homônimo). Outra
 empresa/escopo não bloqueia nem vaza existência. Vale no cadastro
-manual do ADM, na edição e na conversão de lead.
+manual do ADM e na edição; na conversão de lead, cliente já
+cadastrado VINCULA o lead ao cadastro existente (dono, 17/12/2026),
+sem duplicar.
 
 Rodar: python3 scripts/teste_cliente_duplicado.py
 """
@@ -103,6 +105,17 @@ class CurFake:
         elif "SELECT * FROM public.leads_site" in s:
             self._rows = [dict(l) for l in ESTADO["leads"]
                           if l["id"] == params[0]]
+        elif s.startswith("UPDATE public.leads_site SET status"):
+            for l in ESTADO["leads"]:
+                if l["id"] == params[2]:
+                    l["status"] = "CONVERTIDO"
+                    l["convertido_cliente_id"] = params[0]
+                    l["empresa_id"] = params[1]
+        elif "FROM public.leads_site" in s and "convertido_cliente_id" in s:
+            self._rows = [{"status": l["status"],
+                           "convertido_cliente_id":
+                               l.get("convertido_cliente_id")}
+                          for l in ESTADO["leads"] if l["id"] == params[0]]
         elif s.startswith("UPDATE public.clientes_consultoria SET "):
             sets = s.split(" SET ", 1)[1].split(" WHERE ")[0]
             campos = [x.split(" = ")[0].strip() for x in sets.split(", ")
@@ -240,7 +253,7 @@ r = http.put(f"/api/planejamento/clientes/{primeiro_id}", headers=H,
 check("edição do próprio com mesmo documento/e-mail = 200",
       r.status_code == 200, r.status_code)
 
-# conversão de lead duplicado: 409, lead não convertido, nada gravado
+# conversão de lead duplicado: vincula ao existente, sem duplicar
 ESTADO["leads"].append({
     "id": 7, "nome": "José Teste Duplicado", "email": "jose.teste@exemplo.com",
     "whatsapp": None, "empresa": None, "origem": "SITE_PUBLICO",
@@ -250,11 +263,21 @@ ESTADO["leads"].append({
 antes = len(ESTADO["clientes"])
 r = http.post("/api/planejamento/leads/7/converter", json={}, headers=H)
 corpo = r.get_json() or {}
-check("conversão de lead duplicado = 409 já é cadastrado, nada gravado",
-      r.status_code == 409 and corpo.get("erro_codigo") == "cliente-duplicado"
-      and "já é cadastrado" in (corpo.get("erro") or "")
+check("conversão de lead duplicado = vincula ao existente, sem duplicar",
+      r.status_code == 200 and corpo.get("vinculado") is True
+      and corpo.get("cliente_id") == primeiro_id
+      and "já cadastrado" in (corpo.get("mensagem") or "")
       and len(ESTADO["clientes"]) == antes
-      and ESTADO["leads"][0]["status"] == "NOVO", r.status_code)
+      and ESTADO["leads"][0]["status"] == "CONVERTIDO"
+      and ESTADO["leads"][0]["convertido_cliente_id"] == primeiro_id,
+      r.status_code)
+# converter de novo: idempotente, mesmo cliente
+r = http.post("/api/planejamento/leads/7/converter", json={}, headers=H)
+corpo = r.get_json() or {}
+check("reconversão do lead vinculado = ja_convertido, mesmo cliente",
+      r.status_code == 200 and corpo.get("ja_convertido") is True
+      and corpo.get("cliente_id") == primeiro_id
+      and len(ESTADO["clientes"]) == antes, r.status_code)
 
 # front: sem botão/fluxo de cadastrar mesmo assim
 html = open(os.path.join(os.path.dirname(os.path.dirname(

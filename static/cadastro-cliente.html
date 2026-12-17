@@ -952,7 +952,9 @@
       try {
         const d = await api('/api/planejamento/leads/' + leadId + '/converter', 'POST', {},
           { 'X-Confirm-Password': senha });
-        msg.textContent = 'Lead convertido em cliente.';
+        msg.textContent = d.vinculado
+          ? ((d.mensagem_i18n || {})[localStorage.getItem('edras_idioma') || 'pt'] || d.mensagem || 'Lead vinculado ao cliente já cadastrado.')
+          : 'Lead convertido em cliente.';
         msg.className = 'msg ok';
         document.getElementById('filtro-lead').value = 'CONVERTIDO';
         await carregarLeads();
