@@ -45,5 +45,14 @@ for corrompido in ["sobre cabelo", "não por um ladrão", "Receba ou relatório"
                    "tipo de voz você gostaria"]:
     checa(corrompido not in js, f"sem traducao corrompida: {corrompido}")
 
+# Entrada sem virgula no fim vira indexacao (["a"] ["b"] = undefined)
+# e derrubava o i18n inteiro em runtime, sumindo o seletor (17/12).
+checa(not re.search(r'\"]\s*\n\s*\["', js),
+      "nenhuma entrada sem virgula (indexacao acidental)")
+checa("if (!e || e.length !== 3) return;" in js,
+      "forEach do dicionario ignora entrada malformada")
+checa("buildSelector" in js and "edras-idiomas" in js,
+      "seletor PT/EN/ES e montado pelo i18n.js")
+
 print("FALHAS:", len(falhas))
 sys.exit(1 if falhas else 0)

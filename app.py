@@ -112,16 +112,24 @@ def _aplicar_headers_seguranca(response):
     return response
 
 
+# Site público (landing): sem botão de voltar — ele é só das telas
+# do sistema (entrar, painel/admin, portal e internas). Pedido do
+# Leandro em 17/12/2026.
+_CAMINHOS_SITE_PUBLICO = {"/", "/site", "/static/site.html"}
+
+
 def _injetar_botao_voltar(response):
-    # Botão de voltar em TODAS as telas (pedido do Leandro): injeta o
-    # static/voltar.js em toda resposta HTML 200 fora de /api, sem
-    # precisar editar cada HTML (landing, entrar, admin, portal...).
-    # Qualquer falha aqui devolve a resposta original — o botão nunca
-    # pode quebrar uma tela.
+    # Botão de voltar só nas telas do sistema: injeta o
+    # static/voltar.js em toda resposta HTML 200 fora de /api e fora
+    # do site público, sem precisar editar cada HTML (entrar, admin,
+    # portal...). Qualquer falha aqui devolve a resposta original —
+    # o botão nunca pode quebrar uma tela.
     try:
         if response.status_code != 200:
             return response
         if request.path.startswith("/api/"):
+            return response
+        if request.path in _CAMINHOS_SITE_PUBLICO:
             return response
         if not (response.content_type or "").startswith("text/html"):
             return response

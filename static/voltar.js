@@ -1,6 +1,8 @@
-/* Botão de voltar do EDRAS 360 — presente em todas as telas.
-   Injetado pelo app.py em toda resposta HTML (landing, entrar,
-   painel/admin, portal e demais páginas), sem tocar em cada HTML.
+/* Botão de voltar do EDRAS 360 — só nas telas do sistema.
+   Injetado pelo app.py nas respostas HTML fora do site público
+   (entrar, painel/admin, portal e internas), sem tocar em cada HTML.
+   Fica acima do seletor de idiomas (mesmo canto inferior esquerdo)
+   para os dois aparecerem sem um cobrir o outro.
    Comportamento: volta no histórico do navegador; sem histórico
    (link direto), vai para a página inicial do EDRAS. */
 (function () {
@@ -29,7 +31,7 @@
     btn.style.cssText = [
       'position:fixed',
       'left:max(14px, env(safe-area-inset-left))',
-      'bottom:max(14px, env(safe-area-inset-bottom))',
+      'bottom:max(68px, calc(env(safe-area-inset-bottom) + 54px))',
       'z-index:2147483000',
       'padding:10px 18px',
       'border-radius:999px',
