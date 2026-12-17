@@ -196,6 +196,30 @@ cliente_ok = {
     "observacoes": "Cliente de crédito sem conta.",
 }
 
+# --- retorno vazio: lista/mapa sem nenhum cliente ---
+r = http.get("/api/planejamento/clientes-sem-conta")
+corpo = r.get_json() or {}
+check("mapa vazio = 200 lista vazia + resumo zerado, sem quebrar",
+      r.status_code == 200 and corpo.get("clientes") == []
+      and (corpo.get("resumo") or {}).get("total") == 0, r.status_code)
+r = http.get("/api/planejamento/clientes-sem-conta?busca=nao-existe-xyz")
+check("busca sem resultado = 200 retorno vazio tratado",
+      r.status_code == 200 and r.get_json().get("clientes") == [])
+
+# --- front: erro mantém dados e avisa; vazio tem mensagem própria ---
+html = open(os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), "static", "cadastro-cliente.html"),
+    encoding="utf-8").read()
+trecho_salvar = html[html.index("async function salvarCliente"):
+                     html.index("async function carregarMapa")]
+check("front cadastro: erro avisa e não limpa o formulário",
+      "msg.textContent = e.message" in trecho_salvar
+      and "form-cliente').reset()" not in trecho_salvar)
+check("front mapa vazio: mensagem 'Nenhum cliente sem conta'",
+      "Nenhum cliente sem conta. Cadastre o primeiro" in html)
+check("front criar login: erro avisa (alert) sem fingir sucesso",
+      "catch (e) { alert(e.message); }" in html)
+
 # --- vazio / tipo errado ---
 r = http.post("/api/planejamento/clientes", json={}, headers=H)
 check("cadastro vazio = 400 campo nome",
@@ -274,6 +298,9 @@ check("mapa lista o cliente sem conta + resumo",
 r = http.get("/api/planejamento/clientes-sem-conta?cidade=Curitiba")
 check("mapa filtro cidade sem resultado = lista vazia",
       r.status_code == 200 and r.get_json()["resumo"]["total"] == 0)
+r = http.get("/api/planejamento/clientes-sem-conta?busca=zzz-sem-resultado")
+check("mapa busca sem resultado com base cheia = lista vazia",
+      r.status_code == 200 and r.get_json().get("clientes") == [])
 r = http.get("/api/planejamento/clientes-sem-conta?usa_edras=nao&segmento=comercio")
 check("mapa filtro sem EDRAS + segmento (sem acento) encontra",
       r.status_code == 200 and r.get_json()["resumo"]["total"] == 1)
