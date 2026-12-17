@@ -672,6 +672,15 @@ except Exception as e:
     app.logger.error(f"Falha ao registrar routes_recuperacao: {e}")
 
 try:
+    # Aceite LGPD da empresa (aba Termo & Auditoria LGPD): so a conta
+    # da propria empresa registra/revoga; ADM inspecionando consulta
+    # o status/log em somente leitura e a rota recusa o registro dele.
+    from routes.routes_lgpd import lgpd_bp
+    app.register_blueprint(lgpd_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_lgpd: {e}")
+
+try:
     # Configurações da LcAdvisory (CNPJ e links): o admin preenche no
     # painel e o sistema salva; o site e o contrato leem em público.
     from routes.routes_configuracoes import configuracoes_bp

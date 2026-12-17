@@ -1239,17 +1239,21 @@
                     </label>
                   </div>
 
+                  <div id="lgpd-aviso-somente-leitura" style="display:none; background:#fffbeb; border:1px solid #fcd34d; color:#92400e; padding:10px 12px; border-radius:8px; font-size:12px; line-height:1.5; margin-bottom:12px;">
+                    <strong>Somente leitura:</strong> o aceite LGPD só pode ser dado pela própria empresa, na conta dela. O administrador inspecionando vê o status e o log de auditoria, mas não registra nem revoga aceite em nome da empresa.
+                  </div>
+
                   <div style="display:flex; gap:10px;">
-                    <button type="button" class="btn" style="flex:1;" onclick="registrarConsentimentoLgpd()">Registrar Aceite LGPD</button>
-                    <button type="button" class="btn-outline" style="color:var(--red); border-color:#fca5a5;" onclick="revogarConsentimentoLgpd()">Revogar / Anonimizar</button>
+                    <button type="button" id="btn-lgpd-registrar" class="btn" style="flex:1;" onclick="registrarConsentimentoLgpd()">Registrar Aceite LGPD</button>
+                    <button type="button" id="btn-lgpd-revogar" class="btn-outline" style="color:var(--red); border-color:#fca5a5;" onclick="revogarConsentimentoLgpd()">Revogar / Anonimizar</button>
                   </div>
                 </div>
 
                 <div class="box">
                   <h3 style="margin:0 0 12px 0; font-size:15px;">Log de Auditoria & Protocolo LGPD</h3>
                   <div style="background:#ffffff; border:1px solid var(--border); padding:14px; border-radius:8px; font-size:12px; line-height:1.7;">
-                    <div><strong>Status Atual:</strong> <span id="lgpd-status-texto" class="badge badge-green">Consentimento Ativo & Assinado</span></div>
-                    <div><strong>Protocolo Hash LGPD:</strong> <span id="lgpd-hash-protocolo" style="font-family:monospace;">LGPD-EDRAS-2026-98F4A2C1</span></div>
+                    <div><strong>Status Atual:</strong> <span id="lgpd-status-texto" class="badge badge-amber">Consultando registro…</span></div>
+                    <div><strong>Protocolo Hash LGPD:</strong> <span id="lgpd-hash-protocolo" style="font-family:monospace;">—</span></div>
                     <div><strong>Data/Hora do Registro:</strong> <span id="lgpd-data-registro">--</span></div>
                     <div><strong>Retenção & Criptografia:</strong> AES-256 em repouso + RLS Supabase por Empresa</div>
                   </div>
@@ -1689,7 +1693,8 @@
       document.getElementById('tela-troca-senha').style.display = 'none';
       document.getElementById('tela-pagamento-pendente').style.display = 'none';
       mostrarAvisoDoisFatores();
-      document.getElementById('lgpd-data-registro').innerText = localStorage.getItem('edras_lgpd_data') || new Date().toLocaleString('pt-BR');
+      lgpdEmpresaInspecionadaId = null;
+      carregarStatusLgpd();
       atualizarSeloEcossistema();
 
       if (role === 'ADMIN') {
@@ -2530,26 +2535,134 @@
       alert('Livro Eletrônico validado e integrado!');
     }
 
-    function registrarConsentimentoLgpd() {
-      const agora = new Date().toLocaleString('pt-BR');
-      const hash = 'LGPD-EDRAS-' + Math.random().toString(36).substring(2, 10).toUpperCase();
-      document.getElementById('lgpd-status-texto').className = 'badge badge-green';
-      document.getElementById('lgpd-status-texto').innerText = 'Consentimento Ativo & Assinado';
-      document.getElementById('lgpd-hash-protocolo').innerText = hash;
-      document.getElementById('lgpd-data-registro').innerText = agora;
-      document.getElementById('badge-lgpd-topo').className = 'badge badge-green';
-      document.getElementById('badge-lgpd-topo').innerText = 'LGPD Ativo';
-      document.getElementById('rel-rodape-lgpd').innerText = `Protocolo ${hash} em ${agora}`;
-      alert(`Consentimento LGPD registrado sob protocolo ${hash}.`);
+    // Aceite LGPD: so a propria empresa (conta CLIENTE) registra ou
+    // revoga. ADM inspecionando ve status/log em somente leitura; a
+    // trava vale na tela e no servidor (POST /api/lgpd/aceite -> 403).
+    let lgpdEmpresaInspecionadaId = null;
+
+    function lgpdPodeRegistrar() {
+      return localStorage.getItem('edras_role') === 'CLIENTE';
     }
 
-    function revogarConsentimentoLgpd() {
-      if (!confirm('Deseja revogar o consentimento LGPD e encerrar a sessão?')) return;
-      document.getElementById('lgpd-status-texto').className = 'badge badge-red';
-      document.getElementById('lgpd-status-texto').innerText = 'Consentimento Revogado pelo Titular';
-      document.getElementById('badge-lgpd-topo').className = 'badge badge-red';
-      document.getElementById('badge-lgpd-topo').innerText = 'LGPD Revogado';
-      alert('Consentimento revogado conforme Art. 18, IX da Lei nº 13.709/2018.');
+    function aplicarPermissaoLgpd() {
+      const pode = lgpdPodeRegistrar();
+      ['lgpd-perm-bacen', 'lgpd-perm-fiscal', 'lgpd-perm-credito',
+       'btn-lgpd-registrar', 'btn-lgpd-revogar'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = !pode;
+      });
+      const aviso = document.getElementById('lgpd-aviso-somente-leitura');
+      if (aviso) aviso.style.display = pode ? 'none' : 'block';
+    }
+
+    function pintarStatusLgpd(d) {
+      const statusEl = document.getElementById('lgpd-status-texto');
+      const badgeTopo = document.getElementById('badge-lgpd-topo');
+      const perm = (d && d.permissoes) || {};
+      document.getElementById('lgpd-perm-bacen').checked = perm.bacen === true;
+      document.getElementById('lgpd-perm-fiscal').checked = perm.fiscal === true;
+      document.getElementById('lgpd-perm-credito').checked = perm.credito === true;
+      document.getElementById('lgpd-hash-protocolo').innerText =
+        (d && d.protocolo) || '—';
+      const quando = d && (d.revogado_em || d.registrado_em);
+      document.getElementById('lgpd-data-registro').innerText = quando
+        ? new Date(quando).toLocaleString('pt-BR') : '--';
+      if (d && d.status === 'ativo') {
+        statusEl.className = 'badge badge-green';
+        statusEl.innerText = 'Consentimento Ativo & Assinado';
+        badgeTopo.className = 'badge badge-green';
+        badgeTopo.innerText = 'LGPD Ativo';
+        document.getElementById('rel-rodape-lgpd').innerText =
+          `Protocolo ${d.protocolo} em ${new Date(d.registrado_em).toLocaleString('pt-BR')}`;
+      } else if (d && d.status === 'revogado') {
+        statusEl.className = 'badge badge-red';
+        statusEl.innerText = 'Consentimento Revogado pelo Titular';
+        badgeTopo.className = 'badge badge-red';
+        badgeTopo.innerText = 'LGPD Revogado';
+      } else {
+        statusEl.className = 'badge badge-amber';
+        statusEl.innerText = 'Sem aceite registrado pela empresa';
+        badgeTopo.className = 'badge badge-amber';
+        badgeTopo.innerText = 'LGPD Pendente';
+      }
+      aplicarPermissaoLgpd();
+    }
+
+    async function carregarStatusLgpd() {
+      aplicarPermissaoLgpd();
+      try {
+        const qs = (!lgpdPodeRegistrar() && lgpdEmpresaInspecionadaId)
+          ? `?empresa_id=${encodeURIComponent(lgpdEmpresaInspecionadaId)}` : '';
+        const r = await apiFetch('/api/lgpd/aceite' + qs);
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.erro || 'consulta recusada');
+        pintarStatusLgpd(d);
+      } catch (e) {
+        const statusEl = document.getElementById('lgpd-status-texto');
+        statusEl.className = 'badge badge-amber';
+        statusEl.innerText = 'Não foi possível consultar o registro';
+        aplicarPermissaoLgpd();
+      }
+    }
+
+    function atualizarStatusLgpd() {
+      // Mexer nos checkboxes nao registra nada: so o botao, na conta
+      // da empresa, grava no servidor.
+      if (!lgpdPodeRegistrar()) aplicarPermissaoLgpd();
+    }
+
+    async function registrarConsentimentoLgpd() {
+      if (!lgpdPodeRegistrar()) {
+        alert('O aceite LGPD só pode ser dado pela própria empresa, na conta dela. O administrador inspecionando não registra aceite em nome da empresa.');
+        aplicarPermissaoLgpd();
+        return;
+      }
+      try {
+        const r = await apiFetch('/api/lgpd/aceite', {
+          method: 'POST',
+          body: JSON.stringify({
+            acao: 'registrar',
+            permissoes: {
+              bacen: document.getElementById('lgpd-perm-bacen').checked,
+              fiscal: document.getElementById('lgpd-perm-fiscal').checked,
+              credito: document.getElementById('lgpd-perm-credito').checked,
+            },
+          }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          alert(d.erro || 'Não foi possível registrar o aceite LGPD. Nada foi registrado.');
+          return;
+        }
+        pintarStatusLgpd(d);
+        alert(`Consentimento LGPD registrado sob protocolo ${d.protocolo}.`);
+      } catch (e) {
+        alert('Sem conexão com o servidor. Nada foi registrado — tente novamente.');
+      }
+    }
+
+    async function revogarConsentimentoLgpd() {
+      if (!lgpdPodeRegistrar()) {
+        alert('A revogação do aceite LGPD só pode ser feita pela própria empresa, na conta dela. O administrador inspecionando não revoga em nome da empresa.');
+        aplicarPermissaoLgpd();
+        return;
+      }
+      if (!confirm('Deseja revogar o consentimento LGPD?')) return;
+      try {
+        const r = await apiFetch('/api/lgpd/aceite', {
+          method: 'POST',
+          body: JSON.stringify({ acao: 'revogar' }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          alert(d.erro || 'Não foi possível revogar o aceite LGPD. Nada foi alterado.');
+          return;
+        }
+        pintarStatusLgpd(d);
+        alert('Consentimento revogado conforme Art. 18, IX da Lei nº 13.709/2018.');
+      } catch (e) {
+        alert('Sem conexão com o servidor. Nada foi alterado — tente novamente.');
+      }
     }
 
     // =========================================================================
@@ -3229,6 +3342,10 @@
       document.getElementById('btn-recalcular-topo').style.display = 'inline-block';
       document.getElementById('btn-atalho-config').style.display = 'inline-block';
       document.getElementById('badge-perfil-logado').innerHTML = `ADM inspecionando: <strong>${nome}</strong> <a href="#" onclick="aplicarSessaoNaTela(); return false;" style="margin-left:6px; color:var(--accent);">[Voltar Carteira]</a>`;
+      // LGPD em somente leitura na inspecao: consulta o status/log da
+      // empresa inspecionada, sem registrar/revogar em nome dela.
+      lgpdEmpresaInspecionadaId = (empCache && empCache.id) || null;
+      carregarStatusLgpd();
       abrirFichario(1);
       recalcularEstrategiaEdras({});
     }
