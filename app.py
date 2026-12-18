@@ -484,11 +484,15 @@ def termo_adesao_aceite():
         return jsonify({"sucesso": False,
                         "erro": "Sessão inválida ou expirada. Faça login novamente."}), 401
     dados = request.get_json(silent=True) or {}
-    versao = str(dados.get("versao") or "").strip()
+    if not isinstance(dados, dict) or not isinstance(dados.get("versao"), str):
+        return jsonify({"sucesso": False,
+                        "erro": "Informe a versão do termo aceita."}), 400
+    versao = dados["versao"].strip()
     if not versao or len(versao) > 20:
         return jsonify({"sucesso": False,
                         "erro": "Informe a versão do termo aceita."}), 400
-    aceite_em = str(dados.get("aceite_em") or "")[:40] or None
+    aceite_em = dados.get("aceite_em")
+    aceite_em = aceite_em.strip()[:40] if isinstance(aceite_em, str) and aceite_em.strip() else None
     try:
         with get_db() as conn:
             with conn.cursor() as cur:

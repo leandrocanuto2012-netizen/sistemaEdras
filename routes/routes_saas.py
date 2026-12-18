@@ -449,10 +449,10 @@ def registrar_empresa():
         return jsonify({"ok": True}), 200
     try:
         data = corpo_json(request)
-        nome_usuario = texto(data, "nome_usuario", max_len=200, rotulo="nome") \
-            or texto(data, "nome", max_len=200, rotulo="nome")
-        nome_empresa = texto(data, "nome_empresa", max_len=200, rotulo="empresa") \
-            or texto(data, "empresa", max_len=200, rotulo="empresa")
+        nome_usuario = texto(data, "nome_usuario", max_len=120, rotulo="nome") \
+            or texto(data, "nome", max_len=120, rotulo="nome")
+        nome_empresa = texto(data, "nome_empresa", max_len=160, rotulo="empresa") \
+            or texto(data, "empresa", max_len=160, rotulo="empresa")
         cnpj = texto(data, "cnpj", max_len=30, rotulo="CNPJ") or None
         documento = texto(data, "documento", max_len=30,
                           rotulo="documento") or None

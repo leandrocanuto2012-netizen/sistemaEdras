@@ -200,7 +200,14 @@ class DiagnosticoEngine:
                     "cadastrada_em": _iso_cadastro_empresa(emp),
                 }
 
-        if self._tabela_existe(cur, "lancamentos_contabeis"):
+        if (self._tabela_existe(cur, "lancamentos_contabeis")
+                and _coluna_existe(cur, "lancamentos_contabeis", "tipo")
+                and _coluna_existe(cur, "lancamentos_contabeis", "valor")
+                and _coluna_existe(cur, "lancamentos_contabeis",
+                                   "data_lancamento")):
+            # Tabela sem as colunas tipo/valor (schema antigo do modelo)
+            # nao derruba o resumo com 500: a fonte fica como sem dados
+            # e o aviso de demonstracao aparece, como nas outras fontes.
             cur.execute("""
                 SELECT
                     COALESCE(SUM(CASE WHEN tipo IN ('RECEITA', 'CREDITO') THEN valor ELSE 0 END), 0) AS receitas,
@@ -219,10 +226,13 @@ class DiagnosticoEngine:
                 metricas["despesas_fixas"] = round(desp * 0.35, 2)
 
         if self._tabela_existe(cur, "ecac_situacao_fiscal"):
-            cur.execute("""
+            ordem = ("ORDER BY importado_em DESC"
+                     if _coluna_existe(cur, "ecac_situacao_fiscal",
+                                       "importado_em") else "")
+            cur.execute(f"""
                 SELECT * FROM public.ecac_situacao_fiscal
                 WHERE empresa_id::text = %s
-                ORDER BY importado_em DESC LIMIT 1
+                {ordem} LIMIT 1
             """, (self.empresa_id,))
             ecac = cur.fetchone()
             if ecac:
@@ -232,7 +242,13 @@ class DiagnosticoEngine:
                 metricas["status_cnd"] = ecac.get("status_cnd") or "REGULAR"
                 metricas["debitos_ecac"] = _num(ecac.get("total_debitos_abertos"))
 
-        if self._tabela_existe(cur, "open_finance_contas"):
+        if (self._tabela_existe(cur, "open_finance_contas")
+                and _coluna_existe(cur, "open_finance_contas",
+                                   "saldo_disponivel")
+                and _coluna_existe(cur, "open_finance_contas",
+                                   "limite_credito_total")
+                and _coluna_existe(cur, "open_finance_contas",
+                                   "taxa_juros_media_am")):
             cur.execute("""
                 SELECT
                     COALESCE(SUM(saldo_disponivel), 0) AS saldo,

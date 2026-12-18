@@ -42,7 +42,10 @@ def corpo_json(request):
 
 
 def texto(data, campo, padrao="", max_len=500, rotulo=None):
-    """Campo de texto: None vira padrão; tipo errado é 400 nomeando o campo."""
+    """Campo de texto: None vira padrão; tipo errado ou texto acima do
+    limite é 400 nomeando o campo. Nunca trunca em silêncio: truncar
+    gravava dado cortado ou estourava a coluna do banco com 500
+    (ex.: nome de 180 caracteres numa coluna VARCHAR(160))."""
     valor = data.get(campo)
     if valor is None:
         return padrao
@@ -50,7 +53,14 @@ def texto(data, campo, padrao="", max_len=500, rotulo=None):
         raise ErroValidacao(
             campo, f"O campo {rotulo or campo} deve ser texto."
         )
-    return valor.strip()[:max_len]
+    limpo = valor.strip()
+    if len(limpo) > max_len:
+        raise ErroValidacao(
+            campo,
+            f"O campo {rotulo or campo} é muito longo "
+            f"(máximo {max_len} caracteres).",
+        )
+    return limpo
 
 
 def aceite_lgpd(data, campo):
@@ -59,7 +69,7 @@ def aceite_lgpd(data, campo):
 
 
 def email_valido(data, campo="email"):
-    email = texto(data, campo, max_len=254, rotulo="e-mail").lower()
+    email = texto(data, campo, max_len=160, rotulo="e-mail").lower()
     if not EMAIL_RE.match(email):
         raise ErroValidacao(campo, "Informe um e-mail válido.")
     return email

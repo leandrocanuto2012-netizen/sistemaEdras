@@ -576,10 +576,10 @@ def lead_publico():
         return jsonify({"ok": True}), 200
     try:
         data = corpo_json(request)
-        nome = texto(data, "nome", max_len=200, rotulo="nome")
+        nome = texto(data, "nome", max_len=160, rotulo="nome")
         email = email_valido(data)
         whatsapp = telefone_opcional(data, "whatsapp", rotulo="WhatsApp")
-        empresa = texto(data, "empresa", max_len=200, rotulo="empresa")
+        empresa = texto(data, "empresa", max_len=160, rotulo="empresa")
         segmento = texto(data, "segmento", max_len=100, rotulo="segmento")
         faixa = texto(data, "faturamento_faixa", padrao="NAO_INFORMADO",
                       max_len=30, rotulo="faixa de faturamento") or "NAO_INFORMADO"
@@ -650,6 +650,18 @@ def _coluna_dados_completos(cur):
     return cur.fetchone() is not None
 
 
+# Limites = colunas VARCHAR de public.clientes_consultoria (sql/01):
+# acima disso é 400 nomeando o campo, nunca truncar nem 500 de coluna.
+LIMITES_TEXTO_CLIENTE = {
+    "nome": 160, "empresa_trabalho": 160, "conjuge_nome": 160,
+    "endereco_logradouro": 200, "fonte_renda": 200,
+    "endereco_numero": 20, "endereco_complemento": 100,
+    "endereco_bairro": 100, "endereco_cidade": 100, "endereco_uf": 2,
+    "endereco_cep": 10, "profissao": 120, "conjuge_profissao": 120,
+    "rg": 20, "observacoes": 5000,
+}
+
+
 def _limpar_cliente_publico(raw):
     """Valida o dicionário 'cliente' do site para os campos do cadastro ADM.
 
@@ -691,11 +703,18 @@ def _limpar_cliente_publico(raw):
         elif campo in ("email", "conjuge_email"):
             if not isinstance(valor, str) or not EMAIL_RE.match(valor.strip().lower()):
                 raise ErroValidacao(caminho, "Informe um e-mail válido.")
-            limpo[campo] = valor.strip().lower()[:254]
+            if len(valor.strip()) > 160:
+                raise ErroValidacao(caminho, "O e-mail é muito longo (máximo 160 caracteres).")
+            limpo[campo] = valor.strip().lower()
         else:
             if not isinstance(valor, str):
                 raise ErroValidacao(caminho, f"O campo {campo} deve ser texto.")
-            limpo[campo] = valor.strip()[:200] if campo != "observacoes" else valor.strip()[:5000]
+            limite = LIMITES_TEXTO_CLIENTE.get(campo, 200)
+            if len(valor.strip()) > limite:
+                raise ErroValidacao(
+                    caminho,
+                    f"O campo {campo} é muito longo (máximo {limite} caracteres).")
+            limpo[campo] = valor.strip()
     for campo_min in ("nome", "empresa_trabalho"):
         if campo_min in limpo and len(limpo[campo_min]) < 2:
             raise ErroValidacao(
@@ -749,7 +768,12 @@ def _limpar_lista_publica(lista, recurso):
             else:
                 if not isinstance(valor, str):
                     raise ErroValidacao(caminho, f"O campo {campo} deve ser texto.")
-                novo[campo] = valor.strip()[:200] if campo != "observacao" else valor.strip()[:2000]
+                limite = 2000 if campo == "observacao" else 200
+                if len(valor.strip()) > limite:
+                    raise ErroValidacao(
+                        caminho,
+                        f"O campo {campo} é muito longo (máximo {limite} caracteres).")
+                novo[campo] = valor.strip()
         if tem_algo:
             limpa.append(novo)
     return limpa
@@ -768,11 +792,11 @@ def lead_completo_publico():
         return jsonify({"ok": True}), 200
     try:
         data = corpo_json(request)
-        nome = texto(data, "nome", max_len=200, rotulo="nome")
+        nome = texto(data, "nome", max_len=160, rotulo="nome")
         email = email_valido(data)
         whatsapp = telefone_opcional(data, "telefone", rotulo="telefone") \
             or telefone_opcional(data, "whatsapp", rotulo="WhatsApp")
-        empresa = texto(data, "empresa", max_len=200, rotulo="empresa")
+        empresa = texto(data, "empresa", max_len=160, rotulo="empresa")
         segmento = texto(data, "segmento", max_len=100, rotulo="segmento")
         faixa = texto(data, "faturamento_faixa", padrao="NAO_INFORMADO",
                       max_len=30, rotulo="faixa de faturamento") or "NAO_INFORMADO"
@@ -913,7 +937,7 @@ def contrato_assinar_publico():
         return jsonify({"ok": True}), 200
     try:
         data = corpo_json(request)
-        nome = texto(data, "nome", max_len=200, rotulo="nome")
+        nome = texto(data, "nome", max_len=160, rotulo="nome")
         documento = texto(data, "documento", max_len=30, rotulo="documento")
         email = email_valido(data)
         tipo = texto(data, "tipo_assinatura", max_len=20, rotulo="tipo de assinatura")

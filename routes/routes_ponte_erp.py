@@ -972,6 +972,11 @@ def montar_diagnostico(dados):
         _buscar(resultado, "margem"),
         _buscar(faturamento, "margem"),
     )
+    if margem_pct is not None and margem_pct > 100:
+        # Margem acima de 100% é impossível (lucro maior que a receita
+        # com despesa >= 0): resposta malformada do ERP. O sinal é
+        # ignorado — nunca vira elogio nem score premiado.
+        margem_pct = None
     if margem_pct is None:
         receita = _primeiro(_buscar(resultado, "receita"),
                             _buscar(faturamento, "atual"),
