@@ -551,6 +551,9 @@
         <span id="badge-ecossistema" class="badge badge-red" title="Ecossistema não confirmado: LcA-ERP e EDRAS 360° ainda não estão ligados para esta empresa.">LcA EDRAS 360</span>
         <span id="badge-plano" class="badge badge-blue" title="Plano do EDRAS 360°">Sem plano</span>
         <span id="badge-perfil-logado" class="badge badge-blue">Cliente</span>
+        <button type="button" class="btn-outline" id="btn-limpar-cache-painel" onclick="limparCacheEAtualizar(this)">Limpar cache e atualizar</button>
+        <span data-cache-status role="status" style="display:none; font-size:12px;"></span>
+        <button type="button" class="btn-outline" id="btn-relatorios-exemplos-topo" onclick="abrirRelatoriosExemplos()">Relatórios exemplos</button>
         <a class="btn-outline" id="btn-console-adm" style="display:none; text-decoration:none;" href="/static/admin.html">Console ADM</a>
         <a class="btn-outline" href="/site" style="text-decoration:none;">Voltar para o site</a>
         <a class="btn-outline" href="/seguranca" style="text-decoration:none;">Segurança (2 etapas)</a>
@@ -602,23 +605,23 @@
                 <span class="kpi" id="kpi-score-geral" style="color:var(--accent);">--</span>
                 <span style="font-size:14px; font-weight:700; color:var(--green);" id="kpi-score-futuro">→ -- / 100</span>
               </div>
-              <span id="badge-status-empresa" class="badge badge-green">Potencial de Alta com Projeto</span>
+              <span id="badge-status-empresa" class="badge badge-green">Carregando…</span>
               <span id="kpi-nivel-confianca" style="font-size:12px; color:var(--text-muted); margin-left:6px;">Nível de Confiança: —</span>
               <div style="font-size:12px; color:var(--text-muted); margin-top:6px;"><span>Cadastrada em</span>: <strong id="cadastro-empresa">—</strong></div>
             </div>
             <div class="card" style="margin-bottom:0;">
               <span class="label">Risco de Negócio & Rating Crédito</span>
-              <div class="kpi" id="kpi-risco-negocio" style="color:var(--amber);">0,0%</div>
-              <span id="kpi-rating-bacen" style="font-size:12px; color:var(--text-muted);">Rating BACEN: B • Risco Moderado</span>
+              <div class="kpi" id="kpi-risco-negocio" style="color:var(--amber);">—</div>
+              <span id="kpi-rating-bacen" style="font-size:12px; color:var(--text-muted);">Rating: — carregando/sem dados</span>
             </div>
             <div class="card" style="margin-bottom:0;">
               <span class="label">Receita Bruta do Período</span>
-              <div class="kpi" id="kpi-receita-mes" style="color:var(--green);">R$ 0,00</div>
+              <div class="kpi" id="kpi-receita-mes" style="color:var(--green);">—</div>
               <span id="kpi-dias-periodo" style="font-size:12px; color:var(--text-muted);">Período selecionado</span>
             </div>
             <div class="card" style="margin-bottom:0;">
               <span class="label">Margem Líquida Pós-Tributos</span>
-              <div class="kpi" id="kpi-margem-mes">0,0%</div>
+              <div class="kpi" id="kpi-margem-mes">—</div>
               <span id="kpi-ebitda-mes" style="font-size:12px; color:var(--text-muted);">Alíquota e-CAC descontada</span>
             </div>
           </div>
@@ -799,7 +802,7 @@
             <div class="grid-2">
               <div class="box">
                 <label class="label">Faturamento Mensal (R$)</label>
-                <input type="number" id="mp-faturamento" class="input" value="85000">
+                <input type="number" id="mp-faturamento" class="input" value="" placeholder="sem dados">
                 <div style="margin-top: 10px;">
                   <label class="label">% Vendas no Crédito / Antecipadas</label>
                   <input type="number" id="mp-pct-credito" class="input" value="55" min="0" max="100">
@@ -809,8 +812,8 @@
               <div class="box">
                 <label class="label">Margem Operacional (%) & Caixa Consolidado (R$)</label>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                  <input type="number" id="margem-atual" class="input" value="23.0" step="0.1">
-                  <input type="number" id="mp-saldo-medio" class="input" value="42800">
+                  <input type="number" id="margem-atual" class="input" value="" placeholder="sem dados" step="0.1">
+                  <input type="number" id="mp-saldo-medio" class="input" value="" placeholder="sem dados">
                 </div>
                 <div style="margin-top: 10px;">
                   <label class="label">Cotações: Dólar (R$) | Ouro (R$/g)</label>
@@ -857,23 +860,23 @@
               <div class="grid-4" style="margin-bottom:0;">
                 <div class="box">
                   <span class="label">Score Atual (Hoje)</span>
-                  <div id="box-score-atual" class="kpi" style="color:var(--accent);">76 / 100</div>
+                  <div id="box-score-atual" class="kpi" style="color:var(--accent);">—</div>
                   <span style="font-size:11px; color:var(--text-muted);">Base BACEN + e-CAC + Caixa</span>
                 </div>
                 <div class="box" style="background:#f0fdf4; border-color:#bbf7d0;">
                   <span class="label" style="color:#065f46;">Score Futuro (Com Projeto)</span>
-                  <div id="box-score-futuro" class="kpi" style="color:var(--green);">91 / 100</div>
-                  <span id="box-ganho-score" style="font-size:11px; color:#065f46; font-weight:600;">+15 pts após implantação</span>
+                  <div id="box-score-futuro" class="kpi" style="color:var(--green);">—</div>
+                  <span id="box-ganho-score" style="font-size:11px; color:#065f46; font-weight:600;">carregando/sem dados</span>
                 </div>
                 <div class="box">
                   <span class="label">% Risco de Negócio Atual</span>
-                  <div id="box-risco-atual-pct" class="kpi" style="color:var(--amber);">21,5%</div>
-                  <span id="box-risco-futuro-pct" style="font-size:11px; color:var(--green); font-weight:600;">Cai para 8,4% com o projeto</span>
+                  <div id="box-risco-atual-pct" class="kpi" style="color:var(--amber);">—</div>
+                  <span id="box-risco-futuro-pct" style="font-size:11px; color:var(--green); font-weight:600;">carregando/sem dados</span>
                 </div>
                 <div class="box">
                   <span class="label">Rating BACEN & Capacidade</span>
-                  <div id="box-rating-cmn" class="kpi" style="color:var(--text-main);">B → AA</div>
-                  <span id="box-parcela-max" style="font-size:11px; color:var(--text-muted);">Parcela segura: R$ 0,00/mês</span>
+                  <div id="box-rating-cmn" class="kpi" style="color:var(--text-main);">—</div>
+                  <span id="box-parcela-max" style="font-size:11px; color:var(--text-muted);">Parcela segura: — sem dados</span>
                 </div>
               </div>
             </div>
@@ -1478,22 +1481,22 @@
             <div class="grid-4" style="margin-bottom:20px;">
               <div class="box">
                 <span class="label">Score Atual vs. Futuro</span>
-                <div id="rel-kpi-score" style="font-size:20px; font-weight:700; color:var(--accent);">76 → 91 / 100</div>
+                <div id="rel-kpi-score" style="font-size:20px; font-weight:700; color:var(--accent);">—</div>
                 <span style="font-size:11px; color:var(--green); font-weight:600;">Elevação projetada c/ projeto</span>
               </div>
               <div class="box">
                 <span class="label">% Risco de Negócio (Atual → Futuro)</span>
-                <div id="rel-kpi-risco" style="font-size:20px; font-weight:700; color:var(--amber);">21,5% → 8,4%</div>
-                <span id="rel-kpi-rating" style="font-size:11px; color:var(--text-muted);">Rating BACEN: B → AA</span>
+                <div id="rel-kpi-risco" style="font-size:20px; font-weight:700; color:var(--amber);">—</div>
+                <span id="rel-kpi-rating" style="font-size:11px; color:var(--text-muted);">Rating: — carregando/sem dados</span>
               </div>
               <div class="box">
                 <span class="label">Lucro Líquido & Capacidade (DSCR)</span>
-                <div id="rel-kpi-lucro" style="font-size:20px; font-weight:700; color:var(--green);">R$ 0,00</div>
-                <span id="rel-kpi-dscr" style="font-size:11px; color:var(--text-muted);">DSCR: 0,00x</span>
+                <div id="rel-kpi-lucro" style="font-size:20px; font-weight:700; color:var(--green);">—</div>
+                <span id="rel-kpi-dscr" style="font-size:11px; color:var(--text-muted);">DSCR: — sem dados</span>
               </div>
               <div class="box">
                 <span class="label">Patrimônio Governança (<span id="rel-kpi-anos">10</span>a)</span>
-                <div id="rel-kpi-patrimonio" style="font-size:20px; font-weight:700; color:var(--accent);">R$ 0,00</div>
+                <div id="rel-kpi-patrimonio" style="font-size:20px; font-weight:700; color:var(--accent);">—</div>
                 <span style="font-size:11px; color:var(--text-muted);">Lastro PF/PJ integrado</span>
               </div>
             </div>
@@ -1792,6 +1795,19 @@
       } catch (e) { return null; }
     }
 
+    function relatoriosExemplosDaUrl() {
+      try {
+        const v = new URLSearchParams(window.location.search)
+          .get('relatorios_exemplos');
+        if (v === null) return null;
+        const valor = String(v).trim().toUpperCase();
+        if (['OURO', 'PRATA', 'BRONZE', 'COMUNICADO'].includes(valor)) {
+          return valor;
+        }
+        return 'OURO';
+      } catch (e) { return null; }
+    }
+
     function inspecaoDaUrl() {
       const clienteId = idInspecaoClienteDaUrl();
       if (clienteId !== null) return { tipo: 'PESSOA_FISICA', id: clienteId };
@@ -1844,6 +1860,22 @@
 
       if (role === 'ADMIN') {
         const inspecao = inspecaoDaUrl();
+        const exemplosPedido = relatoriosExemplosDaUrl();
+        if (inspecao === null && exemplosPedido !== null) {
+          document.getElementById('app-shell').style.display = 'block';
+          document.getElementById('badge-perfil-logado').innerText = `ADM • ${email}`;
+          document.getElementById('badge-perfil-logado').className = 'badge badge-amber';
+          document.getElementById('visao-cliente').style.display = 'block';
+          document.getElementById('visao-parceiro').style.display = 'none';
+          document.getElementById('box-periodo-topo').style.display = 'none';
+          document.getElementById('btn-recalcular-topo').style.display = 'none';
+          document.getElementById('btn-atalho-config').style.display = 'none';
+          document.getElementById('btn-console-adm').style.display = 'inline-block';
+          abrirRelatoriosExemplos(
+            exemplosPedido === 'COMUNICADO' ? 'OURO' : exemplosPedido,
+            exemplosPedido === 'COMUNICADO');
+          return;
+        }
         if (inspecao === null) {
           // Entrada do ADM: console unico, sem tela duplicada aqui.
           window.location.href = '/static/admin.html';
@@ -1881,6 +1913,11 @@
         document.getElementById('box-periodo-topo').style.display = 'none';
         document.getElementById('btn-recalcular-topo').style.display = 'none';
         document.getElementById('btn-atalho-config').style.display = 'none';
+        const btnExemplosParceiro = document.getElementById('btn-relatorios-exemplos-topo');
+        if (btnExemplosParceiro) btnExemplosParceiro.style.display = 'none';
+        if (relatoriosExemplosDaUrl() !== null) {
+          mostrarAvisoInspecao('Relatórios exemplos são para administrador e usuário/cliente. Nada foi aberto nesta conta de parceiro.');
+        }
         carregarMinhaCarteiraParceiro();
         return;
       }
@@ -1900,9 +1937,17 @@
         document.getElementById('box-periodo-topo').style.display = 'flex';
         document.getElementById('btn-recalcular-topo').style.display = 'inline-block';
         document.getElementById('btn-atalho-config').style.display = 'inline-block';
-        abrirFichario(1);
-        carregarResumo360();
-        carregarComunicadoPrimeiroAcesso();
+        const exemplosPedidoCliente = relatoriosExemplosDaUrl();
+        if (exemplosPedidoCliente !== null) {
+          abrirRelatoriosExemplos(
+            exemplosPedidoCliente === 'COMUNICADO'
+              ? 'OURO' : exemplosPedidoCliente,
+            exemplosPedidoCliente === 'COMUNICADO');
+        } else {
+          abrirFichario(1);
+          carregarResumo360();
+          carregarComunicadoPrimeiroAcesso();
+        }
       });
     }
 
@@ -2907,12 +2952,12 @@
 
     let chartRadarInstance, chartEvolucaoInstance, chartComposicaoInstance;
 
-    function renderizarGraficos(dados, scoreAtual = 76, scoreFuturo = 91) {
-      const scores = dados.scores_pilares || [scoreAtual, 72, 68, 81, 75];
+    function renderizarGraficos(dados, scoreAtual, scoreFuturo) {
+      const scores = Array.isArray(dados.scores_pilares) ? dados.scores_pilares : [];
       const scoresProjetados = scores.map(s => Math.min(98, Math.round(s + (scoreFuturo - scoreAtual))));
       const meses = dados.historico_meses || ['Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-      const receitas = dados.historico_receitas || [72000, 76500, 74000, 81000, 83500, 85000];
-      const custos = dados.historico_custos || [59000, 62000, 61500, 66000, 68000, 69500];
+      const receitas = Array.isArray(dados.historico_receitas) ? dados.historico_receitas : [];
+      const custos = Array.isArray(dados.historico_custos) ? dados.historico_custos : [];
 
       if (chartRadarInstance) chartRadarInstance.destroy();
       chartRadarInstance = new Chart(document.getElementById('chartRadar'), {
@@ -2964,7 +3009,7 @@
         data: {
           labels: ['Pix / Débito', 'Crédito à Vista', 'Crédito Parcelado'],
           datasets: [{
-            data: [45, 35, 20],
+            data: Array.isArray(dados.composicao_recebiveis) ? dados.composicao_recebiveis : [],
             backgroundColor: ['#059669', '#0284c7', '#f59e0b'],
             borderWidth: 2,
             borderColor: '#ffffff'
@@ -2974,7 +3019,44 @@
       });
     }
 
-    let scoreBaseApi = 76;
+    let scoreBaseApi = null;
+    let dados360ReaisCarregados = false;
+    function neutralizar360Real(mensagem) {
+      dados360ReaisCarregados = false;
+      scoreBaseApi = null;
+      const texto = mensagem || 'Carregando…';
+      const valores = {
+        'kpi-score-geral': '—', 'kpi-score-futuro': '—',
+        'badge-status-empresa': texto,
+        'kpi-risco-negocio': '—',
+        'kpi-rating-bacen': 'Rating: — ' + texto.toLowerCase(),
+        'kpi-receita-mes': '—', 'kpi-margem-mes': '—',
+        'kpi-ebitda-mes': texto, 'box-score-atual': '—',
+        'box-score-futuro': '—', 'box-ganho-score': texto,
+        'box-risco-atual-pct': '—', 'box-risco-futuro-pct': texto,
+        'box-rating-cmn': '—', 'box-parcela-max': 'Parcela segura: —',
+        'rel-kpi-score': '—', 'rel-kpi-risco': '—',
+        'rel-kpi-rating': 'Rating: — ' + texto.toLowerCase(),
+        'rel-kpi-lucro': '—', 'rel-kpi-dscr': 'DSCR: —',
+        'rel-kpi-patrimonio': '—',
+      };
+      Object.entries(valores).forEach(([id, valor]) => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = valor;
+      });
+      const parecer = document.getElementById('rel-parecer-credito');
+      if (parecer) parecer.innerHTML = '<p><strong>' + texto +
+        '</strong> Nenhum score, rating ou valor de modelo é exibido ' +
+        'no relatório real antes dos dados chegarem.</p>';
+      const conteudo = document.getElementById('conteudo-relatorio');
+      if (conteudo) conteudo.innerHTML = '<p>' + texto + '</p>';
+      [chartRadarInstance, chartEvolucaoInstance,
+       chartComposicaoInstance].forEach(chart => {
+        if (chart) chart.destroy();
+      });
+      chartRadarInstance = chartEvolucaoInstance =
+        chartComposicaoInstance = null;
+    }
     // Nível de Confiança (Bronze / Prata / Ouro) + número da conta do
     // cliente (empresa_id) — vêm de GET /api/consultoria/resumo-360 e
     // alimentam o selo da Visão Geral e o relatório final (Fichário 6).
@@ -3188,8 +3270,15 @@
     // sem misturar com o relatorio real.
     let relatoriosExemplosCache = null;
     let relatorioExemploAtual = null;
-    async function abrirRelatoriosExemplos() {
+    async function abrirRelatoriosExemplos(nivelPedido, reverComunicado) {
+      const nivel = ['OURO', 'PRATA', 'BRONZE'].includes(nivelPedido)
+        ? nivelPedido : 'OURO';
+      document.getElementById('app-shell').style.display = 'block';
+      document.getElementById('visao-cliente').style.display = 'block';
+      document.getElementById('visao-parceiro').style.display = 'none';
       abrirFichario(6);
+      const tabExemplos = document.getElementById('tab-relatorios-exemplos');
+      if (tabExemplos) tabExemplos.classList.add('active');
       const painel = document.getElementById('painel-relatorios-exemplos');
       if (painel) painel.style.display = 'block';
       const msg = document.getElementById('msg-relatorios-exemplos');
@@ -3206,7 +3295,8 @@
         }
       }
       if (msg) msg.textContent = 'Escolha Ouro, Prata ou Bronze. O exemplo abre abaixo, no mesmo padrão do relatório real, com opção de imprimir.';
-      mostrarRelatorioExemplo('OURO');
+      mostrarRelatorioExemplo(nivel);
+      if (reverComunicado) reverComunicadoPrimeiroAcesso();
     }
     function mostrarRelatorioExemplo(nivel) {
       const exemplos = relatoriosExemplosCache || [];
@@ -3251,6 +3341,19 @@
       if (painel) painel.style.display = 'none';
       const banner = document.getElementById('banner-relatorio-exemplo');
       if (banner) banner.style.display = 'none';
+      neutralizar360Real('Carregando…');
+      const inspecao = inspecaoDaUrl();
+      if (inspecao !== null) {
+        // Volta ao relatorio real da empresa/PF inspecionada, sem
+        // misturar o exemplo com o dado dela.
+        inspecaoSolicitadaChave = null;
+        repetirInspecao(inspecao.tipo, inspecao.id);
+        return;
+      }
+      if (localStorage.getItem('edras_role') === 'ADMIN') {
+        window.location.href = '/static/admin.html';
+        return;
+      }
       await carregarResumo360();
     }
 
@@ -3292,6 +3395,7 @@
     }
 
     async function carregarResumo360() {
+      neutralizar360Real('Carregando…');
       const per = obterPeriodoSelecionado();
       document.getElementById('kpi-dias-periodo').innerText = per.label;
       const avisoDemo = document.getElementById('aviso-dados-demonstracao');
@@ -3319,9 +3423,14 @@
           avisoDemo.style.display = 'none';
         }
 
-        const receita = Number(data.receita_bruta || 85000);
-        const margem = Number(data.margem_operacional || 23.0);
-        scoreBaseApi = Number(data.score_geral || 76);
+        const receita = data.receita_bruta == null
+          ? null : Number(data.receita_bruta);
+        const margem = data.margem_operacional == null
+          ? null : Number(data.margem_operacional);
+        scoreBaseApi = data.score_geral == null
+          ? null : Number(data.score_geral);
+        dados360ReaisCarregados = data.dados_demonstracao !== true
+          && scoreBaseApi !== null && Number.isFinite(scoreBaseApi);
 
         // Nível de Confiança (calculado pelo servidor, dos dados
         // conectados) + número da conta do cliente.
@@ -3334,14 +3443,29 @@
             : 'Nível de Confiança: —';
         }
 
-        document.getElementById('kpi-receita-mes').innerText = formatBRL(receita);
-        document.getElementById('mp-faturamento').value = receita;
-        document.getElementById('margem-atual').value = margem;
+        document.getElementById('kpi-receita-mes').innerText =
+          receita === null || !Number.isFinite(receita)
+            ? '— sem dados' : formatBRL(receita);
+        document.getElementById('mp-faturamento').value =
+          receita === null ? '' : receita;
+        document.getElementById('margem-atual').value =
+          margem === null ? '' : margem;
 
         renderizarTabelaDiagnosticos(data.problemas || []);
-        recalcularEstrategiaEdras(data);
+        if (dados360ReaisCarregados) {
+          recalcularEstrategiaEdras(data);
+        } else {
+          neutralizar360Real(data.dados_demonstracao === true
+            ? 'Sem dados reais suficientes'
+            : 'Sem dados suficientes');
+          if (data.dados_demonstracao === true) {
+            avisoDemo.textContent = msgDemoPadrao;
+            avisoDemo.style.display = 'block';
+          }
+        }
         carregarRelatorioConfiabilidade(data.empresa_id || numeroContaAtual);
       } catch (err) {
+        neutralizar360Real('Erro ao carregar — sem dados exibidos');
         document.getElementById('kpi-score-geral').innerText = '—';
         document.getElementById('kpi-score-futuro').innerText = '—';
         document.getElementById('kpi-receita-mes').innerText = '—';
@@ -3527,6 +3651,12 @@
     }
 
     function recalcularEstrategiaEdras(dadosApi = null) {
+      if (relatorioExemploAtual) return;
+      if (!dados360ReaisCarregados || scoreBaseApi === null
+          || !Number.isFinite(scoreBaseApi)) {
+        neutralizar360Real('Sem dados suficientes');
+        return;
+      }
       const per = obterPeriodoSelecionado();
       const obj = document.getElementById('objetivo-estrategico').value;
       const fat = parseFloat(document.getElementById('mp-faturamento').value) || 0;
@@ -3906,6 +4036,7 @@
       }
       const seq = ++inspecaoCargaSeq;
       limparTituloEmpresaAtual();
+      neutralizar360Real('Carregando…');
       document.getElementById('visao-cliente').style.display = 'none';
       mostrarAvisoInspecao('Carregando a empresa do Console ADM…' + VOLTAR_CONSOLE_HTML);
       try {
@@ -3946,6 +4077,7 @@
       }
       const seq = ++inspecaoCargaSeq;
       limparTituloEmpresaAtual();
+      neutralizar360Real('Carregando…');
       document.getElementById('visao-cliente').style.display = 'none';
       mostrarAvisoInspecao('Carregando a pessoa física do Console ADM…' + VOLTAR_CONSOLE_HTML);
       try {
@@ -4056,6 +4188,7 @@
       if (avisoDemo) avisoDemo.style.display = 'none';
       // Relatorio 360 real da pessoa fisica (confiabilidade, rating,
       // itens, ultima pagina), sem fichario de empresa/demo.
+      neutralizar360Real('Carregando…');
       mostrarSomenteRelatorioInspecao();
       const identPf = document.getElementById('rel-identificacao-cliente');
       if (identPf) identPf.innerHTML =
@@ -4149,11 +4282,14 @@
       if (socio) socio.value = '';
       const cnd = document.getElementById('ecac-cnd');
       if (cnd && emp.status_cnd) cnd.value = emp.status_cnd;
-      scoreBaseApi = (emp.score_360 == null) ? 0 : Number(emp.score_360);
+      scoreBaseApi = (emp.score_360 == null) ? null : Number(emp.score_360);
+      dados360ReaisCarregados = scoreBaseApi !== null
+        && Number.isFinite(scoreBaseApi);
       const avisoDemo = document.getElementById('aviso-dados-demonstracao');
       if (avisoDemo) avisoDemo.style.display = 'none';
       mostrarFichariosInspecao();
-      recalcularEstrategiaEdras({});
+      if (dados360ReaisCarregados) recalcularEstrategiaEdras({});
+      else neutralizar360Real('Sem dados suficientes');
       if (emp.score_360 == null) {
         // Recalculo de estrategia nao inventa score da empresa.
         document.getElementById('kpi-score-geral').innerText = '—';
@@ -4169,6 +4305,7 @@
     });
   </script>
 <script src="/static/i18n.js" defer></script>
+<script src="/static/limpar-cache.js" defer></script>
 <script src="/static/pwa.js" defer></script>
 <script src="/static/voz.js" defer></script>
 </body>

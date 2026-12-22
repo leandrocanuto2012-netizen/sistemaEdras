@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import os
 import re
+import time
 from functools import wraps
 from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify, current_app
@@ -713,7 +714,15 @@ def upload_ofx_open_finance():
 # score/dados indisponíveis honestos. Valor de demonstração do motor
 # nunca entra como dado real da carteira.
 # ============================================================================
-def _linha_empresa_radar(conn, emp, data_inicio, data_fim):
+# Lista do radar e leve por padrao: diagnostico pesado de todas as
+# empresas em sequencia estourava o timeout e escondia a carteira.
+# Detalhe so ao abrir uma empresa ou com ?diagnostico=detalhado, e
+# mesmo assim com orcamento total; o resto volta pendente honesto.
+CARTEIRA_DIAGNOSTICO_ORCAMENTO_SEGUNDOS = 8.0
+
+
+def _linha_empresa_radar(conn, emp, data_inicio, data_fim,
+                         diagnostico=True):
     emp_id = str(emp["id"])
     setor = resolver_setor(emp.get("setor_codigo"))
     linha = {
@@ -744,7 +753,13 @@ def _linha_empresa_radar(conn, emp, data_inicio, data_fim):
         "potencial_receita_edras": None,
         "dados_disponiveis": False,
         "erro_diagnostico": None,
+        "diagnostico_pendente": not diagnostico,
     }
+    if not diagnostico:
+        linha["erro_diagnostico"] = (
+            "Diagnóstico detalhado ao abrir o 360° — "
+            "lista rápida, sem score inventado.")
+        return linha
     try:
         diag = DiagnosticoEngine(
             conn, emp_id, data_inicio, data_fim).executar_diagnostico_360()
@@ -922,6 +937,10 @@ def admin_carteira_360():
     except (TypeError, ValueError):
         offset = 0
 
+    detalhado = str(request.args.get("diagnostico") or "").strip().lower() \
+        in ("1", "true", "sim", "detalhado")
+    inicio_carteira = time.monotonic()
+    diagnosticos_pendentes = 0
     empresas_resultado = []
     pessoas_fisicas = []
     total_empresas = 0
@@ -954,8 +973,14 @@ def admin_carteira_360():
                     lista_emp = []
                     avisos.append("Empresas ainda não disponíveis.")
                 for emp in lista_emp:
+                    dentro_orcamento = detalhado and (
+                        time.monotonic() - inicio_carteira
+                        <= CARTEIRA_DIAGNOSTICO_ORCAMENTO_SEGUNDOS)
                     linha = _linha_empresa_radar(
-                        conn, emp, data_inicio, data_fim)
+                        conn, emp, data_inicio, data_fim,
+                        diagnostico=dentro_orcamento)
+                    if linha.get("diagnostico_pendente"):
+                        diagnosticos_pendentes += 1
                     if linha.get("erro_diagnostico") and \
                             "indisponível" in linha["erro_diagnostico"]:
                         falhas_diagnostico += 1
@@ -994,6 +1019,8 @@ def admin_carteira_360():
         "tem_mais_pessoas_fisicas":
             offset + len(pessoas_fisicas) < total_pessoas,
         "falhas_diagnostico": falhas_diagnostico,
+        "diagnostico_modo": "detalhado" if detalhado else "leve",
+        "diagnosticos_pendentes": diagnosticos_pendentes,
         "avisos": avisos,
         "empresas": empresas_resultado,
         "pessoas_fisicas": pessoas_fisicas,

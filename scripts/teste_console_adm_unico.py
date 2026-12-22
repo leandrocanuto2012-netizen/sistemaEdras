@@ -76,6 +76,10 @@ for trecho in ['id="card-carteira-radar"', 'id="total-empresas"',
                "'X-Confirm-Password'",
                "apiFetch('/api/parceiros'"]:
     checa(trecho in admin, f"console unico tem: {trecho}")
+checa('id="card-relatorios-exemplos-adm"' in admin
+      and '/entrar?relatorios_exemplos=OURO' in admin
+      and '/entrar?relatorios_exemplos=COMUNICADO' in admin,
+      "console ADM tem menu Relatorios exemplos + rever comunicado")
 checa(admin.count('id="card-parceiros-adm"') == 1
       and admin.count('id="card-carteira-radar"') == 1,
       "radar e parceiros uma vez so no console")
@@ -86,6 +90,11 @@ checa("/entrar?inspecionar_empresa_id=${encodeURIComponent(id)}" in admin,
 checa(not re.search(r"inspecionar_empresa_id=[^\"']*(cnpj|faturamento|caixa|senha)",
                     admin, re.I),
       "deep link sem dado sensivel na URL")
+checa("dashboard.html" not in admin,
+      "console sem link morto dashboard.html")
+checa('class="nome-360" href="/entrar?inspecionar_empresa_id=${encodeURIComponent(id)}"' in admin
+      and 'class="nome-360" href="/entrar?inspecionar_cliente_id=${encodeURIComponent(id)}"' in admin,
+      "nome no radar abre o mesmo 360 da empresa/PF, sem pop-up")
 checa("inspecionarClienteComoAdmin('${" not in index,
       "inspecao nao recebe nome/CNPJ inline (sem injecao por aspas)")
 
@@ -134,7 +143,8 @@ let inspecionandoEmpresaComoAdmin = false;
 let clienteAtualInfo = {}, nivelConfiancaAtual = null, numeroContaAtual = '';
 let lgpdEmpresaInspecionadaId = null;
 let inspecaoSolicitadaChave = null, inspecaoCargaSeq = 0;
-let scoreBaseApi = 0;
+let scoreBaseApi = null, dados360ReaisCarregados = false;
+function neutralizar360Real(m){ dados360ReaisCarregados = false; scoreBaseApi = null; }
 function escParc(v){ return String(v==null?'':v).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function seloNivel(n){ return '[' + n + ']'; }
 function atualizarTituloEmpresaAtual(nome){ inspecionada = nome || null; }
@@ -214,8 +224,10 @@ __FUNCOES_INDEX__
   checa(corpo.includes('Grande &lt;b&gt;') && corpo.includes('Pequena'),
         'radar lista todas, nome escapado');
   checa(corpo.includes('/entrar?inspecionar_empresa_id=7')
+        && corpo.includes('class="nome-360" href="/entrar?inspecionar_empresa_id=7"')
+        && !corpo.includes('dashboard.html')
         && !corpo.includes('faturamento') && !corpo.includes('cnpj='),
-        'radar: Abrir 360 so com id na URL');
+        'radar: nome e Abrir 360 so com id na URL, sem link morto');
   checa(String(el('total-oportunidades').textContent) === '1',
         'KPI oportunidades grandes = 1');
   el('adm-filtro-oportunidade').value = 'GRANDES';

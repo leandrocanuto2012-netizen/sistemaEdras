@@ -12,6 +12,7 @@ Rodar: python3 scripts/teste_carteira_pf_radar.py
 """
 import os
 import secrets
+import time
 import subprocess
 import sys
 import tempfile
@@ -232,10 +233,16 @@ class ConnFake:
 
 
 class EngineFake:
+    chamadas = 0
+    atraso = 0
+
     def __init__(self, conn, emp_id, ini, fim):
         self.emp_id = emp_id
 
     def executar_diagnostico_360(self):
+        EngineFake.chamadas += 1
+        if EngineFake.atraso:
+            time.sleep(EngineFake.atraso)
         if self.emp_id == "emp-falha":
             raise RuntimeError("diagnostico quebrou (ficticio)")
         if self.emp_id == "emp-teste":
@@ -318,6 +325,19 @@ check("contadores separados empresas/PF",
       and d.get("total_pessoas_fisicas") == 3
       and d.get("exibidas") == 5
       and d.get("exibidas_pessoas_fisicas") == 3)
+check("lista padrao leve nao roda diagnostico pesado",
+      EngineFake.chamadas == 0
+      and d.get("diagnostico_modo") == "leve"
+      and d.get("diagnosticos_pendentes") == 5
+      and all(e["score_360"] is None and e["diagnostico_pendente"]
+              for e in empresas))
+r = http.get("/api/admin/carteira-360?diagnostico=detalhado",
+             headers=MASTER)
+d = r.get_json() or {}
+empresas = d.get("empresas") or []
+check("diagnostico detalhado sob pedido roda o motor",
+      r.status_code == 200 and EngineFake.chamadas == 5
+      and d.get("diagnostico_modo") == "detalhado")
 falha = next(e for e in empresas if e["id"] == "emp-falha")
 check("empresa que falha aparece sem dados, nao derruba as outras",
       falha["score_360"] is None and falha["faturamento_mensal"] is None
@@ -342,6 +362,28 @@ check("PF sem conta/sem empresa no radar, sem valor inventado",
       pf_sem["sem_conta"] is True and pf_sem["empresa_id"] is None
       and pf_sem["faturamento_mensal"] is None
       and pf_sem["score_360"] is None)
+
+# empresa lenta no detalhado: orcamento corta o resto, lista volta
+EngineFake.chamadas = 0
+EngineFake.atraso = 0.05
+orcamento_ok = rc.CARTEIRA_DIAGNOSTICO_ORCAMENTO_SEGUNDOS
+rc.CARTEIRA_DIAGNOSTICO_ORCAMENTO_SEGUNDOS = 0.01
+try:
+    inicio = time.monotonic()
+    r = http.get("/api/admin/carteira-360?diagnostico=detalhado",
+                 headers=MASTER)
+    duracao = time.monotonic() - inicio
+finally:
+    rc.CARTEIRA_DIAGNOSTICO_ORCAMENTO_SEGUNDOS = orcamento_ok
+    EngineFake.atraso = 0
+d = r.get_json() or {}
+check("empresa lenta nao trava a lista: orcamento deixa resto pendente",
+      r.status_code == 200 and len(d.get("empresas") or []) == 5
+      and EngineFake.chamadas < 5
+      and (d.get("diagnosticos_pendentes") or 0) >= 3
+      and duracao < 1,
+      f"chamadas={EngineFake.chamadas} duracao={duracao:.2f}")
+EngineFake.chamadas = 0
 
 # escopo: ADMIN comum so PF do escopo dele; master todas
 r = http.get("/api/admin/carteira-360", headers=ADMIN_LCA)
@@ -449,8 +491,16 @@ admin = ler("static/admin.html")
 index = ler("static/index.html")
 sw = ler("static/sw.js")
 pwa = ler("static/pwa.js")
+check("radar timeout preserva lista boa/KPI e tem tentar de novo",
+      "tinhaListaBoa" in admin
+      and "A última lista carregada continua na tela" in admin
+      and "nenhum KPI foi zerado" in admin
+      and ">Tentar de novo</button>" in admin
+      and "window.__carteiraTotalEmpresas = 0" not in admin
+      and "apiFetchComTimeout('/api/admin/carteira-360', {}, 15000)" in admin
+      and "empresasDiagnosticadas" in admin)
 check("radar busca autenticado com timeout e no-store",
-      "apiFetchComTimeout('/api/admin/carteira-360', {}, 25000)" in admin
+      "apiFetchComTimeout('/api/admin/carteira-360', {}, 15000)" in admin
       and "cache: 'no-store'" in admin
       and "AbortController" in admin)
 check("radar separa empresas/PF e tem filtro PF",
@@ -482,8 +532,8 @@ check("carregando sempre resolve: timeout, tentar de novo, voltar",
 check("PF titulo com nome da pessoa e fichario de empresa escondido",
       "atualizarTituloEmpresaAtual(\n        nome, 'Pessoa Física'"
       in index and "esconderFichariosInspecao" in index)
-check("cache: SW v3 rede-primeiro, API fora, offline mantido",
-      "edras360-v3" in sw and "cache: 'no-store'" in sw
+check("cache: SW v4 rede-primeiro, API fora, offline mantido",
+      "edras360-v4" in sw and "cache: 'no-store'" in sw
       and "url.pathname.indexOf('/api/') === 0" in sw
       and "/offline.html" in sw)
 check("cache: PWA atualiza SW sem cache HTTP",
@@ -621,7 +671,9 @@ global.localStorage = { getItem: () => 'token-teste' };
 let inspecionandoEmpresaComoAdmin = false;
 let clienteAtualInfo = {}, nivelConfiancaAtual = null, numeroContaAtual = '';
 let lgpdEmpresaInspecionadaId = null;
-let inspecaoSolicitadaChave = null, inspecaoCargaSeq = 0, scoreBaseApi = 0;
+let inspecaoSolicitadaChave = null, inspecaoCargaSeq = 0, scoreBaseApi = null;
+let dados360ReaisCarregados = false, estadoNeutro360 = '';
+function neutralizar360Real(mensagem){ dados360ReaisCarregados = false; scoreBaseApi = null; estadoNeutro360 = mensagem || ''; }
 let tituloChamado = null, fetchChamado = 0, ultimaUrl = '', modoFetch = 'ok';
 function escParc(v){ return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function seloNivel(n){ return '[' + n + ']'; }

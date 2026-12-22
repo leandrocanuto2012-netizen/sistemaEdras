@@ -13,17 +13,47 @@
 <meta name="apple-mobile-web-app-title" content="EDRAS 360°">
 <link rel="apple-touch-icon" href="/pwa/icon-192.png">
   <style>
-    :root { --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #64748b; --primary: #0f172a; --accent: #1d4ed8; --border: #e2e8f0; }
+    :root { --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #64748b; --primary: #0f172a; --accent: #1d4ed8; --border: #e2e8f0; --gold: #c7a66a; --gold-dark: #8a6d1f; --gold-soft: #fbf7ea; }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    html, body { max-width: 100%; overflow-x: clip; }
     body { margin: 0; background: var(--bg); color: var(--text); }
-    header { background: var(--primary); color: #fff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
-    main { max-width: 1280px; margin: 24px auto; padding: 0 20px; display: grid; gap: 20px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    header { background: var(--primary); color: #fff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+    main { width: 100%; max-width: 1280px; margin: 24px auto; padding: 0 20px; display: grid; gap: 20px; }
+    .card { min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; box-shadow: 0 1px 3px rgba(15, 23, 42, .05); }
+    .card > h2 { margin: 0 0 8px; line-height: 1.25; }
+    .card > p { line-height: 1.5; }
+    .card-descricao { color: var(--muted); margin: 0 0 16px; }
     table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
-    input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; margin-top: 4px; }
-    button { background: var(--accent); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; cursor: pointer; }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    input, select, textarea { width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; margin-top: 5px; background: #fff; color: var(--text); }
+    button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 16px; border: 1px solid transparent; border-radius: 10px; background: var(--accent); color: #fff; font: inherit; font-weight: 700; line-height: 1.2; text-align: center; text-decoration: none; cursor: pointer; }
+    button:disabled, .btn[aria-disabled="true"] { cursor: not-allowed; opacity: .55; }
+    button:focus-visible, .btn:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid rgba(199, 166, 106, .55); outline-offset: 2px; }
+    .btn-primario { background: var(--gold); border-color: #b08d4f; color: #1a1408; }
+    .btn-secundario { background: #fff; border-color: #cbd5e1; color: var(--primary); }
+    .btn-perigo { background: #b91c1c; border-color: #991b1b; color: #fff; font-weight: 800; }
+    .acoes-card { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+    .consultoria-grupos { display: grid; gap: 18px; }
+    .consultoria-grupo h3 { margin: 0 0 9px; color: var(--gold-dark); font-size: .82rem; letter-spacing: .08em; text-transform: uppercase; }
+    .consultoria-acoes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    .consultoria-acoes .btn { width: 100%; min-height: 52px; padding: 11px 12px; }
+    .nome-360 { color: var(--primary); font-weight: 800; text-decoration-color: var(--gold); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+    .nome-360:hover { color: var(--gold-dark); }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 20px; }
+    @media (max-width: 900px) {
+      .consultoria-acoes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      header { padding: 14px 16px; }
+      main { margin: 16px auto; padding: 0 12px; gap: 14px; }
+      .card { padding: 16px; border-radius: 12px; }
+      .card table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .acoes-card > button, .acoes-card > .btn { flex: 1 1 160px; }
+    }
+    @media (max-width: 430px) {
+      .consultoria-acoes { grid-template-columns: minmax(0, 1fr); }
+      .consultoria-acoes .btn { min-height: 50px; }
+    }
   </style>
 </head>
 <body>
@@ -41,6 +71,8 @@
       <a href="/site" style="color:#fff;">Voltar para o site</a>
       <span id="sessao-topo-adm" style="color:#fff;"></span>
       <a id="link-login-topo" href="/entrar?perfil=admin" style="color:#fff;">Entrar (login)</a>
+      <button type="button" id="btn-limpar-cache-adm" onclick="limparCacheEAtualizar(this)" style="background:#fff; color:var(--text); border:1px solid var(--border);">Limpar cache e atualizar</button>
+      <span data-cache-status role="status" style="display:none; color:#fff; font-size:12px;"></span>
       <button type="button" id="btn-sair-topo" onclick="sairConsoleAdm()" style="display:none; background:#fff; color:var(--text); border:1px solid var(--border);">Sair</button>
     </div>
   </header>
@@ -79,12 +111,12 @@
 
     <div class="card" id="card-limpeza-edras" style="border-color:#fca5a5;">
       <h2 style="margin-top:0;">Limpeza do EDRAS — manter só Leandro, Maria, Assados e um teste</h2>
-      <p style="color:var(--muted); margin-top:0;">Só o master executa. Ficam <strong>Leandro/LcAdvisory</strong>, <strong>Maria Silva/Mercado Exemplo</strong>, <strong>Casa de Assados</strong> e <strong>Empresa Teste Ltda</strong>. As outras empresas saem com leads, clientes, diagnósticos, recuperações de senha e registros ligados. Confira o inventário, baixe a cópia se quiser, digite a confirmação e sua senha de master. Se o banco mudar depois do inventário, a limpeza recusa e pede conferir de novo.</p>
-      <p id="erro-limpeza-edras" style="display:none; color:#b91c1c;"></p>
-      <p id="ok-limpeza-edras" style="display:none; color:#15803d;"></p>
-      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
-        <button type="button" onclick="carregarInventarioLimpeza()">Atualizar inventário</button>
-        <button type="button" id="btn-baixar-inventario-limpeza" onclick="baixarInventarioLimpeza()" disabled style="background:#fff; color:var(--text); border:1px solid var(--border);">Baixar inventário</button>
+      <p class="card-descricao">Só o master executa. Ficam <strong>Leandro/LcAdvisory</strong>, <strong>Maria Silva/Mercado Exemplo</strong>, <strong>Casa de Assados</strong> e <strong>Empresa Teste Ltda</strong>. As outras empresas saem com leads, clientes, diagnósticos, recuperações de senha e registros ligados. Confira o inventário, baixe a cópia se quiser, digite a confirmação e sua senha de master. Se o banco mudar depois do inventário, a limpeza recusa e pede conferir de novo.</p>
+      <p id="erro-limpeza-edras" role="alert" style="display:none; color:#b91c1c;"></p>
+      <p id="ok-limpeza-edras" role="status" style="display:none; color:#15803d;"></p>
+      <div class="acoes-card">
+        <button type="button" id="btn-atualizar-inventario-limpeza" class="btn-secundario" onclick="carregarInventarioLimpeza()">Atualizar inventário</button>
+        <button type="button" id="btn-baixar-inventario-limpeza" class="btn-secundario" onclick="baixarInventarioLimpeza()" disabled>Baixar inventário</button>
       </div>
       <div id="box-limpeza-edras"><p style="color:var(--muted);">Carregando inventário…</p></div>
       <div class="grid-2" style="margin-top:14px;">
@@ -100,44 +132,70 @@
         </div>
       </div>
       <div style="margin-top:16px;">
-        <button type="button" id="btn-executar-limpeza" onclick="executarLimpezaEdras()" disabled style="background:#b91c1c; color:#fff; font-weight:800;">Executar limpeza do EDRAS</button>
+        <button type="button" id="btn-executar-limpeza" class="btn-perigo" onclick="executarLimpezaEdras()" disabled>Executar limpeza do EDRAS</button>
         <span id="dica-limpeza-edras" style="color:var(--muted); font-size:0.9rem; margin-left:8px;">Confira o inventário primeiro.</span>
       </div>
     </div>
 
     <div class="card" id="card-confiabilidade-adm" style="border-color:#d4af37;">
       <h2 style="margin-top:0;">Confiabilidade do relatório 360° — validações aguardando seu OK</h2>
-      <p style="color:var(--muted); margin-top:0;">Prata e Ouro só valem depois da sua validação. Analise as fontes apresentadas e o termo LGPD aceito; aprove para efetivar o nível ou recuse com motivo para o cliente corrigir. Antes do OK, o relatório mostra o nível efetivo anterior.</p>
+      <p class="card-descricao">Prata e Ouro só valem depois da sua validação. Analise as fontes apresentadas e o termo LGPD aceito; aprove para efetivar o nível ou recuse com motivo para o cliente corrigir. Antes do OK, o relatório mostra o nível efetivo anterior.</p>
       <p id="erro-confiabilidade" style="display:none; color:#b91c1c;"></p>
       <p id="ok-confiabilidade" style="display:none; color:#15803d;"></p>
-      <button type="button" onclick="carregarFilaConfiabilidade()" style="background:#fff; color:var(--text); border:1px solid var(--border);">Atualizar fila</button>
+      <div class="acoes-card"><button type="button" class="btn-secundario" onclick="carregarFilaConfiabilidade()">Atualizar fila</button></div>
       <div id="box-fila-confiabilidade" style="margin-top:12px;"><p style="color:var(--muted);">Carregando validações…</p></div>
     </div>
 
-    <div class="card">
-      <h2 style="margin-top:0;">Consultoria — Cadastro, Sucessão & Planejamento Fiscal</h2>
-      <p style="color:var(--muted); margin-top:0;">Áreas do administrador: cadastro completo do cliente, cliente sem conta (prospecção de crédito, sem login), mapa de oportunidades, sucessão patrimonial e planejamento fiscal. Os leads do site público entram pelo Cadastro do Cliente.</p>
-      <div style="display:flex; gap:10px; flex-wrap:wrap;">
-        <a href="/static/cadastro-cliente.html" style="text-decoration:none;"><button type="button" style="background:#c7a66a; color:#1a1408; font-weight:700;">Cadastro do Cliente</button></a>
-        <a href="/static/cadastro-cliente.html#carteira-clientes" style="text-decoration:none;"><button type="button" style="background:#c7a66a; color:#1a1408; font-weight:700;">Carteira de Clientes</button></a>
-        <a href="/static/cadastro-cliente.html#novo-cliente-sem-conta" style="text-decoration:none;"><button type="button" style="background:#c7a66a; color:#1a1408; font-weight:700;">Cadastrar cliente sem conta</button></a>
-        <a href="/static/cadastro-cliente.html#mapa-oportunidades" style="text-decoration:none;"><button type="button" style="background:#c7a66a; color:#1a1408; font-weight:700;">Mapa de oportunidades</button></a>
-        <a href="/static/sucessao-patrimonial.html" style="text-decoration:none;"><button type="button">Sucessão Patrimonial</button></a>
-        <a href="/static/planejamento-fiscal.html" style="text-decoration:none;"><button type="button">Planejamento Fiscal</button></a>
-        <a href="/notificacoes" style="text-decoration:none;"><button type="button">Notificações</button></a>
-        <a href="/seguranca" style="text-decoration:none;"><button type="button">Segurança (2 etapas)</button></a>
+    <div class="card" id="card-relatorios-exemplos-adm" style="border:2px dashed var(--gold); background:var(--gold-soft);">
+      <h2>Relatórios exemplos</h2>
+      <p class="card-descricao">Demonstração para administrador e usuário: três relatórios completos só com <strong>dados fictícios</strong>, marcados como exemplo, com imprimir e rever o comunicado de boas-vindas. Não mistura com dado real e não precisa de conta separada.</p>
+      <div class="consultoria-acoes">
+        <a class="btn btn-primario" href="/entrar?relatorios_exemplos=OURO">🥇 Exemplo Ouro</a>
+        <a class="btn btn-primario" href="/entrar?relatorios_exemplos=PRATA">🥈 Exemplo Prata</a>
+        <a class="btn btn-primario" href="/entrar?relatorios_exemplos=BRONZE">🥉 Exemplo Bronze</a>
+        <a class="btn btn-secundario" href="/entrar?relatorios_exemplos=COMUNICADO">Rever comunicado</a>
+      </div>
+    </div>
+
+    <div class="card" id="card-consultoria-adm">
+      <h2>Consultoria — Cadastro, Sucessão &amp; Planejamento Fiscal</h2>
+      <p class="card-descricao">Áreas do administrador: cadastro completo do cliente, cliente sem conta (prospecção de crédito, sem login), mapa de oportunidades, sucessão patrimonial e planejamento fiscal. Os leads do site público entram pelo Cadastro do Cliente.</p>
+      <div class="consultoria-grupos">
+        <section class="consultoria-grupo" aria-labelledby="consultoria-clientes-titulo">
+          <h3 id="consultoria-clientes-titulo">Clientes</h3>
+          <div class="consultoria-acoes">
+            <a class="btn btn-primario" href="/static/cadastro-cliente.html">Cadastro do Cliente</a>
+            <a class="btn btn-primario" href="/static/cadastro-cliente.html#carteira-clientes">Carteira de Clientes</a>
+            <a class="btn btn-primario" href="/static/cadastro-cliente.html#novo-cliente-sem-conta">Cadastrar cliente sem conta</a>
+            <a class="btn btn-primario" href="/static/cadastro-cliente.html#mapa-oportunidades">Mapa de oportunidades</a>
+          </div>
+        </section>
+        <section class="consultoria-grupo" aria-labelledby="consultoria-planejamento-titulo">
+          <h3 id="consultoria-planejamento-titulo">Planejamento</h3>
+          <div class="consultoria-acoes">
+            <a class="btn btn-secundario" href="/static/sucessao-patrimonial.html">Sucessão Patrimonial</a>
+            <a class="btn btn-secundario" href="/static/planejamento-fiscal.html">Planejamento Fiscal</a>
+          </div>
+        </section>
+        <section class="consultoria-grupo" aria-labelledby="consultoria-conta-titulo">
+          <h3 id="consultoria-conta-titulo">Conta e avisos</h3>
+          <div class="consultoria-acoes">
+            <a class="btn btn-secundario" href="/notificacoes">Notificações</a>
+            <a class="btn btn-secundario" href="/seguranca">Segurança (2 etapas)</a>
+          </div>
+        </section>
       </div>
     </div>
 
     <div class="card">
       <h2 style="margin-top:0;">Visitas às páginas públicas</h2>
-      <p style="color:var(--muted); margin-top:0;">Contador simples e privado do site, do entrar, do contrato e do termo de adesão: sem IP, sem cookie de rastreio e sem identificar visitante ou usuário logado — só data/hora, página, domínio de origem e dispositivo (celular/computador). Bots e pings de monitoramento não contam. Guardamos os últimos 5.000 acessos.</p>
+      <p class="card-descricao">Contador simples e privado do site, do entrar, do contrato e do termo de adesão: sem IP, sem cookie de rastreio e sem identificar visitante ou usuário logado — só data/hora, página, domínio de origem e dispositivo (celular/computador). Bots e pings de monitoramento não contam. Guardamos os últimos 5.000 acessos.</p>
       <p id="erro-visitas" style="display:none; color:#b91c1c;"></p>
       <div style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:14px; font-size:0.95rem;">
         <span>Hoje: <strong id="visitas-hoje">—</strong></span>
         <span>Últimos 7 dias: <strong id="visitas-7d">—</strong></span>
         <span>Últimos 30 dias: <strong id="visitas-30d">—</strong></span>
-        <button type="button" onclick="carregarVisitas()" style="background:#fff; color:var(--text); border:1px solid var(--border);">Atualizar</button>
+        <button type="button" class="btn-secundario" onclick="carregarVisitas()">Atualizar</button>
       </div>
       <div class="grid-2">
         <div>
@@ -181,7 +239,7 @@
             <option value="GRANDES">Somente Oportunidades Grandes</option>
           </select>
         </label>
-        <button type="button" onclick="carregarCarteira()" style="align-self:end;">Atualizar Carteira</button>
+        <button type="button" id="btn-atualizar-carteira" class="btn-secundario" onclick="carregarCarteira()" style="align-self:end;">Atualizar Carteira</button>
       </div>
       <table>
         <thead>
@@ -536,15 +594,22 @@
     async function carregarCarteira() {
       const seq = ++carteiraCargaSeq;
       const erroEl = document.getElementById('erro-carteira');
+      const btn = document.getElementById('btn-atualizar-carteira');
+      const tinhaListaBoa = (carteiraConsoleCache || []).length > 0
+        || (pessoasFisicasConsoleCache || []).length > 0;
       erroEl.style.display = 'none';
       erroEl.textContent = '';
       carteiraErroCarga = '';
-      carteiraCarregando = true;
+      // Com lista boa na tela, atualizar nao apaga nada: a lista e os
+      // KPIs anteriores ficam ate a resposta nova confirmar sucesso.
+      carteiraCarregando = !tinhaListaBoa;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Atualizando carteira…';
+      }
       renderizarCarteiraConsole();
-      let empresas = [];
-      let pessoas = [];
       try {
-        const r = await apiFetchComTimeout('/api/admin/carteira-360', {}, 25000);
+        const r = await apiFetchComTimeout('/api/admin/carteira-360', {}, 15000);
         if (seq !== carteiraCargaSeq) return;
         const d = await r.json().catch(() => ({}));
         if (r.status === 401 || r.status === 403) {
@@ -553,8 +618,8 @@
           erroEl.style.display = 'block';
           carteiraConsoleCache = [];
           pessoasFisicasConsoleCache = [];
-          window.__carteiraTotalEmpresas = 0;
-          window.__carteiraTotalPessoasFisicas = 0;
+          window.__carteiraTotalEmpresas = null;
+          window.__carteiraTotalPessoasFisicas = null;
           window.__carteiraTemMais = false;
           window.__carteiraTemMaisPessoas = false;
           carteiraCarregando = false;
@@ -569,8 +634,12 @@
                 || !Array.isArray(d.pessoas_fisicas))) {
           throw new Error('resposta vazia ou inválida da carteira');
         }
-        empresas = Array.isArray(d) ? d : (d.empresas || []);
-        pessoas = Array.isArray(d) ? [] : (d.pessoas_fisicas || []);
+        const empresas = Array.isArray(d) ? d : (d.empresas || []);
+        const pessoas = Array.isArray(d) ? [] : (d.pessoas_fisicas || []);
+        // Sucesso confirmado (inclusive lista vazia real): so agora
+        // troca cache/KPIs/selects.
+        carteiraConsoleCache = empresas;
+        pessoasFisicasConsoleCache = pessoas;
         window.__carteiraTotalEmpresas = Array.isArray(d) ? d.length : (d.total_empresas ?? empresas.length);
         window.__carteiraTotalPessoasFisicas = Array.isArray(d) ? 0 : (d.total_pessoas_fisicas ?? pessoas.length);
         window.__carteiraTemMais = !Array.isArray(d) && d.tem_mais === true;
@@ -580,51 +649,41 @@
           erroEl.textContent = avisos.join(' ');
           erroEl.style.display = 'block';
         }
+        const preencherSelect = (id, opcaoVazia) => {
+          const sel = document.getElementById(id);
+          if (!sel) return;
+          const atual = sel.value;
+          sel.innerHTML = empresas.length
+            ? empresas.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.nome || c.id)}</option>`).join('')
+            : `<option value="">${opcaoVazia}</option>`;
+          if (atual) sel.value = atual;
+        };
+        preencherSelect('vinculo-empresa-edras', 'Nenhuma empresa cadastrada');
+        if (document.getElementById('vinculo-empresa-edras')) mostrarVinculoAtual();
+        preencherSelect('mov-empresa-edras', 'Nenhuma empresa cadastrada');
+        preencherSelect('kb-empresa-edras', 'Nenhuma empresa cadastrada');
       } catch (e) {
         if (seq !== carteiraCargaSeq) return;
-        empresas = [];
-        pessoas = [];
-        window.__carteiraTotalEmpresas = 0;
-        window.__carteiraTotalPessoasFisicas = 0;
-        window.__carteiraTemMais = false;
-        window.__carteiraTemMaisPessoas = false;
         carteiraErroCarga = (e && e.name === 'AbortError')
-          ? 'A carteira demorou demais para responder. Nenhum dado foi inventado — tente Atualizar Carteira.'
-          : 'Não foi possível carregar a carteira agora. Nenhum dado foi inventado — tente Atualizar Carteira.';
-        erroEl.textContent = carteiraErroCarga;
+          ? 'A carteira demorou demais para responder.'
+          : 'Não foi possível carregar a carteira agora.';
+        erroEl.innerHTML = escHtml(carteiraErroCarga)
+          + (tinhaListaBoa
+            ? ' A última lista carregada continua na tela; nenhum KPI foi zerado.'
+            : ' Nenhum dado foi inventado.')
+          + ' <button type="button" class="btn-secundario" onclick="carregarCarteira()">Tentar de novo</button>';
         erroEl.style.display = 'block';
+        // Timeout/erro nao apaga lista boa nem KPI anterior.
+      } finally {
+        if (seq === carteiraCargaSeq) {
+          carteiraCarregando = false;
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Atualizar Carteira';
+          }
+          renderizarCarteiraConsole();
+        }
       }
-      if (seq !== carteiraCargaSeq) return;
-      carteiraCarregando = false;
-      carteiraConsoleCache = empresas;
-      pessoasFisicasConsoleCache = pessoas;
-
-      const selVinculo = document.getElementById('vinculo-empresa-edras');
-      if (selVinculo) {
-        const atual = selVinculo.value;
-        selVinculo.innerHTML = empresas.length
-          ? empresas.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.nome || c.id)}</option>`).join('')
-          : '<option value="">Nenhuma empresa cadastrada</option>';
-        if (atual) selVinculo.value = atual;
-        mostrarVinculoAtual();
-      }
-      const selMov = document.getElementById('mov-empresa-edras');
-      if (selMov) {
-        const atualMov = selMov.value;
-        selMov.innerHTML = empresas.length
-          ? empresas.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.nome || c.id)}</option>`).join('')
-          : '<option value="">Nenhuma empresa cadastrada</option>';
-        if (atualMov) selMov.value = atualMov;
-      }
-      const selKb = document.getElementById('kb-empresa-edras');
-      if (selKb) {
-        const atualKb = selKb.value;
-        selKb.innerHTML = empresas.length
-          ? empresas.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.nome || c.id)}</option>`).join('')
-          : '<option value="">Nenhuma empresa cadastrada</option>';
-        if (atualKb) selKb.value = atualKb;
-      }
-      renderizarCarteiraConsole();
     }
 
     function renderizarCarteiraConsole() {
@@ -642,12 +701,19 @@
       const pessoasLista = (filtro === 'EMPRESAS' || filtro === 'GRANDES')
         ? [] : pessoas;
 
-      document.getElementById('total-empresas').textContent = (window.__carteiraTotalEmpresas != null ? window.__carteiraTotalEmpresas : empresas.length) + ((window.__carteiraTemMais) ? ' (mostrando ' + empresas.length + ')' : '');
+      document.getElementById('total-empresas').textContent = window.__carteiraTotalEmpresas == null
+        ? '—'
+        : window.__carteiraTotalEmpresas + ((window.__carteiraTemMais) ? ' (mostrando ' + empresas.length + ')' : '');
       const totalPessoasEl = document.getElementById('total-pessoas-fisicas');
       if (totalPessoasEl) {
-        totalPessoasEl.textContent = (window.__carteiraTotalPessoasFisicas != null ? window.__carteiraTotalPessoasFisicas : pessoas.length) + ((window.__carteiraTemMaisPessoas) ? ' (mostrando ' + pessoas.length + ')' : '');
+        totalPessoasEl.textContent = window.__carteiraTotalPessoasFisicas == null
+          ? '—'
+          : window.__carteiraTotalPessoasFisicas + ((window.__carteiraTemMaisPessoas) ? ' (mostrando ' + pessoas.length + ')' : '');
       }
-      document.getElementById('total-oportunidades').textContent = empresas.filter(e => e.oportunidade_grande).length;
+      const empresasDiagnosticadas = empresas.filter(e => !e.diagnostico_pendente && !e.erro_diagnostico);
+      document.getElementById('total-oportunidades').textContent = empresasDiagnosticadas.length
+        ? empresas.filter(e => e.oportunidade_grande).length
+        : '—';
       const comFaturamento = empresas.filter(e => e.faturamento_mensal != null);
       const comPotencial = empresas.filter(e => e.potencial_receita_edras != null);
       document.getElementById('total-faturamento').textContent = comFaturamento.length
@@ -683,7 +749,9 @@
         const idValido = /^[A-Za-z0-9-]{1,64}$/.test(id);
         return `
         <tr>
-          <td><strong>${escHtml(c.nome || '—')}</strong><br><span style="font-size:12px; color:var(--muted);">Empresa · ${escHtml(c.documento_mascarado || c.cnpj || 'Não informado')}</span></td>
+          <td>${idValido
+            ? `<a class="nome-360" href="/entrar?inspecionar_empresa_id=${encodeURIComponent(id)}">${escHtml(c.nome || '—')}</a>`
+            : `<strong>${escHtml(c.nome || '—')}</strong>`}<br><span style="font-size:12px; color:var(--muted);">Empresa · ${escHtml(c.documento_mascarado || c.cnpj || 'Não informado')}</span></td>
           <td>${formatarDataHora(c.cadastrada_em || c.criado_em)}</td>
           <td>${c.online_agora === undefined
             ? '—'
@@ -714,7 +782,9 @@
           : (p.sem_conta ? ' · sem conta' : '');
         return `
         <tr>
-          <td><strong>${escHtml(p.nome || '—')}</strong><br><span style="font-size:12px; color:var(--muted);">Pessoa Física · ${escHtml(p.documento_mascarado || 'Não informado')}${vinculo}</span></td>
+          <td>${idValido
+            ? `<a class="nome-360" href="/entrar?inspecionar_cliente_id=${encodeURIComponent(id)}">${escHtml(p.nome || '—')}</a>`
+            : `<strong>${escHtml(p.nome || '—')}</strong>`}<br><span style="font-size:12px; color:var(--muted);">Pessoa Física · ${escHtml(p.documento_mascarado || 'Não informado')}${vinculo}</span></td>
           <td>${formatarDataHora(p.cadastrada_em || p.criado_em)}</td>
           <td>${escHtml(p.status || '—')}${p.tem_conta ? ' · com conta' : ''}</td>
           <td>PF</td>
@@ -1519,7 +1589,9 @@
               const rotuloPonte = ponte.motivo === 'sem_vinculo' ? 'Sem vínculo' : (ponte.ligado ? 'Ligada' : 'Desligada');
               const corPonte = ponte.ligado ? '#15803d' : '#b91c1c';
               return `<tr>
-                <td><strong>${escHtml(e.nome || '—')}</strong></td>
+                <td>${/^[A-Za-z0-9-]{1,64}$/.test(String(e.id || ''))
+                  ? `<a class="nome-360" href="/entrar?inspecionar_empresa_id=${encodeURIComponent(String(e.id))}">${escHtml(e.nome || '—')}</a>`
+                  : `<strong>${escHtml(e.nome || '—')}</strong>`}</td>
                 <td>${escHtml(formatarDataHora(e.cadastrada_em || e.criada_em))}</td>
                 <td>${e.erp_empresa_id ?? '—'}</td>
                 <td><span style="color:${corPonte}; font-weight:700;">${escHtml(rotuloPonte)}</span><br><span style="font-size:12px; color:var(--muted);">${escHtml(ponte.mensagem || '')}</span></td>
@@ -1543,6 +1615,9 @@
     // confirmação digitada + senha. O servidor recusa se o banco
     // mudou depois do inventário.
     let inventarioLimpeza = null;
+    let inventarioLimpezaCarregando = false;
+    let limpezaExecutando = false;
+    let inventarioLimpezaSeq = 0;
 
     function listaLimpeza(itens, rotulo) {
       if (!itens || !itens.length) return '<li style="color:var(--muted);">nenhum</li>';
@@ -1558,25 +1633,57 @@
       if (!inventarioLimpeza) faltas.push('conferir o inventário');
       if (confirmacao !== 'LIMPAR EDRAS') faltas.push('digitar LIMPAR EDRAS');
       if (!senha) faltas.push('sua senha de master');
-      btn.disabled = faltas.length > 0;
-      dica.textContent = faltas.length ? ('Falta: ' + faltas.join(', ') + '.') : 'Pronto para executar. Sem volta.';
+      btn.disabled = limpezaExecutando || inventarioLimpezaCarregando
+        || faltas.length > 0;
+      dica.textContent = limpezaExecutando
+        ? 'Limpando… não feche esta tela.'
+        : inventarioLimpezaCarregando
+          ? 'Carregando inventário…'
+          : faltas.length
+            ? ('Falta: ' + faltas.join(', ') + '.')
+            : 'Pronto para executar. Sem volta.';
+    }
+
+    function mensagemErroLimpeza(e, acao) {
+      if (e && e.name === 'AbortError') {
+        return acao === 'executar'
+          ? 'A limpeza demorou demais e a tela parou de esperar. Não dá para confirmar se ela terminou: atualize o inventário e confira o que restou antes de tentar de novo. Nada foi dado como limpo sem prova.'
+          : 'O inventário demorou demais e não carregou. Nada foi apagado. Tente de novo.';
+      }
+      if (e && e.name === 'TypeError') {
+        return acao === 'executar'
+          ? 'A conexão caiu durante a limpeza. Não dá para confirmar se ela terminou: atualize o inventário e confira o que restou antes de tentar de novo.'
+          : 'A conexão caiu ao carregar o inventário. Nada foi apagado. Tente de novo.';
+      }
+      return (e && e.message) || 'Não foi possível concluir agora. Nada foi dado como feito sem confirmação do servidor.';
     }
 
     async function carregarInventarioLimpeza() {
+      if (limpezaExecutando) return false;
       const erroEl = document.getElementById('erro-limpeza-edras');
       const okEl = document.getElementById('ok-limpeza-edras');
       const box = document.getElementById('box-limpeza-edras');
+      const btnAtualizar = document.getElementById('btn-atualizar-inventario-limpeza');
+      const seq = ++inventarioLimpezaSeq;
       erroEl.style.display = 'none'; erroEl.textContent = '';
       okEl.style.display = 'none'; okEl.textContent = '';
       inventarioLimpeza = null;
+      inventarioLimpezaCarregando = true;
+      box.innerHTML = '<p style="color:var(--muted);">Carregando inventário…</p>';
       document.getElementById('btn-baixar-inventario-limpeza').disabled = true;
+      if (btnAtualizar) {
+        btnAtualizar.disabled = true;
+        btnAtualizar.textContent = 'Carregando inventário…';
+      }
       atualizarBotaoLimpeza();
       try {
-        const r = await fetch('/api/admin/limpeza-edras/inventario');
+        const r = await apiFetchComTimeout(
+          '/api/admin/limpeza-edras/inventario', {}, 25000);
         const d = await r.json().catch(() => ({}));
+        if (seq !== inventarioLimpezaSeq) return false;
         if (r.status === 401) throw new Error('Entre como master em /entrar para ver o inventário da limpeza.');
         if (r.status === 403) throw new Error(d.erro || 'Limpeza do EDRAS é só do master (SUPERADMIN).');
-        if (!r.ok || !d.inventario_hash) throw new Error(d.erro || 'Não foi possível montar o inventário da limpeza.');
+        if (!r.ok || !d.inventario_hash) throw new Error(d.erro || 'Não foi possível montar o inventário da limpeza. Tente de novo.');
         inventarioLimpeza = d;
         const manter = d.manter || {};
         const apagar = d.apagar || {};
@@ -1608,12 +1715,23 @@
             </div>
           </div>`;
         document.getElementById('btn-baixar-inventario-limpeza').disabled = false;
+        return true;
       } catch (e) {
-        box.innerHTML = '<p style="color:var(--muted);">Inventário não carregado.</p>';
-        erroEl.textContent = e.message;
+        if (seq !== inventarioLimpezaSeq) return false;
+        inventarioLimpeza = null;
+        box.innerHTML = '<p style="color:var(--muted);">Inventário não carregado. Use Atualizar inventário para tentar de novo.</p>';
+        erroEl.textContent = mensagemErroLimpeza(e, 'inventario');
         erroEl.style.display = 'block';
+        return false;
       } finally {
-        atualizarBotaoLimpeza();
+        if (seq === inventarioLimpezaSeq) {
+          inventarioLimpezaCarregando = false;
+          if (btnAtualizar) {
+            btnAtualizar.disabled = false;
+            btnAtualizar.textContent = 'Atualizar inventário';
+          }
+          atualizarBotaoLimpeza();
+        }
       }
     }
 
@@ -1628,40 +1746,62 @@
     }
 
     async function executarLimpezaEdras() {
+      if (limpezaExecutando || inventarioLimpezaCarregando) return;
       const erroEl = document.getElementById('erro-limpeza-edras');
       const okEl = document.getElementById('ok-limpeza-edras');
       const btn = document.getElementById('btn-executar-limpeza');
+      const confirmacaoEl = document.getElementById('limpeza-confirmacao');
+      const senhaEl = document.getElementById('limpeza-senha');
       erroEl.style.display = 'none'; erroEl.textContent = '';
       okEl.style.display = 'none'; okEl.textContent = '';
-      if (!inventarioLimpeza) return;
+      if (!inventarioLimpeza) {
+        erroEl.textContent = 'Confira o inventário antes de limpar. Nada foi apagado.';
+        erroEl.style.display = 'block';
+        return;
+      }
+      limpezaExecutando = true;
       btn.disabled = true;
       btn.textContent = 'Limpando… não feche';
+      confirmacaoEl.disabled = true;
+      senhaEl.disabled = true;
+      atualizarBotaoLimpeza();
       try {
-        const r = await fetch('/api/admin/limpeza-edras/executar', {
+        const r = await apiFetchComTimeout('/api/admin/limpeza-edras/executar', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Confirm-Password': document.getElementById('limpeza-senha').value
-          },
+          headers: { 'X-Confirm-Password': senhaEl.value },
           body: JSON.stringify({
-            confirmacao: document.getElementById('limpeza-confirmacao').value.trim(),
+            confirmacao: confirmacaoEl.value.trim(),
             inventario_hash: inventarioLimpeza.inventario_hash
           })
-        });
+        }, 60000);
         const d = await r.json().catch(() => ({}));
-        if (!r.ok || !d.ok) throw new Error(d.erro || 'A limpeza falhou; nada foi apagado.');
-        document.getElementById('limpeza-senha').value = '';
-        document.getElementById('limpeza-confirmacao').value = '';
+        if (!r.ok || !d.ok) {
+          throw new Error(d.erro || 'A limpeza falhou; nada foi apagado. Confira o inventário e tente de novo.');
+        }
+        senhaEl.value = '';
+        confirmacaoEl.value = '';
         const mensagemOk = 'Limpeza concluída. Restaram ' + ((d.restaram || {}).empresas ?? '—') + ' empresas, ' + ((d.restaram || {}).clientes ?? '—') + ' clientes e ' + ((d.restaram || {}).leads ?? '—') + ' leads. Backup do inventário guardado no sistema.';
-        await carregarInventarioLimpeza();
-        okEl.textContent = mensagemOk;
+        limpezaExecutando = false;
+        confirmacaoEl.disabled = false;
+        senhaEl.disabled = false;
+        const inventarioOk = await carregarInventarioLimpeza();
+        okEl.textContent = mensagemOk + (inventarioOk
+          ? ''
+          : ' A conferência do inventário depois da limpeza não carregou; atualize para conferir na tela.');
         okEl.style.display = 'block';
         carregarAdminGeral();
         carregarRecuperacao();
+        carregarCarteira();
       } catch (e) {
-        erroEl.textContent = e.message;
+        // Timeout/rede: o servidor pode ou nao ter concluido; nunca
+        // afirmar sucesso nem mandar repetir sem conferir inventário.
+        senhaEl.value = '';
+        erroEl.textContent = mensagemErroLimpeza(e, 'executar');
         erroEl.style.display = 'block';
       } finally {
+        limpezaExecutando = false;
+        confirmacaoEl.disabled = false;
+        senhaEl.disabled = false;
         btn.textContent = 'Executar limpeza do EDRAS';
         atualizarBotaoLimpeza();
       }
@@ -1679,7 +1819,7 @@
       const erroEl = document.getElementById('erro-visitas');
       erroEl.style.display = 'none';
       try {
-        const r = await fetch('/api/admin/visitas');
+        const r = await apiFetchComTimeout('/api/admin/visitas', {}, 15000);
         if (r.status === 401 || r.status === 403) {
           erroEl.textContent = 'Acesso restrito ao administrador. Entre como ADM em /entrar.';
           erroEl.style.display = 'block';
@@ -1947,6 +2087,7 @@
     carregarGrupos();
   </script>
 <script src="/static/i18n.js" defer></script>
+<script src="/static/limpar-cache.js" defer></script>
 <script src="/static/pwa.js" defer></script>
 <script src="/static/voz.js" defer></script>
 </body>

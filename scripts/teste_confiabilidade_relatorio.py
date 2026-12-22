@@ -716,6 +716,18 @@ for tipo in ["IRPJ", "SALDO_INVESTIMENTOS", "RECEBIVEIS",
              "MATRICULA_IMOVEL", "DOCUMENTO_VEICULO"]:
     check(f"cadastro aceita documento {tipo}", f"<option>{tipo}</option>"
           in cadastro)
+check("console ADM tem Relatorios exemplos Ouro/Prata/Bronze/comunicado",
+      all(trecho in admin for trecho in (
+          'id="card-relatorios-exemplos-adm"',
+          '/entrar?relatorios_exemplos=OURO',
+          '/entrar?relatorios_exemplos=PRATA',
+          '/entrar?relatorios_exemplos=BRONZE',
+          '/entrar?relatorios_exemplos=COMUNICADO')))
+check("painel usuario/inspecao tem botao exemplos visivel no topo",
+      'id="btn-relatorios-exemplos-topo"' in index
+      and 'onclick="abrirRelatoriosExemplos()"' in index
+      and "function relatoriosExemplosDaUrl()" in index
+      and "exemplosPedido !== null" in index)
 for trecho in ["Relatórios exemplos", "tab-relatorios-exemplos",
                "painel-relatorios-exemplos", "banner-relatorio-exemplo",
                "mostrarRelatorioExemplo('OURO')",

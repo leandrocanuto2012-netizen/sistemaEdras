@@ -493,6 +493,22 @@ check("tela tem card, inventário, confirmação, senha e botão claro",
           "/api/admin/limpeza-edras/inventario",
           "/api/admin/limpeza-edras/executar")), "admin.html")
 
+check("limpeza autenticada com timeout e estado honesto",
+      all(trecho in html for trecho in (
+          "apiFetchComTimeout(\n          '/api/admin/limpeza-edras/inventario', {}, 25000)",
+          "apiFetchComTimeout('/api/admin/limpeza-edras/executar'",
+          "}, 60000)",
+          "inventarioLimpezaCarregando", "limpezaExecutando",
+          "mensagemErroLimpeza", "AbortError",
+          "atualize o inventário e confira o que restou antes de tentar de novo",
+          "Nada foi dado como limpo sem prova",
+          'id="btn-atualizar-inventario-limpeza"')),
+      "admin.html limpeza")
+check("limpeza nao usa fetch cru sem autenticacao/timeout",
+      "fetch('/api/admin/limpeza-edras/inventario')" not in html
+      and "fetch('/api/admin/limpeza-edras/executar'" not in html,
+      "admin.html limpeza fetch")
+
 print()
 if FALHAS:
     print(f"{len(FALHAS)} FALHA(S): {FALHAS}")

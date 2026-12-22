@@ -23,9 +23,66 @@ checa("_CAMINHOS_SITE_PUBLICO" in app and "voltar.js" in app,
       "voltar continua só nas telas do sistema")
 
 sw = open(os.path.join(RAIZ, "static", "sw.js"), encoding="utf-8").read()
-checa("edras360-v3" in sw and "/static/layout.css" in sw
+checa("edras360-v4" in sw and "/static/layout.css" in sw
       and "cache: 'no-store'" in sw,
-      "service worker v3 rede-primeiro com layout.css no shell")
+      "service worker v4 rede-primeiro com layout.css no shell")
+
+admin = open(os.path.join(RAIZ, "static", "admin.html"), encoding="utf-8").read()
+for trecho in [".consultoria-grupos", ".consultoria-acoes",
+               "grid-template-columns: repeat(4, minmax(0, 1fr))",
+               "@media (max-width: 900px)", "@media (max-width: 430px)",
+               ".btn-primario", ".btn-secundario", ".btn-perigo",
+               'id="card-consultoria-adm"', "Clientes</h3>",
+               "Planejamento</h3>", "Conta e avisos</h3>",
+               'class="btn btn-primario" href="/static/cadastro-cliente.html"',
+               'class="btn btn-secundario" href="/static/sucessao-patrimonial.html"',
+               'id="card-limpeza-edras"', 'id="card-confiabilidade-adm"',
+               "Visitas às páginas públicas"]:
+    checa(trecho in admin, f"console visual padronizado: {trecho}")
+inicio = admin.index('id="card-consultoria-adm"')
+fim = admin.index("Visitas às páginas públicas", inicio)
+card_consultoria = admin[inicio:fim]
+checa("<button" not in card_consultoria
+      and "background:#c7a66a" not in card_consultoria
+      and card_consultoria.count('class="btn ') == 8,
+      "consultoria: 8 acoes em grade, sem a>button nem cor solta")
+checa("minmax(min(340px, 100%), 1fr)" in admin
+      and "overflow-x: clip" in admin,
+      "console nao estoura largura no celular")
+
+index_html = open(os.path.join(RAIZ, "static", "index.html"),
+                  encoding="utf-8").read()
+for modelo in ("76 / 100", "91 / 100", "76 → 91", "21,5%",
+               "B → AA", "Rating BACEN: B", 'value="85000"',
+               "scoreBaseApi = 76", "score_geral || 76",
+               "receita_bruta || 85000"):
+    checa(modelo not in index_html,
+          f"360 real sem valor de modelo no carregamento: {modelo}")
+checa("function neutralizar360Real" in index_html
+      and "neutralizar360Real('Carregando…')" in index_html
+      and "neutralizar360Real('Erro ao carregar" in index_html
+      and "dados360ReaisCarregados" in index_html,
+      "carregamento lento/erro do 360 real fica neutro sem demo")
+checa("RELATÓRIO DE EXEMPLO" in index_html
+      and "DADOS FICTÍCIOS DE DEMONSTRAÇÃO" in index_html,
+      "valor ficticio so no exemplo marcado")
+
+limpar_cache = open(os.path.join(RAIZ, "static", "limpar-cache.js"),
+                    encoding="utf-8").read()
+checa("Limpar cache e atualizar" in admin
+      and "Limpar cache e atualizar" in index_html
+      and "/static/limpar-cache.js" in admin
+      and "/static/limpar-cache.js" in index_html,
+      "botao Limpar cache e atualizar no console e no painel")
+checa("caches.delete" in limpar_cache
+      and "unregister()" in limpar_cache
+      and "_cache_limpo" in limpar_cache
+      and "localStorage.clear" not in limpar_cache
+      and "sessionStorage.clear" not in limpar_cache
+      and "removeItem" not in limpar_cache,
+      "limpar cache nao apaga sessao nem dado do servidor")
+checa("k !== CACHE" in sw and "caches.delete(k)" in sw,
+      "versao nova do SW invalida cache antigo automaticamente")
 
 print(f"\n{len(falhas)} falha(s)")
 sys.exit(1 if falhas else 0)
