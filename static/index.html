@@ -527,6 +527,15 @@
       <!-- =================================================================== -->
       <div id="visao-cliente" style="display:none;">
 
+        <!-- Empresa aberta: o nome fica no topo enquanto estiver dentro
+             dela; ao voltar para a carteira, a visao-cliente fecha e o
+             cabecalho some junto. -->
+        <div id="cabecalho-empresa-atual" class="no-print" style="display:none; margin-bottom:16px;">
+          <span class="label" style="color:var(--accent);">Empresa</span>
+          <h1 id="titulo-empresa-atual" style="margin:2px 0 4px 0; font-size:28px; line-height:1.15;"></h1>
+          <p style="margin:0; font-size:13px; color:var(--text-muted);">Relatórios 360° da empresa</p>
+        </div>
+
         <div id="aviso-dados-demonstracao" style="display:none; background:#fef3c7; border:1px solid #f59e0b; color:#92400e; border-radius:10px; padding:12px 16px; margin-bottom:16px; font-size:14px;">⚠ Dados de demonstração — nenhum lançamento contábil, posição fiscal (e-CAC) ou conta (Open Finance) foi encontrado para esta empresa. Os valores exibidos são exemplos. Cadastre os dados reais para ver o relatório da sua empresa.</div>
 
         <div class="fichario-bar">
@@ -1385,7 +1394,8 @@
             <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; border-bottom:2px solid var(--border); padding-bottom:16px; margin-bottom:20px;">
               <div>
                 <span class="badge badge-blue">DOSSIÊ PADRONIZADO DE ANALISTA DE CRÉDITO, RISCO & GOVERNANÇA</span>
-                <h2 style="margin:6px 0 4px 0; font-size:21px;">Relatório Executivo 360° — Cliente Completo, BACEN/SCR & Projeção de Score</h2>
+                <h2 style="margin:6px 0 4px 0; font-size:21px;"><span>Relatório Executivo 360°</span><span id="titulo-relatorio-empresa"></span></h2>
+                <div style="font-size:13px; color:var(--text-muted); margin-bottom:4px;">Cliente Completo, BACEN/SCR & Projeção de Score</div>
                 <span id="data-relatorio" style="font-size:13px; color:var(--text-muted);"></span>
               </div>
               <div class="no-print" style="display:flex; gap:10px; flex-wrap:wrap;">
@@ -1583,6 +1593,32 @@
       cadastrada_em: null
     };
 
+    let inspecionandoEmpresaComoAdmin = false;
+    const TITULO_PADRAO_EDRAS = 'EDRAS 360° — Análise de Crédito, BACEN/SCR & Governança';
+
+    // Nome da empresa aberta no titulo: cabecalho da tela, titulo do
+    // relatorio/PDF e aba do navegador. Sem empresa aberta (carteira,
+    // parceiro ou login), limpa tudo para nao ficar nome de outra.
+    function atualizarTituloEmpresaAtual(nome) {
+      const limpo = String(nome || '').trim();
+      const valido = !!limpo && limpo !== '—';
+      const cabecalho = document.getElementById('cabecalho-empresa-atual');
+      const titulo = document.getElementById('titulo-empresa-atual');
+      const tituloRelatorio = document.getElementById('titulo-relatorio-empresa');
+      if (cabecalho) cabecalho.style.display = valido ? 'block' : 'none';
+      if (titulo) titulo.textContent = valido ? limpo : '';
+      if (tituloRelatorio) tituloRelatorio.textContent = valido ? ` — ${limpo}` : '';
+      document.title = valido
+        ? `${limpo} — Relatório 360° | EDRAS 360°`
+        : TITULO_PADRAO_EDRAS;
+    }
+
+    function limparTituloEmpresaAtual() {
+      inspecionandoEmpresaComoAdmin = false;
+      clienteAtualInfo = { nome: '—', cnpj: '—', setor: '—', cadastrada_em: null };
+      atualizarTituloEmpresaAtual('');
+    }
+
     // Data/hora real do cadastro da empresa, em America/Sao_Paulo.
     // Sem criado_em no banco mostra "—" (nunca inventa data).
     function formatarCadastroEmpresa(v) {
@@ -1692,6 +1728,10 @@
     }
 
     function aplicarSessaoNaTela() {
+      // Voltar para a carteira (ou trocar de perfil) tira o nome da
+      // empresa anterior do titulo; dentro da empresa ele e recolocado
+      // pelo resumo/inspecao.
+      limparTituloEmpresaAtual();
       const role = localStorage.getItem('edras_role');
       const email = localStorage.getItem('edras_email');
       /* Troca obrigatória pendente (login com temporária): o app não
@@ -2914,7 +2954,7 @@
         if (!res.ok) throw new Error('fallback');
         const data = await res.json();
 
-        if (data.empresa) {
+        if (data.empresa && !inspecionandoEmpresaComoAdmin) {
           clienteAtualInfo = {
             nome: data.empresa.nome || '—',
             cnpj: data.empresa.cnpj || '—',
@@ -2922,6 +2962,7 @@
             cadastrada_em: data.empresa.cadastrada_em || null
           };
           mostrarCadastroEmpresa(clienteAtualInfo.cadastrada_em);
+          atualizarTituloEmpresaAtual(clienteAtualInfo.nome);
         }
         if (data.dados_demonstracao === true) {
           avisoDemo.textContent = msgDemoPadrao;
@@ -3304,6 +3345,7 @@
       // PREENCHIMENTO DO RELATÓRIO PADRONIZADO DE ANALISTA DE CRÉDITO & RISCO
       // =====================================================================
       const nomeObj = document.getElementById('objetivo-estrategico').selectedOptions[0].text;
+      atualizarTituloEmpresaAtual(clienteAtualInfo.nome);
       document.getElementById('data-relatorio').innerText = `Período: ${per.label} • Emitido em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR')}`;
 
       const ncRel = (dadosApi && dadosApi.nivel_confianca) || nivelConfiancaAtual;
@@ -3348,6 +3390,7 @@
       abrirFichario(6);
       const texto = [
         "DOSSIÊ PADRONIZADO DE ANALISTA DE CRÉDITO, RISCO & GOVERNANÇA — EDRAS 360°",
+        `Empresa: ${clienteAtualInfo.nome}`,
         document.getElementById('data-relatorio').innerText,
         "--------------------------------------------------",
         document.getElementById('rel-identificacao-cliente').innerText,
@@ -3439,7 +3482,9 @@
     }
 
     function inspecionarClienteComoAdmin(nome, cnpj, setor, fat, caixa) {
+      inspecionandoEmpresaComoAdmin = true;
       clienteAtualInfo = { nome, cnpj, setor, cadastrada_em: null };
+      atualizarTituloEmpresaAtual(nome);
       // Nível de Confiança do cliente inspecionado (vem da carteira, não
       // do resumo da empresa do ADM).
       const empCache = (carteiraAdminCache || []).find(e => e.nome === nome);
@@ -3465,7 +3510,7 @@
       document.getElementById('box-periodo-topo').style.display = 'flex';
       document.getElementById('btn-recalcular-topo').style.display = 'inline-block';
       document.getElementById('btn-atalho-config').style.display = 'inline-block';
-      document.getElementById('badge-perfil-logado').innerHTML = `ADM inspecionando: <strong>${nome}</strong> <a href="#" onclick="aplicarSessaoNaTela(); return false;" style="margin-left:6px; color:var(--accent);">[Voltar Carteira]</a>`;
+      document.getElementById('badge-perfil-logado').innerHTML = `ADM inspecionando: <strong>${escParc(nome)}</strong> <a href="#" onclick="aplicarSessaoNaTela(); return false;" style="margin-left:6px; color:var(--accent);">[Voltar Carteira]</a>`;
       // LGPD em somente leitura na inspecao: consulta o status/log da
       // empresa inspecionada, sem registrar/revogar em nome dela.
       lgpdEmpresaInspecionadaId = (empCache && empCache.id) || null;

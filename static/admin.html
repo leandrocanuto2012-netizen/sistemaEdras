@@ -75,6 +75,34 @@
       <p style="color:var(--muted); font-size:0.85rem; margin-bottom:0;">Diagnósticos são gerados na hora; o registro guarda só data, empresa, fonte e score, sem o resumo da empresa. Score da ponte só aparece com a autorização ativa no LcA-ERP.</p>
     </div>
 
+    <div class="card" id="card-limpeza-edras" style="border-color:#fca5a5;">
+      <h2 style="margin-top:0;">Limpeza do EDRAS — manter só Leandro, Maria, Assados e um teste</h2>
+      <p style="color:var(--muted); margin-top:0;">Só o master executa. Ficam <strong>Leandro/LcAdvisory</strong>, <strong>Maria Silva/Mercado Exemplo</strong>, <strong>Casa de Assados</strong> e <strong>Empresa Teste Ltda</strong>. As outras empresas saem com leads, clientes, diagnósticos, recuperações de senha e registros ligados. Confira o inventário, baixe a cópia se quiser, digite a confirmação e sua senha de master. Se o banco mudar depois do inventário, a limpeza recusa e pede conferir de novo.</p>
+      <p id="erro-limpeza-edras" style="display:none; color:#b91c1c;"></p>
+      <p id="ok-limpeza-edras" style="display:none; color:#15803d;"></p>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+        <button type="button" onclick="carregarInventarioLimpeza()">Atualizar inventário</button>
+        <button type="button" id="btn-baixar-inventario-limpeza" onclick="baixarInventarioLimpeza()" disabled style="background:#fff; color:var(--text); border:1px solid var(--border);">Baixar inventário</button>
+      </div>
+      <div id="box-limpeza-edras"><p style="color:var(--muted);">Carregando inventário…</p></div>
+      <div class="grid-2" style="margin-top:14px;">
+        <div>
+          <label>Digite LIMPAR EDRAS para confirmar
+            <input id="limpeza-confirmacao" type="text" autocomplete="off" placeholder="LIMPAR EDRAS" oninput="atualizarBotaoLimpeza()" />
+          </label>
+        </div>
+        <div>
+          <label>Sua senha de master
+            <input id="limpeza-senha" type="password" autocomplete="current-password" placeholder="Senha de master" oninput="atualizarBotaoLimpeza()" />
+          </label>
+        </div>
+      </div>
+      <div style="margin-top:16px;">
+        <button type="button" id="btn-executar-limpeza" onclick="executarLimpezaEdras()" disabled style="background:#b91c1c; color:#fff; font-weight:800;">Executar limpeza do EDRAS</button>
+        <span id="dica-limpeza-edras" style="color:var(--muted); font-size:0.9rem; margin-left:8px;">Confira o inventário primeiro.</span>
+      </div>
+    </div>
+
     <div class="card">
       <h2 style="margin-top:0;">Consultoria — Cadastro, Sucessão & Planejamento Fiscal</h2>
       <p style="color:var(--muted); margin-top:0;">Áreas do administrador: cadastro completo do cliente, cliente sem conta (prospecção de crédito, sem login), mapa de oportunidades, sucessão patrimonial e planejamento fiscal. Os leads do site público entram pelo Cadastro do Cliente.</p>
@@ -1086,6 +1114,134 @@
       }
     }
 
+    // Limpeza do EDRAS (só master): inventário conferido + hash +
+    // confirmação digitada + senha. O servidor recusa se o banco
+    // mudou depois do inventário.
+    let inventarioLimpeza = null;
+
+    function listaLimpeza(itens, rotulo) {
+      if (!itens || !itens.length) return '<li style="color:var(--muted);">nenhum</li>';
+      return itens.map(i => `<li>${escHtml(rotulo(i))}</li>`).join('');
+    }
+
+    function atualizarBotaoLimpeza() {
+      const btn = document.getElementById('btn-executar-limpeza');
+      const dica = document.getElementById('dica-limpeza-edras');
+      const confirmacao = document.getElementById('limpeza-confirmacao').value.trim();
+      const senha = document.getElementById('limpeza-senha').value;
+      const faltas = [];
+      if (!inventarioLimpeza) faltas.push('conferir o inventário');
+      if (confirmacao !== 'LIMPAR EDRAS') faltas.push('digitar LIMPAR EDRAS');
+      if (!senha) faltas.push('sua senha de master');
+      btn.disabled = faltas.length > 0;
+      dica.textContent = faltas.length ? ('Falta: ' + faltas.join(', ') + '.') : 'Pronto para executar. Sem volta.';
+    }
+
+    async function carregarInventarioLimpeza() {
+      const erroEl = document.getElementById('erro-limpeza-edras');
+      const okEl = document.getElementById('ok-limpeza-edras');
+      const box = document.getElementById('box-limpeza-edras');
+      erroEl.style.display = 'none'; erroEl.textContent = '';
+      okEl.style.display = 'none'; okEl.textContent = '';
+      inventarioLimpeza = null;
+      document.getElementById('btn-baixar-inventario-limpeza').disabled = true;
+      atualizarBotaoLimpeza();
+      try {
+        const r = await fetch('/api/admin/limpeza-edras/inventario');
+        const d = await r.json().catch(() => ({}));
+        if (r.status === 401) throw new Error('Entre como master em /entrar para ver o inventário da limpeza.');
+        if (r.status === 403) throw new Error(d.erro || 'Limpeza do EDRAS é só do master (SUPERADMIN).');
+        if (!r.ok || !d.inventario_hash) throw new Error(d.erro || 'Não foi possível montar o inventário da limpeza.');
+        inventarioLimpeza = d;
+        const manter = d.manter || {};
+        const apagar = d.apagar || {};
+        const relacionados = Object.entries(apagar.relacionados || {})
+          .map(([tabela, total]) => `${tabela}: ${total}`).join(' · ') || 'nenhum registro ligado';
+        box.innerHTML = `
+          <div class="grid-2">
+            <div>
+              <strong style="color:#15803d;">Fica</strong>
+              <ul style="margin:8px 0; padding-left:18px;">
+                ${listaLimpeza(manter.empresas, e => 'Empresa: ' + (e.nome || e.razao_social || e.id))}
+                ${listaLimpeza(manter.clientes, c => 'Cliente: ' + (c.nome || c.id))}
+                ${listaLimpeza(manter.leads, l => 'Lead: ' + (l.nome || l.id))}
+                <li>Diagnósticos mantidos: ${Number(manter.diagnosticos) || 0}</li>
+                <li>Recuperações mantidas: ${Number(manter.recuperacoes) || 0}</li>
+              </ul>
+            </div>
+            <div>
+              <strong style="color:#b91c1c;">Apaga</strong>
+              <ul style="margin:8px 0; padding-left:18px;">
+                ${listaLimpeza(apagar.empresas, e => 'Empresa: ' + (e.nome || e.razao_social || e.id))}
+                ${listaLimpeza(apagar.clientes, c => 'Cliente: ' + (c.nome || c.id))}
+                ${listaLimpeza(apagar.leads, l => 'Lead: ' + (l.nome || l.id))}
+                <li>Usuários ligados às empresas apagadas: ${(apagar.usuarios || []).length}</li>
+                <li>Diagnósticos apagados: ${Number(apagar.diagnosticos) || 0}</li>
+                <li>Recuperações apagadas: ${(apagar.recuperacoes || []).length}</li>
+                <li>Registros ligados: ${escHtml(relacionados)}</li>
+              </ul>
+            </div>
+          </div>`;
+        document.getElementById('btn-baixar-inventario-limpeza').disabled = false;
+      } catch (e) {
+        box.innerHTML = '<p style="color:var(--muted);">Inventário não carregado.</p>';
+        erroEl.textContent = e.message;
+        erroEl.style.display = 'block';
+      } finally {
+        atualizarBotaoLimpeza();
+      }
+    }
+
+    function baixarInventarioLimpeza() {
+      if (!inventarioLimpeza) return;
+      const blob = new Blob([JSON.stringify(inventarioLimpeza, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'inventario-limpeza-edras.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    async function executarLimpezaEdras() {
+      const erroEl = document.getElementById('erro-limpeza-edras');
+      const okEl = document.getElementById('ok-limpeza-edras');
+      const btn = document.getElementById('btn-executar-limpeza');
+      erroEl.style.display = 'none'; erroEl.textContent = '';
+      okEl.style.display = 'none'; okEl.textContent = '';
+      if (!inventarioLimpeza) return;
+      btn.disabled = true;
+      btn.textContent = 'Limpando… não feche';
+      try {
+        const r = await fetch('/api/admin/limpeza-edras/executar', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Confirm-Password': document.getElementById('limpeza-senha').value
+          },
+          body: JSON.stringify({
+            confirmacao: document.getElementById('limpeza-confirmacao').value.trim(),
+            inventario_hash: inventarioLimpeza.inventario_hash
+          })
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.ok) throw new Error(d.erro || 'A limpeza falhou; nada foi apagado.');
+        document.getElementById('limpeza-senha').value = '';
+        document.getElementById('limpeza-confirmacao').value = '';
+        const mensagemOk = 'Limpeza concluída. Restaram ' + ((d.restaram || {}).empresas ?? '—') + ' empresas, ' + ((d.restaram || {}).clientes ?? '—') + ' clientes e ' + ((d.restaram || {}).leads ?? '—') + ' leads. Backup do inventário guardado no sistema.';
+        await carregarInventarioLimpeza();
+        okEl.textContent = mensagemOk;
+        okEl.style.display = 'block';
+        carregarAdminGeral();
+        carregarRecuperacao();
+      } catch (e) {
+        erroEl.textContent = e.message;
+        erroEl.style.display = 'block';
+      } finally {
+        btn.textContent = 'Executar limpeza do EDRAS';
+        atualizarBotaoLimpeza();
+      }
+    }
+
     // Visitas às páginas públicas (contador privado, só admin):
     // totais hoje/7d/30d, por página/origem/dispositivo e últimos
     // acessos agregados — nenhum dado pessoal vem do servidor.
@@ -1359,6 +1515,7 @@
     carregarConfiguracoes();
     carregarVisitas();
     carregarAdminGeral();
+    carregarInventarioLimpeza();
     carregarGrupos();
   </script>
 <script src="/static/i18n.js" defer></script>

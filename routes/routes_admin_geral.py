@@ -33,12 +33,16 @@ nunca número inventado. Registrar é best-effort: falha no registro
 nunca derruba a geração do diagnóstico.
 """
 
+import hashlib
 import json
 import math
+import re
+import unicodedata
 from datetime import datetime, timezone
 from functools import wraps
 
 from flask import Blueprint, current_app, jsonify, request
+from werkzeug.security import check_password_hash
 
 admin_geral_bp = Blueprint("admin_geral", __name__)
 
@@ -433,3 +437,737 @@ def admin_ecossistema():
         visitas, estados, vinculos, planos, disponivel,
         total_empresas=total_empresas, limite=limite,
         offset=offset)), 200
+
+
+# ============================================================================
+# Limpeza segura do EDRAS (só master/SUPERADMIN, com senha)
+#
+# Escopo confirmado por Leandro em 22/12/2026: manter Leandro/LcAdvisory,
+# Maria Silva/Mercado Exemplo, Casa de Assados e Empresa Teste Ltda;
+# apagar as demais empresas e os leads/clientes/diagnósticos/recuperações
+# ligados ao que sair. A tela primeiro lê o inventário e devolve um hash;
+# a execução só anda se o banco continuar exatamente igual ao inventário
+# conferido, com a frase de confirmação e a senha do master. Antes de
+# apagar, um snapshot do inventário (sem senha/documento/telefone) fica
+# guardado em configuracoes_sistema. Tudo numa transação: ou limpa tudo
+# e confere os mantidos, ou não apaga nada.
+# ============================================================================
+
+CONFIRMACAO_LIMPEZA = "LIMPAR EDRAS"
+CHAVE_LIMPEZA_ULTIMA = "limpeza_edras_ultima_execucao_v1"
+IDENTIDADES_MANTIDAS = ("leandro canuto", "maria silva")
+
+
+def _norm_texto(valor):
+    texto = unicodedata.normalize("NFKD", str(valor or ""))
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", texto.lower()).split())
+
+
+def _norm_email(valor):
+    return str(valor or "").strip().lower()
+
+
+def _id_str(valor):
+    return "" if valor is None else str(valor)
+
+
+def _nome_empresa(row):
+    return str((row or {}).get("nome")
+               or (row or {}).get("razao_social") or "").strip()
+
+
+def _empresa_mantida(row):
+    """Rótulo do mantido ou None. 'Empresa Teste Ltda' é exato na caixa:
+    existe também 'Empresa Teste LTDA' no inventário e ela sai."""
+    nome = _nome_empresa(row)
+    norm = _norm_texto(nome)
+    if norm == "lcadvisory":
+        return "LcAdvisory"
+    if norm == "mercado exemplo ltda":
+        return "Mercado Exemplo Ltda"
+    if norm == "casa de assados" or norm.startswith("casa de assados "):
+        return "Casa de Assados"
+    if nome == "Empresa Teste Ltda":
+        return "Empresa Teste Ltda"
+    return None
+
+
+def _classificar_limpeza(empresas, clientes, leads, usuarios, ctx):
+    """Separa manter/apagar. Levanta ValueError se algum mantido não
+    existir ou estiver ambíguo — nesse caso nada pode ser apagado."""
+    problemas = []
+    manter_empresas, apagar_empresas = [], []
+    por_rotulo = {}
+    for emp in empresas:
+        rotulo = _empresa_mantida(emp)
+        if rotulo:
+            manter_empresas.append(emp)
+            por_rotulo.setdefault(rotulo, []).append(emp)
+        else:
+            apagar_empresas.append(emp)
+    for rotulo in ("LcAdvisory", "Mercado Exemplo Ltda",
+                   "Casa de Assados", "Empresa Teste Ltda"):
+        achadas = por_rotulo.get(rotulo) or []
+        if len(achadas) != 1:
+            problemas.append(
+                f"{rotulo}: encontradas {len(achadas)} empresa(s), "
+                "esperada exatamente 1")
+
+    def separar_pessoas(linhas, tipo):
+        manter, apagar = [], []
+        for identidade in IDENTIDADES_MANTIDAS:
+            achadas = [r for r in linhas
+                       if _norm_texto(r.get("nome")) == identidade]
+            if len(achadas) != 1:
+                problemas.append(
+                    f"{tipo} {identidade}: encontrados {len(achadas)}, "
+                    "esperado exatamente 1")
+            manter.extend(achadas)
+        ids_manter = {_id_str(r.get("id")) for r in manter}
+        apagar = [r for r in linhas if _id_str(r.get("id")) not in ids_manter]
+        return manter, apagar
+
+    manter_clientes, apagar_clientes = separar_pessoas(clientes, "cliente")
+    manter_leads, apagar_leads = separar_pessoas(leads, "lead")
+    if problemas:
+        raise ValueError("; ".join(problemas))
+
+    ids_empresas_manter = {_id_str(e.get("id")) for e in manter_empresas}
+    ids_empresas_apagar = {_id_str(e.get("id")) for e in apagar_empresas}
+    emails_manter = {
+        _norm_email(r.get("email"))
+        for r in manter_clientes + manter_leads if _norm_email(r.get("email"))
+    }
+    if _norm_email((ctx or {}).get("email")):
+        emails_manter.add(_norm_email(ctx.get("email")))
+    ctx_id = _id_str((ctx or {}).get("usuario_id") or (ctx or {}).get("id"))
+    manter_usuarios, apagar_usuarios, outros_usuarios = [], [], []
+    for usr in usuarios:
+        papel = str(usr.get("perfil") or usr.get("role") or "").upper()
+        manter = (
+            papel == "SUPERADMIN"
+            or (ctx_id and _id_str(usr.get("id")) == ctx_id)
+            or _id_str(usr.get("empresa_id")) in ids_empresas_manter
+            or _norm_texto(usr.get("nome")) in IDENTIDADES_MANTIDAS
+            or _norm_email(usr.get("email")) in emails_manter
+        )
+        if manter:
+            manter_usuarios.append(usr)
+        elif _id_str(usr.get("empresa_id")) in ids_empresas_apagar:
+            apagar_usuarios.append(usr)
+        else:
+            # Usuário órfão/sem empresa apagada não entra no escopo:
+            # fica listado no inventário, não é apagado no escuro.
+            outros_usuarios.append(usr)
+
+    return {
+        "empresas_manter": manter_empresas,
+        "empresas_apagar": apagar_empresas,
+        "clientes_manter": manter_clientes,
+        "clientes_apagar": apagar_clientes,
+        "leads_manter": manter_leads,
+        "leads_apagar": apagar_leads,
+        "usuarios_manter": manter_usuarios,
+        "usuarios_apagar": apagar_usuarios,
+        "usuarios_outros": outros_usuarios,
+        "emails_manter": emails_manter,
+        "empresa_por_rotulo": {
+            rotulo: linhas[0] for rotulo, linhas in por_rotulo.items()
+        },
+    }
+
+
+def _diagnostico_mantido(registro, classificacao):
+    ids = {_id_str(e.get("id"))
+           for e in classificacao["empresas_manter"]}
+    if _id_str(registro.get("empresa_id")) in ids:
+        return True
+    nome = _norm_texto(registro.get("empresa_nome"))
+    nomes = {_norm_texto(_nome_empresa(e))
+             for e in classificacao["empresas_manter"]}
+    return nome in nomes or nome in IDENTIDADES_MANTIDAS
+
+
+def _recuperacao_mantida(row, classificacao):
+    ids = {_id_str(u.get("id"))
+           for u in classificacao["usuarios_manter"]}
+    return (_id_str(row.get("usuario_id")) in ids
+            or _norm_email(row.get("email"))
+            in classificacao["emails_manter"])
+
+
+
+def _ctx_limpeza():
+    return getattr(request, "usuario_ctx", None) or {}
+
+
+def _exigir_master_limpeza():
+    ctx = _ctx_limpeza()
+    if (ctx.get("role") or "").upper() != "SUPERADMIN":
+        return None, (jsonify({
+            "erro": "Limpeza do EDRAS é só do master (SUPERADMIN).",
+            "erro_codigo": "somente-master"}), 403)
+    return ctx, None
+
+
+def _colunas_publicas(cur):
+    cur.execute(
+        "SELECT table_name, column_name FROM information_schema.columns "
+        "WHERE table_schema = 'public'")
+    mapa = {}
+    for row in cur.fetchall():
+        mapa.setdefault(row["table_name"], set()).add(row["column_name"])
+    return mapa
+
+
+def _ler_linhas(cur, mapa, tabela, colunas, ordem="id"):
+    if tabela not in mapa:
+        return []
+    expressoes = []
+    for coluna in colunas:
+        if coluna in mapa[tabela]:
+            expressoes.append(f'"{coluna}"')
+        else:
+            expressoes.append(f'NULL AS "{coluna}"')
+    ordem_sql = f' ORDER BY "{ordem}"' if ordem in mapa[tabela] else ""
+    cur.execute(
+        f'SELECT {", ".join(expressoes)} FROM public."{tabela}"{ordem_sql}')
+    return cur.fetchall()
+
+
+def _iso_limpeza(valor):
+    if valor is None:
+        return None
+    return valor.isoformat() if hasattr(valor, "isoformat") else str(valor)
+
+
+def _resumo_linha(row, campos):
+    return {campo: (_iso_limpeza(row.get(campo))
+                     if campo.endswith("_em") else row.get(campo))
+            for campo in campos}
+
+
+def _ids_relacionados(cur, mapa, tabela, coluna, valores):
+    if tabela not in mapa or coluna not in mapa[tabela] or not valores:
+        return set()
+    cur.execute(
+        f'SELECT id::text AS id FROM public."{tabela}" '
+        f'WHERE "{coluna}"::text = ANY(%s)', (sorted(valores),))
+    return {_id_str(r.get("id")) for r in cur.fetchall()}
+
+
+def _conjuntos_limpeza(cur, mapa, classificacao):
+    empresas_apagar = {_id_str(e.get("id"))
+                        for e in classificacao["empresas_apagar"]}
+    clientes_apagar = {_id_str(c.get("id"))
+                        for c in classificacao["clientes_apagar"]}
+    leads_apagar = {_id_str(l.get("id"))
+                     for l in classificacao["leads_apagar"]}
+    usuarios_apagar = {_id_str(u.get("id"))
+                        for u in classificacao["usuarios_apagar"]}
+    emails_apagar = {
+        _norm_email(r.get("email"))
+        for r in (classificacao["clientes_apagar"]
+                  + classificacao["leads_apagar"]
+                  + classificacao["usuarios_apagar"])
+        if _norm_email(r.get("email"))
+    } - classificacao["emails_manter"]
+    return {
+        "empresa_id": empresas_apagar,
+        "cliente_id": clientes_apagar,
+        "lead_id": leads_apagar,
+        "usuario_id": usuarios_apagar,
+        "assinatura_id": _ids_relacionados(
+            cur, mapa, "assinaturas", "empresa_id", empresas_apagar),
+        "parceiro_id": (
+            _ids_relacionados(cur, mapa, "parceiros_edras",
+                              "empresa_id", empresas_apagar)
+            | _ids_relacionados(cur, mapa, "parceiros_edras",
+                                "usuario_id", usuarios_apagar)),
+        "carteira_id": _ids_relacionados(
+            cur, mapa, "carteiras_clientes", "empresa_id", empresas_apagar),
+        "planejamento_id": _ids_relacionados(
+            cur, mapa, "planejamentos_fiscais", "cliente_id", clientes_apagar),
+        "convertido_cliente_id": clientes_apagar,
+        "emails_apagar": emails_apagar,
+        "usuario_chave": usuarios_apagar | emails_apagar,
+    }
+
+
+_TABELAS_NUCLEO_LIMPEZA = {
+    "empresas", "usuarios", "clientes_consultoria", "leads_site",
+    "configuracoes_sistema",
+}
+_TABELAS_EMAIL_LIMPEZA = {
+    "recuperacao_senha", "termo_adesao_aceites",
+    "notificacao_preferencias",
+}
+
+
+def _condicoes_limpeza(tabela, colunas, conjuntos):
+    """Condições OR de uma tabela ligada ao que sai. Tabelas de
+    subcadastro do cliente só saem pelo cliente_id: o empresa_id delas
+    é o escopo da consultoria e não pode derrubar dado do mantido."""
+    condicoes, params = [], []
+    if "cliente_id" in colunas:
+        chaves = ("cliente_id", "parceiro_id", "planejamento_id")
+    else:
+        chaves = ("empresa_id", "lead_id", "usuario_id", "assinatura_id",
+                  "parceiro_id", "carteira_id", "planejamento_id",
+                  "convertido_cliente_id", "usuario_chave")
+    for chave in chaves:
+        if chave in colunas and conjuntos.get(chave):
+            condicoes.append(f'"{chave}"::text = ANY(%s)')
+            params.append(sorted(conjuntos[chave]))
+    if tabela in _TABELAS_EMAIL_LIMPEZA and conjuntos.get("emails_apagar"):
+        for coluna in ("email", "email_usuario", "email_destino"):
+            if coluna in colunas:
+                condicoes.append(f'LOWER("{coluna}") = ANY(%s)')
+                params.append(sorted(conjuntos["emails_apagar"]))
+    return condicoes, params
+
+
+def _whatsapp_apagar(cur, mapa, classificacao, conjuntos):
+    if "whatsapp_conversas" not in mapa:
+        return []
+    linhas = _ler_linhas(cur, mapa, "whatsapp_conversas",
+                          ("telefone", "dados"), ordem="telefone")
+    nomes_apagar = {_norm_texto(_nome_empresa(e))
+                     for e in classificacao["empresas_apagar"]}
+    nomes_manter = {_norm_texto(_nome_empresa(e))
+                     for e in classificacao["empresas_manter"]}
+    telefones = []
+    for row in linhas:
+        dados = row.get("dados") or {}
+        if isinstance(dados, str):
+            try:
+                dados = json.loads(dados)
+            except ValueError:
+                dados = {}
+        if not isinstance(dados, dict):
+            continue
+        empresa = _norm_texto(dados.get("empresa"))
+        nome = _norm_texto(dados.get("nome"))
+        if (_id_str(dados.get("lead_id")) in conjuntos["lead_id"]
+                or (empresa in nomes_apagar and empresa not in nomes_manter)
+                or (nome and nome not in IDENTIDADES_MANTIDAS
+                    and empresa in nomes_apagar)):
+            telefones.append(row.get("telefone"))
+    return [t for t in telefones if t]
+
+
+def _inventario_limpeza(cur, ctx):
+    mapa = _colunas_publicas(cur)
+    empresas = _ler_linhas(
+        cur, mapa, "empresas",
+        ("id", "nome", "razao_social", "cnpj", "created_at", "criada_em"))
+    clientes = _ler_linhas(
+        cur, mapa, "clientes_consultoria",
+        ("id", "nome", "email", "empresa_id", "usuario_id", "carteira_id",
+         "status", "criado_em"))
+    leads = _ler_linhas(
+        cur, mapa, "leads_site",
+        ("id", "nome", "email", "empresa", "empresa_id",
+         "convertido_cliente_id", "status", "origem", "criado_em"))
+    usuarios = _ler_linhas(
+        cur, mapa, "usuarios",
+        ("id", "nome", "email", "empresa_id", "perfil", "role", "ativo",
+         "criado_em", "created_at"))
+    recuperacoes = _ler_linhas(
+        cur, mapa, "recuperacao_senha",
+        ("id", "email", "usuario_id", "status", "criado_em"))
+    diagnosticos = (_ler_registros_diagnosticos(cur)
+                    if "configuracoes_sistema" in mapa else [])
+    classificacao = _classificar_limpeza(
+        empresas, clientes, leads, usuarios, ctx)
+    conjuntos = _conjuntos_limpeza(cur, mapa, classificacao)
+
+    relacionados = {}
+    for tabela in sorted(mapa):
+        if tabela in _TABELAS_NUCLEO_LIMPEZA:
+            continue
+        condicoes, params = _condicoes_limpeza(
+            tabela, mapa[tabela], conjuntos)
+        if not condicoes:
+            continue
+        cur.execute(
+            f'SELECT COUNT(*) AS total FROM public."{tabela}" '
+            f'WHERE {" OR ".join(condicoes)}', params)
+        total = int(cur.fetchone()["total"])
+        if total:
+            relacionados[tabela] = total
+    whatsapp = _whatsapp_apagar(cur, mapa, classificacao, conjuntos)
+    if whatsapp:
+        relacionados["whatsapp_conversas"] = len(whatsapp)
+
+    diag_manter = [d for d in diagnosticos
+                   if _diagnostico_mantido(d, classificacao)]
+    diag_apagar = [d for d in diagnosticos
+                   if not _diagnostico_mantido(d, classificacao)]
+    rec_manter = [r for r in recuperacoes
+                  if _recuperacao_mantida(r, classificacao)]
+    rec_apagar = [r for r in recuperacoes
+                  if not _recuperacao_mantida(r, classificacao)]
+
+    inventario = {
+        "ok": True,
+        "confirmacao_necessaria": CONFIRMACAO_LIMPEZA,
+        "manter": {
+            "empresas": [_resumo_linha(e, ("id", "nome", "razao_social",
+                                           "created_at", "criada_em"))
+                         for e in classificacao["empresas_manter"]],
+            "clientes": [_resumo_linha(c, ("id", "nome", "email",
+                                           "empresa_id", "status",
+                                           "criado_em"))
+                         for c in classificacao["clientes_manter"]],
+            "leads": [_resumo_linha(l, ("id", "nome", "email", "empresa",
+                                        "empresa_id", "status", "origem",
+                                        "criado_em"))
+                      for l in classificacao["leads_manter"]],
+            "diagnosticos": len(diag_manter),
+            "recuperacoes": len(rec_manter),
+        },
+        "apagar": {
+            "empresas": [_resumo_linha(e, ("id", "nome", "razao_social",
+                                           "created_at", "criada_em"))
+                         for e in classificacao["empresas_apagar"]],
+            "clientes": [_resumo_linha(c, ("id", "nome", "email",
+                                           "empresa_id", "status",
+                                           "criado_em"))
+                         for c in classificacao["clientes_apagar"]],
+            "leads": [_resumo_linha(l, ("id", "nome", "email", "empresa",
+                                        "empresa_id", "status", "origem",
+                                        "criado_em"))
+                      for l in classificacao["leads_apagar"]],
+            "usuarios": [_resumo_linha(u, ("id", "nome", "email",
+                                           "empresa_id", "perfil", "role"))
+                         for u in classificacao["usuarios_apagar"]],
+            "diagnosticos": len(diag_apagar),
+            "recuperacoes": [_resumo_linha(r, ("id", "email", "usuario_id",
+                                               "status", "criado_em"))
+                             for r in rec_apagar],
+            "relacionados": relacionados,
+        },
+        "usuarios_fora_do_escopo": len(classificacao["usuarios_outros"]),
+        "totais": {
+            "empresas": len(empresas),
+            "clientes": len(clientes),
+            "leads": len(leads),
+            "diagnosticos": len(diagnosticos),
+            "recuperacoes": len(recuperacoes),
+        },
+    }
+    canonico = json.dumps(
+        {k: inventario[k] for k in ("manter", "apagar", "totais")},
+        ensure_ascii=False, sort_keys=True, default=str)
+    inventario["inventario_hash"] = hashlib.sha256(
+        canonico.encode("utf-8")).hexdigest()
+    interno = {
+        "mapa": mapa, "classificacao": classificacao,
+        "conjuntos": conjuntos, "diagnosticos": diagnosticos,
+        "diag_manter": diag_manter, "whatsapp_apagar": whatsapp,
+        "recuperacoes_apagar": rec_apagar,
+    }
+    return inventario, interno
+
+
+
+def _confirmar_senha_master(cur, ctx):
+    senha = request.headers.get("X-Confirm-Password") or ""
+    if not senha:
+        return jsonify({
+            "erro": "Confirme sua senha de master para limpar.",
+            "erro_codigo": "senha-confirmacao-ausente"}), 403
+    usuario_id = _id_str(ctx.get("usuario_id") or ctx.get("id"))
+    email = _norm_email(ctx.get("email"))
+    row = None
+    if usuario_id:
+        cur.execute(
+            "SELECT senha_hash FROM public.usuarios "
+            "WHERE id::text = %s LIMIT 1", (usuario_id,))
+        row = cur.fetchone()
+    if not row and email:
+        cur.execute(
+            "SELECT senha_hash FROM public.usuarios "
+            "WHERE LOWER(email) = %s LIMIT 1", (email,))
+        row = cur.fetchone()
+    try:
+        ok = bool(row and row.get("senha_hash")) and check_password_hash(
+            row["senha_hash"], senha)
+    except Exception:
+        ok = False
+    if not ok:
+        return jsonify({
+            "erro": "Senha incorreta — nada foi apagado.",
+            "erro_codigo": "senha-incorreta"}), 403
+    return None
+
+
+def _gravar_config_limpeza(cur, chave, valor):
+    cur.execute(
+        "INSERT INTO public.configuracoes_sistema "
+        "(chave, valor, atualizado_em) VALUES (%s, %s, now()) "
+        "ON CONFLICT (chave) DO UPDATE "
+        "SET valor = EXCLUDED.valor, atualizado_em = now()",
+        (chave, json.dumps(valor, ensure_ascii=False, default=str)))
+
+
+def _ordem_exclusao(cur, tabelas):
+    """Filhas antes das mães, pelo grafo real de FKs do banco."""
+    cur.execute(
+        "SELECT tc.table_name AS filha, ccu.table_name AS mae "
+        "FROM information_schema.table_constraints tc "
+        "JOIN information_schema.constraint_column_usage ccu "
+        "ON ccu.constraint_name = tc.constraint_name "
+        "AND ccu.table_schema = tc.table_schema "
+        "WHERE tc.constraint_type = 'FOREIGN KEY' "
+        "AND tc.table_schema = 'public'")
+    dependencias = {t: set() for t in tabelas}
+    for row in cur.fetchall():
+        filha, mae = row.get("filha"), row.get("mae")
+        if filha in dependencias and mae in dependencias and filha != mae:
+            dependencias[filha].add(mae)
+    ordem, restantes = [], set(tabelas)
+    while restantes:
+        prontas = sorted(
+            t for t in restantes
+            if not (dependencias.get(t, set()) & restantes))
+        if not prontas:  # ciclo: ordem alfabética, transação protege
+            prontas = [sorted(restantes)[0]]
+        ordem.extend(prontas)
+        restantes.difference_update(prontas)
+    return ordem
+
+
+def _executar_limpeza(cur, ctx, inventario, interno):
+    from routes.routes_visitas import DDL_CONFIGURACOES
+    mapa = interno["mapa"]
+    classificacao = interno["classificacao"]
+    conjuntos = interno["conjuntos"]
+    cur.execute(DDL_CONFIGURACOES)
+
+    agora = datetime.now(timezone.utc)
+    chave_backup = (
+        "limpeza_edras_backup_"
+        + agora.strftime("%Y%m%d%H%M%S")
+        + "_" + inventario["inventario_hash"][:12])
+    _gravar_config_limpeza(cur, chave_backup, {
+        "gerado_em": agora.isoformat(),
+        "por": _norm_email(ctx.get("email")) or _id_str(ctx.get("usuario_id")),
+        "inventario": inventario,
+        "observacao": ("Snapshot do inventário antes da limpeza; sem "
+                       "senha, documento, telefone ou conteúdo de "
+                       "documentos."),
+    })
+
+    lcadvisory_id = _id_str(
+        classificacao["empresa_por_rotulo"]["LcAdvisory"].get("id"))
+    mercado_id = _id_str(
+        classificacao["empresa_por_rotulo"]["Mercado Exemplo Ltda"].get("id"))
+    empresas_apagar = conjuntos["empresa_id"]
+    usuarios_apagar = conjuntos["usuario_id"]
+    carteiras_apagar = conjuntos["carteira_id"]
+
+    # Mantidos não podem ficar apontando para o que sai.
+    if "clientes_consultoria" in mapa:
+        for cliente in classificacao["clientes_manter"]:
+            sets, params = [], []
+            if (_id_str(cliente.get("empresa_id")) in empresas_apagar
+                    and "empresa_id" in mapa["clientes_consultoria"]):
+                sets.append("empresa_id = %s")
+                params.append(lcadvisory_id)
+            if (_id_str(cliente.get("usuario_id")) in usuarios_apagar
+                    and "usuario_id" in mapa["clientes_consultoria"]):
+                sets.append("usuario_id = NULL")
+            if (_id_str(cliente.get("carteira_id")) in carteiras_apagar
+                    and "carteira_id" in mapa["clientes_consultoria"]):
+                sets.append("carteira_id = NULL")
+            if sets:
+                cur.execute(
+                    "UPDATE public.clientes_consultoria SET "
+                    + ", ".join(sets) + " WHERE id::text = %s",
+                    params + [_id_str(cliente.get("id"))])
+    if "leads_site" in mapa:
+        for lead in classificacao["leads_manter"]:
+            if _id_str(lead.get("empresa_id")) in empresas_apagar:
+                cur.execute(
+                    "UPDATE public.leads_site SET empresa_id = NULL "
+                    "WHERE id::text = %s", (_id_str(lead.get("id")),))
+    if "usuarios" in mapa and "empresa_id" in mapa["usuarios"]:
+        for usuario in classificacao["usuarios_manter"]:
+            if _id_str(usuario.get("empresa_id")) in empresas_apagar:
+                destino = (mercado_id
+                           if _norm_texto(usuario.get("nome")) == "maria silva"
+                           else lcadvisory_id)
+                cur.execute(
+                    "UPDATE public.usuarios SET empresa_id = %s "
+                    "WHERE id::text = %s",
+                    (destino, _id_str(usuario.get("id"))))
+
+    apagados = {}
+    tabelas = [t for t in mapa if t not in _TABELAS_NUCLEO_LIMPEZA]
+    for tabela in _ordem_exclusao(cur, tabelas):
+        if tabela == "whatsapp_conversas":
+            continue
+        condicoes, params = _condicoes_limpeza(
+            tabela, mapa[tabela], conjuntos)
+        if not condicoes:
+            continue
+        cur.execute(
+            f'DELETE FROM public."{tabela}" '
+            f'WHERE {" OR ".join(condicoes)}', params)
+        if cur.rowcount:
+            apagados[tabela] = int(cur.rowcount)
+
+    if interno["whatsapp_apagar"] and "whatsapp_conversas" in mapa:
+        cur.execute(
+            "DELETE FROM public.whatsapp_conversas "
+            "WHERE telefone = ANY(%s)", (interno["whatsapp_apagar"],))
+        if cur.rowcount:
+            apagados["whatsapp_conversas"] = int(cur.rowcount)
+
+    # Recuperação fora dos mantidos sai mesmo se o e-mail não pertencer
+    # a nenhum cadastro apagado (pedido de teste/órfão).
+    if "recuperacao_senha" in mapa and interno["recuperacoes_apagar"]:
+        ids = sorted(_id_str(r.get("id"))
+                     for r in interno["recuperacoes_apagar"])
+        cur.execute(
+            "DELETE FROM public.recuperacao_senha WHERE id::text = ANY(%s)",
+            (ids,))
+        if cur.rowcount:
+            apagados["recuperacao_senha"] = (
+                apagados.get("recuperacao_senha", 0) + int(cur.rowcount))
+
+    # Diagnósticos: só o metadado dos mantidos continua.
+    _gravar_config_limpeza(cur, CHAVE_DIAGNOSTICOS, interno["diag_manter"])
+    apagados["diagnosticos_registrados"] = (
+        len(interno["diagnosticos"]) - len(interno["diag_manter"]))
+
+    for tabela, ids in (
+            ("leads_site", conjuntos["lead_id"]),
+            ("clientes_consultoria", conjuntos["cliente_id"]),
+            ("usuarios", conjuntos["usuario_id"]),
+            ("empresas", conjuntos["empresa_id"])):
+        if tabela in mapa and ids:
+            cur.execute(
+                f'DELETE FROM public."{tabela}" WHERE id::text = ANY(%s)',
+                (sorted(ids),))
+            apagados[tabela] = int(cur.rowcount or 0)
+
+    # Conferência dentro da transação, antes do commit.
+    depois, _ = _inventario_limpeza(cur, ctx)
+    if depois["apagar"]["empresas"] or depois["apagar"]["clientes"] \
+            or depois["apagar"]["leads"]:
+        raise RuntimeError(
+            "conferência pós-limpeza ainda encontrou registro para apagar")
+    if len(depois["manter"]["empresas"]) != 4 \
+            or len(depois["manter"]["clientes"]) != 2 \
+            or len(depois["manter"]["leads"]) != 2:
+        raise RuntimeError("conferência pós-limpeza perdeu um mantido")
+
+    resultado = {
+        "ok": True,
+        "backup_chave": chave_backup,
+        "inventario_hash": inventario["inventario_hash"],
+        "apagados": apagados,
+        "restaram": depois["totais"],
+        "mantidos": {
+            "empresas": [e.get("nome") or e.get("razao_social")
+                         for e in depois["manter"]["empresas"]],
+            "clientes": [c.get("nome")
+                         for c in depois["manter"]["clientes"]],
+            "leads": [l.get("nome") for l in depois["manter"]["leads"]],
+            "diagnosticos": depois["manter"]["diagnosticos"],
+            "recuperacoes": depois["manter"]["recuperacoes"],
+        },
+    }
+    _gravar_config_limpeza(cur, CHAVE_LIMPEZA_ULTIMA, {
+        "executado_em": agora.isoformat(),
+        "por": _norm_email(ctx.get("email")) or _id_str(ctx.get("usuario_id")),
+        **resultado,
+    })
+    return resultado
+
+
+@admin_geral_bp.route("/api/admin/limpeza-edras/inventario",
+                      methods=["GET", "OPTIONS"])
+@admin_required_api
+def limpeza_edras_inventario():
+    if request.method == "OPTIONS":
+        return jsonify({"ok": True}), 200
+    ctx, erro = _exigir_master_limpeza()
+    if erro:
+        return erro
+    get_db = current_app.config.get("GET_DB")
+    if not get_db:
+        return jsonify({"erro": "Banco de dados indisponível."}), 503
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            inventario, _ = _inventario_limpeza(cur, ctx)
+            conn.rollback()
+    except ValueError as e:
+        return jsonify({
+            "erro": ("Não dá para limpar com segurança: " + str(e)
+                     + ". Nada foi apagado."),
+            "erro_codigo": "mantido-ausente-ou-ambiguo"}), 409
+    except Exception as e:
+        current_app.logger.warning(f"limpeza-edras inventário: {e}")
+        return jsonify({
+            "erro": "Não foi possível montar o inventário da limpeza agora.",
+            "erro_codigo": "inventario-indisponivel"}), 503
+    return jsonify(inventario), 200
+
+
+@admin_geral_bp.route("/api/admin/limpeza-edras/executar",
+                      methods=["POST", "OPTIONS"])
+@admin_required_api
+def limpeza_edras_executar():
+    if request.method == "OPTIONS":
+        return jsonify({"ok": True}), 200
+    ctx, erro = _exigir_master_limpeza()
+    if erro:
+        return erro
+    dados = request.get_json(silent=True)
+    if not isinstance(dados, dict) \
+            or dados.get("confirmacao") != CONFIRMACAO_LIMPEZA \
+            or not isinstance(dados.get("inventario_hash"), str) \
+            or not dados.get("inventario_hash"):
+        return jsonify({
+            "erro": (f"Digite {CONFIRMACAO_LIMPEZA} e confira o "
+                     "inventário antes de limpar. Nada foi apagado."),
+            "erro_codigo": "confirmacao-invalida"}), 400
+    get_db = current_app.config.get("GET_DB")
+    if not get_db:
+        return jsonify({"erro": "Banco de dados indisponível."}), 503
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                ("limpeza_edras",))
+            erro_senha = _confirmar_senha_master(cur, ctx)
+            if erro_senha:
+                conn.rollback()
+                return erro_senha
+            inventario, interno = _inventario_limpeza(cur, ctx)
+            if inventario["inventario_hash"] != dados["inventario_hash"]:
+                conn.rollback()
+                return jsonify({
+                    "erro": ("O banco mudou depois do inventário conferido. "
+                             "Atualize o inventário e confira de novo; "
+                             "nada foi apagado."),
+                    "erro_codigo": "inventario-desatualizado"}), 409
+            resultado = _executar_limpeza(cur, ctx, inventario, interno)
+            conn.commit()
+    except ValueError as e:
+        return jsonify({
+            "erro": ("Não dá para limpar com segurança: " + str(e)
+                     + ". Nada foi apagado."),
+            "erro_codigo": "mantido-ausente-ou-ambiguo"}), 409
+    except Exception as e:
+        current_app.logger.warning(f"limpeza-edras executar: {e}")
+        return jsonify({
+            "erro": ("A limpeza falhou e foi desfeita; nada foi apagado. "
+                     "Confira o inventário e tente de novo."),
+            "erro_codigo": "limpeza-falhou"}), 503
+    return jsonify(resultado), 200

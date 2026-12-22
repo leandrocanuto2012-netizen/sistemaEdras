@@ -963,6 +963,9 @@
   ["Você ainda não tem acesso ao conector de IA desta empresa. Peça ao responsável da empresa para liberar o seu usuário aqui em Configurações → Conector IA & Ferramentas → Acesso de funcionários.","You do not yet have access to this company's AI connector. Ask the company's responsible person to enable your user here in Settings → AI Connector & Tools → Employee access.","Usted aún no tiene acceso al conector de IA de esta empresa. Pida al responsable de la empresa que habilite su usuario aquí en Configuraciones → Conector IA y Herramientas → Acceso de empleados."],
   ["DOSSIÊ PADRONIZADO DE ANALISTA DE CRÉDITO, RISCO & GOVERNANÇA","STANDARDIZED CREDIT ANALYST, RISK & GOVERNANCE DOSSIER","DOSIER ESTANDARIZADO DE ANALISTA DE CRÉDITO, RIESGO Y GOBERNANZA"],
   ["Relatório Executivo 360° — Cliente Completo, BACEN/SCR & Projeção de Score","360° Executive Report — Complete Client, BACEN/SCR & Score Projection","Informe Ejecutivo 360° — Cliente Completo, BACEN/SCR y Proyección de Score"],
+  ["Relatório Executivo 360°","360° Executive Report","Informe Ejecutivo 360°"],
+  ["Cliente Completo, BACEN/SCR & Projeção de Score","Complete Client, BACEN/SCR & Score Projection","Cliente Completo, BACEN/SCR y Proyección de Score"],
+  ["Relatórios 360° da empresa","Company 360° reports","Informes 360° de la empresa"],
   ["Baixar Dossiê (.TXT)","Download Dossier (.TXT)","Descargar Dosier (.TXT)"],
   ["Exportar / Imprimir PDF","Export / Print PDF","Exportar / Imprimir PDF"],
   ["1. Identificação do Cliente & Fontes Integradas","1. Client Identification & Integrated Sources","1. Identificación del Cliente y Fuentes Integradas"],
@@ -1303,7 +1306,7 @@
       st.applied = el.getAttribute(a);
     });
   }
-  var titlePt = null, metaPt = null;
+  var titlePt = null, titleApplied = null, metaPt = null;
   function applyAll() {
     if (!document.body) return;
     applying = true;
@@ -1313,8 +1316,14 @@
       while ((n = walker.nextNode())) nodes.push(n);
       nodes.forEach(applyText);
       document.querySelectorAll('[placeholder],[title],[aria-label],[alt]').forEach(applyAttrs);
-      if (titlePt === null) titlePt = toPt(norm(document.title));
+      // Titulo dinamico (nome da empresa aberta): se a tela trocou o
+      // titulo depois da ultima aplicacao, recaptura em vez de voltar
+      // ao titulo padrao e apagar o nome da empresa.
+      if (titlePt === null || document.title !== titleApplied) {
+        titlePt = toPt(norm(document.title));
+      }
       document.title = translate(titlePt, current);
+      titleApplied = document.title;
       var meta = document.querySelector('meta[name="description"]');
       if (meta) {
         if (metaPt === null) metaPt = toPt(norm(meta.getAttribute('content') || ''));
