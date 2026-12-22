@@ -216,7 +216,7 @@ def estado_inicial():
              "email": "maria.silva@mercadoexemplo.com.br",
              "empresa_id": "11", "usuario_id": "102", "carteira_id": 50,
              "status": "ATIVO", "criado_em": "2026-12-15T10:00:00"},
-            {"id": 7, "nome": "Leandro Canuto",
+            {"id": 7, "nome": "LEANDRO ALBUQUERQUE PORTES CANUTO",
              "email": "leandro@lcadvisory.com.br",
              "empresa_id": "11", "usuario_id": "101", "carteira_id": 51,
              "status": "ATIVO", "criado_em": "2026-12-16T10:00:00"},
@@ -231,7 +231,7 @@ def estado_inicial():
              "empresa": "Mercado Exemplo", "empresa_id": "3",
              "convertido_cliente_id": 6, "status": "CONVERTIDO",
              "origem": "SITE_PUBLICO", "criado_em": "2026-12-15T10:00:00"},
-            {"id": 2, "nome": "Leandro Canuto",
+            {"id": 2, "nome": "Leandro Albuquerque Portes Canuto",
              "email": "leandro.canuto@lcadvisory.com.br",
              "empresa": "Condomínio flores", "empresa_id": "2",
              "convertido_cliente_id": 7, "status": "CONVERTIDO",
@@ -243,7 +243,7 @@ def estado_inicial():
              "criado_em": "2026-12-22T10:00:00"},
         ],
         "usuarios": [
-            {"id": 101, "nome": "Leandro Canuto",
+            {"id": 101, "nome": "Leandro Albuquerque Portes Canuto",
              "email": "leandro@lcadvisory.com.br", "empresa_id": "11",
              "perfil": "SUPERADMIN", "role": None, "ativo": True,
              "criado_em": None, "created_at": None,
@@ -366,7 +366,7 @@ check("Empresa Teste Ltda fica e Empresa Teste LTDA sai",
       and "Empresa Teste LTDA" in nomes_saem, (nomes_ficam, nomes_saem))
 check("inventário: Leandro/Maria ficam, teste sai",
       {c["nome"] for c in inv["manter"]["clientes"]}
-      == {"Leandro Canuto", "Maria Silva"}
+      == {"LEANDRO ALBUQUERQUE PORTES CANUTO", "Maria Silva"}
       and len(inv["apagar"]["clientes"]) == 1
       and len(inv["apagar"]["leads"]) == 1, inv)
 check("inventário: diagnóstico/recuperação de teste saem",
@@ -404,7 +404,7 @@ check("restaram 4 empresas, 2 clientes e 2 leads",
       d["restaram"]["empresas"] == 4 and d["restaram"]["clientes"] == 2
       and d["restaram"]["leads"] == 2, d)
 check("mantidos conferidos na resposta",
-      set(d["mantidos"]["clientes"]) == {"Leandro Canuto", "Maria Silva"}
+      set(d["mantidos"]["clientes"]) == {"LEANDRO ALBUQUERQUE PORTES CANUTO", "Maria Silva"}
       and "Empresa Teste Ltda" in d["mantidos"]["empresas"], d)
 check("cascata apagou ligados e preservou documento do Leandro",
       estado["tabelas"]["assinaturas"] == [{"id": 1, "empresa_id": "11"}]
@@ -417,7 +417,7 @@ check("usuário da empresa apagada saiu; master/Maria/órfão ficaram",
       estado["tabelas"]["usuarios"])
 check("lead do Leandro preservado sem vínculo com empresa apagada",
       [l for l in estado["tabelas"]["leads_site"]
-       if l["nome"] == "Leandro Canuto"][0]["empresa_id"] is None,
+       if l["nome"] == "Leandro Albuquerque Portes Canuto"][0]["empresa_id"] is None,
       estado["tabelas"]["leads_site"])
 check("cliente Maria não aponta para carteira apagada",
       [c for c in estado["tabelas"]["clientes_consultoria"]
@@ -458,6 +458,28 @@ cliente2 = montar_app(estado2)
 r = cliente2.get("/api/admin/limpeza-edras/inventario", headers=MASTER)
 check("mantido ausente = 409 claro",
       r.status_code == 409 and "LcAdvisory" in r.get_json()["erro"],
+      (r.status_code, r.get_json()))
+
+# Nome completo/caixa/acentos casa; ambiguo recusa sem apagar.
+check("identidade nome completo normalizado",
+      ag._identidade_mantida("LEANDRO ALBUQUERQUE PORTES CANUTO")
+      == "leandro canuto"
+      and ag._identidade_mantida("Maria Sílva") == "maria silva"
+      and ag._identidade_mantida("Leandro Outro Canuto") is None
+      and ag._identidade_mantida(
+          "Nome Diferente", "LEANDRO.CANUTO@LCADVISORY.COM.BR")
+      == "leandro canuto")
+estado3 = estado_inicial()
+estado3["tabelas"]["clientes_consultoria"].append(
+    {"id": 99, "nome": "Leandro Canuto",
+     "email": "outro@example.com", "empresa_id": "11",
+     "usuario_id": None, "carteira_id": None, "status": "ATIVO",
+     "criado_em": "2026-12-22T10:00:00"})
+cliente3 = montar_app(estado3)
+r = cliente3.get("/api/admin/limpeza-edras/inventario", headers=MASTER)
+check("cliente mantido ambiguo (nome completo + duplicado) = 409",
+      r.status_code == 409
+      and "cliente leandro canuto: encontrados 2" in r.get_json()["erro"],
       (r.status_code, r.get_json()))
 
 html = open(os.path.join(os.path.dirname(os.path.dirname(

@@ -70,7 +70,9 @@ TOKENS_ATIVOS = {}
 def get_db():
     if not DATABASE_URL:
         raise RuntimeError("DATABASE_URL não configurada nas variáveis de ambiente do Render.")
-    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+    return psycopg.connect(
+        DATABASE_URL, row_factory=dict_row,
+        connect_timeout=5)
 
 
 # CSP compatível com as telas atuais: elas usam script/style inline e
@@ -217,6 +219,18 @@ def adicionar_headers_cors(response):
             response.content_type = "text/html; charset=utf-8"
         response.headers.pop("Content-Length", None)
     _aplicar_headers_seguranca(response)
+    # Cache: API e HTML nunca guardados (dado velho nao pode virar
+    # "carteira vazia"/tela antiga); JS/CSS revalidam sempre; icone
+    # do PWA segue cacheavel. O service worker tambem e rede-primeiro.
+    if request.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    elif (response.content_type or "").startswith("text/html"):
+        response.headers["Cache-Control"] = "no-store"
+    elif request.path == "/sw.js":
+        response.headers["Cache-Control"] = "no-store"
+    elif request.path.startswith("/static/") and request.path.endswith(
+            (".js", ".css")):
+        response.headers["Cache-Control"] = "no-cache"
     # CORS restrito: o front é servido pela mesma origem, então nenhum
     # cabeçalho é necessário para ele. Origens externas só entram quando
     # listadas em ALLOWED_ORIGINS (ex.: o site público em outro domínio).

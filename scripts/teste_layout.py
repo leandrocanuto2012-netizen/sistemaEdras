@@ -23,8 +23,9 @@ checa("_CAMINHOS_SITE_PUBLICO" in app and "voltar.js" in app,
       "voltar continua só nas telas do sistema")
 
 sw = open(os.path.join(RAIZ, "static", "sw.js"), encoding="utf-8").read()
-checa("edras360-v2" in sw and "/static/layout.css" in sw,
-      "service worker v2 com layout.css no shell")
+checa("edras360-v3" in sw and "/static/layout.css" in sw
+      and "cache: 'no-store'" in sw,
+      "service worker v3 rede-primeiro com layout.css no shell")
 
 print(f"\n{len(falhas)} falha(s)")
 sys.exit(1 if falhas else 0)

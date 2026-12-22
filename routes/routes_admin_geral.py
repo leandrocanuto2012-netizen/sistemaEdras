@@ -455,7 +455,24 @@ def admin_ecossistema():
 
 CONFIRMACAO_LIMPEZA = "LIMPAR EDRAS"
 CHAVE_LIMPEZA_ULTIMA = "limpeza_edras_ultima_execucao_v1"
-IDENTIDADES_MANTIDAS = ("leandro canuto", "maria silva")
+# Identidades mantidas: nome curto OU completo (normalizado, sem
+# acento/caixa) e/ou e-mail conhecido do inventario conferido.
+# Casamento e exato nesses aliases: "Leandro Albuquerque Portes
+# Canuto" fica; homonimo/ambiguo (2 achadas) continua recusando.
+IDENTIDADES_MANTIDAS = (
+    {
+        "rotulo": "leandro canuto",
+        "nomes": {"leandro canuto",
+                  "leandro albuquerque portes canuto"},
+        "emails": {"leandro@lcadvisory.com.br",
+                   "leandro.canuto@lcadvisory.com.br"},
+    },
+    {
+        "rotulo": "maria silva",
+        "nomes": {"maria silva"},
+        "emails": {"maria.silva@mercadoexemplo.com.br"},
+    },
+)
 
 
 def _norm_texto(valor):
@@ -466,6 +483,19 @@ def _norm_texto(valor):
 
 def _norm_email(valor):
     return str(valor or "").strip().lower()
+
+
+def _identidade_mantida(nome, email=None):
+    """Rotulo do mantido se nome (alias exato normalizado) ou e-mail
+    conhecido bater; senao None. Nao afrouxa para nome parecido."""
+    nome_norm = _norm_texto(nome)
+    email_norm = _norm_email(email)
+    for identidade in IDENTIDADES_MANTIDAS:
+        if nome_norm in identidade["nomes"]:
+            return identidade["rotulo"]
+        if email_norm and email_norm in identidade["emails"]:
+            return identidade["rotulo"]
+    return None
 
 
 def _id_str(valor):
@@ -518,11 +548,13 @@ def _classificar_limpeza(empresas, clientes, leads, usuarios, ctx):
         manter, apagar = [], []
         for identidade in IDENTIDADES_MANTIDAS:
             achadas = [r for r in linhas
-                       if _norm_texto(r.get("nome")) == identidade]
+                       if _identidade_mantida(r.get("nome"),
+                                              r.get("email"))
+                       == identidade["rotulo"]]
             if len(achadas) != 1:
                 problemas.append(
-                    f"{tipo} {identidade}: encontrados {len(achadas)}, "
-                    "esperado exatamente 1")
+                    f"{tipo} {identidade['rotulo']}: encontrados "
+                    f"{len(achadas)}, esperado exatamente 1")
             manter.extend(achadas)
         ids_manter = {_id_str(r.get("id")) for r in manter}
         apagar = [r for r in linhas if _id_str(r.get("id")) not in ids_manter]
@@ -549,7 +581,7 @@ def _classificar_limpeza(empresas, clientes, leads, usuarios, ctx):
             papel == "SUPERADMIN"
             or (ctx_id and _id_str(usr.get("id")) == ctx_id)
             or _id_str(usr.get("empresa_id")) in ids_empresas_manter
-            or _norm_texto(usr.get("nome")) in IDENTIDADES_MANTIDAS
+            or _identidade_mantida(usr.get("nome"), usr.get("email"))
             or _norm_email(usr.get("email")) in emails_manter
         )
         if manter:
@@ -586,7 +618,7 @@ def _diagnostico_mantido(registro, classificacao):
     nome = _norm_texto(registro.get("empresa_nome"))
     nomes = {_norm_texto(_nome_empresa(e))
              for e in classificacao["empresas_manter"]}
-    return nome in nomes or nome in IDENTIDADES_MANTIDAS
+    return nome in nomes or _identidade_mantida(nome) is not None
 
 
 def _recuperacao_mantida(row, classificacao):
@@ -751,7 +783,7 @@ def _whatsapp_apagar(cur, mapa, classificacao, conjuntos):
         nome = _norm_texto(dados.get("nome"))
         if (_id_str(dados.get("lead_id")) in conjuntos["lead_id"]
                 or (empresa in nomes_apagar and empresa not in nomes_manter)
-                or (nome and nome not in IDENTIDADES_MANTIDAS
+                or (nome and not _identidade_mantida(nome)
                     and empresa in nomes_apagar)):
             telefones.append(row.get("telefone"))
     return [t for t in telefones if t]
@@ -998,7 +1030,9 @@ def _executar_limpeza(cur, ctx, inventario, interno):
         for usuario in classificacao["usuarios_manter"]:
             if _id_str(usuario.get("empresa_id")) in empresas_apagar:
                 destino = (mercado_id
-                           if _norm_texto(usuario.get("nome")) == "maria silva"
+                           if _identidade_mantida(
+                               usuario.get("nome"),
+                               usuario.get("email")) == "maria silva"
                            else lcadvisory_id)
                 cur.execute(
                     "UPDATE public.usuarios SET empresa_id = %s "

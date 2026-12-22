@@ -127,19 +127,25 @@ function el(id) {
   if (!elementos[id]) elementos[id] = { style: {}, innerHTML: '', innerText: '', textContent: '', value: '' };
   return elementos[id];
 }
-global.document = { getElementById: el, title: '' };
+global.document = { getElementById: el, title: '', querySelectorAll: () => [] };
+global.localStorage = { getItem: () => 'token-teste' };
 global.window = { location: { search: '?inspecionar_empresa_id=42' } };
 let inspecionandoEmpresaComoAdmin = false;
 let clienteAtualInfo = {}, nivelConfiancaAtual = null, numeroContaAtual = '';
-let lgpdEmpresaInspecionadaId = null, carteiraAdminCache = [];
+let lgpdEmpresaInspecionadaId = null;
+let inspecaoSolicitadaChave = null, inspecaoCargaSeq = 0;
+let scoreBaseApi = 0;
 function escParc(v){ return String(v==null?'':v).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function seloNivel(n){ return '[' + n + ']'; }
-function atualizarTituloEmpresaAtual(nome){ inspecionada = nome; }
+function atualizarTituloEmpresaAtual(nome){ inspecionada = nome || null; }
+function limparTituloEmpresaAtual(){ inspecionada = null; }
+function formatarCadastroEmpresa(v){ return v || '—'; }
+function formatBRL(v){ return 'R$ ' + Number(v).toFixed(2); }
 function mostrarCadastroEmpresa(v){}
 function carregarStatusLgpd(){}
 function abrirFichario(n){}
 function recalcularEstrategiaEdras(o){}
-async function apiFetch(url){ fetchChamado++; return respostaCarteira; }
+global.fetch = async function(url){ fetchChamado++; global.__ultimaUrl = url; return respostaCarteira; };
 
 __FUNCOES_INDEX__
 
@@ -156,7 +162,7 @@ __FUNCOES_INDEX__
         'id invalido: aviso claro, sem abrir empresa');
 
   // id inexistente
-  respostaCarteira = { ok: true, status: 200, json: async () => ({ empresas: [{ id: '7', nome: 'Outra' }] }) };
+  respostaCarteira = { ok: false, status: 404, json: async () => ({ erro: 'Empresa não encontrada.' }) };
   inspecionada = null;
   await abrirInspecaoPorId('999');
   checa(inspecionada === null
@@ -171,25 +177,30 @@ __FUNCOES_INDEX__
         && el('aviso-inspecao').innerHTML.includes('restrito ao administrador'),
         'sem permissao: aviso claro, sem abrir empresa');
 
-  // carteira vazia
-  respostaCarteira = { ok: true, status: 200, json: async () => ({ empresas: [] }) };
+  // resposta vazia/invalida
+  respostaCarteira = { ok: true, status: 200, json: async () => ({}) };
   inspecionada = null;
   await abrirInspecaoPorId('7');
-  checa(inspecionada === null, 'carteira vazia: nada inventado, nada aberto');
+  checa(inspecionada === null
+        && el('aviso-inspecao').innerHTML.includes('Resposta vazia'),
+        'resposta vazia: nada inventado, nada aberto, erro claro');
 
   // valido: abre a empresa certa, titulo com o nome dela
-  respostaCarteira = { ok: true, status: 200, json: async () => ({ empresas: [
-    { id: '7', nome: 'Empresa do Zé', cnpj: '1', setor: 'X', nivel_confianca: 'OURO',
-      faturamento_mensal: 1000, saldo_caixa: 200, cadastrada_em: '2026-12-01' },
-    { id: '8', nome: 'Outra', cnpj: '2', setor: 'Y' }] }) };
+  respostaCarteira = { ok: true, status: 200, json: async () => ({ empresa:
+    { id: '7', nome: 'Empresa do Zé', documento_mascarado: '**.***.***/****-01', setor: 'X', nivel_confianca: 'OURO',
+      dados_disponiveis: true, score_360: 80,
+      faturamento_mensal: 1000, saldo_caixa: 200, cadastrada_em: '2026-12-01' } }) };
   await abrirInspecaoPorId('7');
   checa(inspecionada === 'Empresa do Zé' && clienteAtualInfo.nome === 'Empresa do Zé'
         && lgpdEmpresaInspecionadaId === '7'
         && el('badge-perfil-logado').innerHTML.includes('/static/admin.html'),
         'id valido: abre a empresa certa e voltar e o console unico');
+  checa(global.__ultimaUrl === '/api/admin/empresa-360/7',
+        'inspecao busca so a empresa clicada, nao a carteira inteira');
 
   // --- radar do console: filtro, KPIs e deep link so com id ---
   __FUNCOES_ADMIN__
+  pessoasFisicasConsoleCache = [];
   carteiraConsoleCache = [
     { id: '7', nome: 'Grande <b>', cnpj: '1', oportunidade_grande: true,
       oportunidades_lista: ['Credito'], faturamento_mensal: 100, potencial_receita_edras: 10, score_360: 80 },
@@ -211,7 +222,9 @@ __FUNCOES_INDEX__
   corpo = el('tabela-carteira').innerHTML;
   checa(corpo.includes('Grande') && !corpo.includes('Pequena'),
         'filtro GRANDES mostra so oportunidade grande');
+  pessoasFisicasConsoleCache = [];
   carteiraConsoleCache = [];
+  el('adm-filtro-oportunidade').value = 'EMPRESAS';
   renderizarCarteiraConsole();
   checa(el('tabela-carteira').innerHTML.includes('Nenhuma empresa cadastrada'),
         'radar vazio: mensagem honesta, sem dado inventado');
@@ -221,11 +234,22 @@ __FUNCOES_INDEX__
 })();
 """
 
-funcoes_index = "\n".join(extrair(index, n) for n in [
-    "idInspecaoDaUrl", "mostrarAvisoInspecao",
-    "abrirInspecaoPorId", "inspecionarClienteComoAdmin"])
+funcoes_index = "\n".join(
+    ["const VOLTAR_CONSOLE_HTML = ' <a href=\"/static/admin.html\" style=\"font-weight:700;\">Voltar ao Console ADM</a>';"] +
+    [extrair(index, n) for n in [
+        "idInspecaoDaUrl", "idInspecaoClienteDaUrl", "inspecaoDaUrl",
+        "mostrarAvisoInspecao", "repetirInspecao", "mostrarErroInspecao",
+        "buscarInspecao", "erroInspecaoDeStatus", "prepararTelaInspecao",
+        "esconderFichariosInspecao", "mostrarFichariosInspecao",
+        "linhaResumoInspecao", "valorBRLouSemDados",
+        "abrirInspecaoPorId", "abrirInspecaoPessoaFisicaPorId",
+        "inspecionarPessoaFisicaComoAdmin",
+        "inspecionarClienteComoAdmin"]])
 funcoes_admin = "\n".join(
-    ["let carteiraConsoleCache = [];"] +
+    ["let carteiraConsoleCache = [];",
+     "let pessoasFisicasConsoleCache = [];",
+     "let carteiraErroCarga = '';",
+     "let carteiraCarregando = false;"] +
     [extrair(admin, n) for n in [
         "formatarBRL", "seloNivel", "escHtml", "formatarDataHora",
         "renderizarCarteiraConsole"]])

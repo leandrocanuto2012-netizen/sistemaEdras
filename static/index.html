@@ -532,14 +532,20 @@
              dela; ao voltar para a carteira, a visao-cliente fecha e o
              cabecalho some junto. -->
         <div id="cabecalho-empresa-atual" class="no-print" style="display:none; margin-bottom:16px;">
-          <span class="label" style="color:var(--accent);">Empresa</span>
+          <span class="label" id="rotulo-empresa-atual" style="color:var(--accent);">Empresa</span>
           <h1 id="titulo-empresa-atual" style="margin:2px 0 4px 0; font-size:28px; line-height:1.15;"></h1>
-          <p style="margin:0; font-size:13px; color:var(--text-muted);">Relatórios 360° da empresa</p>
+          <p id="subtitulo-empresa-atual" style="margin:0; font-size:13px; color:var(--text-muted);">Relatórios 360° da empresa</p>
+        </div>
+
+        <div id="card-pessoa-fisica-360" class="card" style="display:none; margin-bottom:16px;">
+          <h2 id="titulo-card-pessoa-fisica-360" style="margin:0 0 4px 0; font-size:19px;">Pessoa Física — 360°</h2>
+          <p id="subtitulo-card-pessoa-fisica-360" style="margin:0 0 14px 0; font-size:13px; color:var(--text-muted);">Dados reais do cadastro da pessoa. Onde não houver dado, aparece “sem dados” — nenhum valor é inventado.</p>
+          <div id="conteudo-pessoa-fisica-360" style="font-size:14px; line-height:1.7;"></div>
         </div>
 
         <div id="aviso-dados-demonstracao" style="display:none; background:#fef3c7; border:1px solid #f59e0b; color:#92400e; border-radius:10px; padding:12px 16px; margin-bottom:16px; font-size:14px;">⚠ Dados de demonstração — nenhum lançamento contábil, posição fiscal (e-CAC) ou conta (Open Finance) foi encontrado para esta empresa. Os valores exibidos são exemplos. Cadastre os dados reais para ver o relatório da sua empresa.</div>
 
-        <div class="fichario-bar">
+        <div class="fichario-bar" id="fichario-bar">
           <button class="ficha-tab active" id="tab-ficha-1" onclick="abrirFichario(1)">1. Visão Geral, Score Atual × Futuro</button>
           <button class="ficha-tab" id="tab-ficha-2" onclick="abrirFichario(2)">2. e-CAC, BACEN & Open Finance</button>
           <button class="ficha-tab" id="tab-ficha-3" onclick="abrirFichario(3)">3. Risco & Governança</button>
@@ -1498,19 +1504,29 @@
     };
 
     let inspecionandoEmpresaComoAdmin = false;
+    let tituloAtualInfo = { nome: '', rotulo: 'Empresa', subtitulo: 'Relatórios 360° da empresa' };
     const TITULO_PADRAO_EDRAS = 'EDRAS 360° — Análise de Crédito, BACEN/SCR & Governança';
 
     // Nome da empresa aberta no titulo: cabecalho da tela, titulo do
     // relatorio/PDF e aba do navegador. Sem empresa aberta (carteira,
     // parceiro ou login), limpa tudo para nao ficar nome de outra.
-    function atualizarTituloEmpresaAtual(nome) {
+    function atualizarTituloEmpresaAtual(nome, rotulo, subtitulo) {
       const limpo = String(nome || '').trim();
       const valido = !!limpo && limpo !== '—';
+      tituloAtualInfo = {
+        nome: valido ? limpo : '',
+        rotulo: rotulo || 'Empresa',
+        subtitulo: subtitulo || 'Relatórios 360° da empresa',
+      };
       const cabecalho = document.getElementById('cabecalho-empresa-atual');
       const titulo = document.getElementById('titulo-empresa-atual');
       const tituloRelatorio = document.getElementById('titulo-relatorio-empresa');
+      const rotuloEl = document.getElementById('rotulo-empresa-atual');
+      const subtituloEl = document.getElementById('subtitulo-empresa-atual');
       if (cabecalho) cabecalho.style.display = valido ? 'block' : 'none';
       if (titulo) titulo.textContent = valido ? limpo : '';
+      if (rotuloEl) rotuloEl.textContent = rotulo || 'Empresa';
+      if (subtituloEl) subtituloEl.textContent = subtitulo || 'Relatórios 360° da empresa';
       if (tituloRelatorio) tituloRelatorio.textContent = valido ? ` — ${limpo}` : '';
       document.title = valido
         ? `${limpo} — Relatório 360° | EDRAS 360°`
@@ -1520,6 +1536,12 @@
     function limparTituloEmpresaAtual() {
       inspecionandoEmpresaComoAdmin = false;
       clienteAtualInfo = { nome: '—', cnpj: '—', setor: '—', cadastrada_em: null };
+      const cardPf = document.getElementById('card-pessoa-fisica-360');
+      if (cardPf) cardPf.style.display = 'none';
+      const conteudoPf = document.getElementById('conteudo-pessoa-fisica-360');
+      if (conteudoPf) conteudoPf.innerHTML = '';
+      const fichario = document.getElementById('fichario-bar');
+      if (fichario) fichario.style.display = '';
       atualizarTituloEmpresaAtual('');
     }
 
@@ -1633,13 +1655,29 @@
 
     // Console ADM unico: /static/admin.html. O painel /entrar nao tem
     // mais visao de administrador embutida; ADM logado sem pedido de
-    // inspecao vai direto ao console. Inspecao de empresa vem do
-    // console pelo deep link ?inspecionar_empresa_id=<id> (so o id).
+    // inspecao vai direto ao console. Inspecao vem do console pelo
+    // deep link com so o id: ?inspecionar_empresa_id=<id> (empresa)
+    // ou ?inspecionar_cliente_id=<id> (pessoa fisica).
     function idInspecaoDaUrl() {
       try {
         const v = new URLSearchParams(window.location.search).get('inspecionar_empresa_id');
         return v === null ? null : String(v).trim();
       } catch (e) { return null; }
+    }
+
+    function idInspecaoClienteDaUrl() {
+      try {
+        const v = new URLSearchParams(window.location.search).get('inspecionar_cliente_id');
+        return v === null ? null : String(v).trim();
+      } catch (e) { return null; }
+    }
+
+    function inspecaoDaUrl() {
+      const clienteId = idInspecaoClienteDaUrl();
+      if (clienteId !== null) return { tipo: 'PESSOA_FISICA', id: clienteId };
+      const empresaId = idInspecaoDaUrl();
+      if (empresaId !== null) return { tipo: 'EMPRESA', id: empresaId };
+      return null;
     }
 
     function mostrarAvisoInspecao(html) {
@@ -1650,7 +1688,8 @@
       box.style.display = 'block';
     }
 
-    let inspecaoSolicitadaId = null;
+    let inspecaoSolicitadaChave = null;
+    let inspecaoCargaSeq = 0;
 
     function aplicarSessaoNaTela() {
       // Voltar para a carteira (ou trocar de perfil) tira o nome da
@@ -1684,8 +1723,8 @@
       atualizarSeloEcossistema();
 
       if (role === 'ADMIN') {
-        const idInspecao = idInspecaoDaUrl();
-        if (idInspecao === null) {
+        const inspecao = inspecaoDaUrl();
+        if (inspecao === null) {
           // Entrada do ADM: console unico, sem tela duplicada aqui.
           window.location.href = '/static/admin.html';
           return;
@@ -1699,14 +1738,19 @@
         document.getElementById('btn-atalho-config').style.display = 'none';
         document.getElementById('btn-console-adm').style.display = 'inline-block';
         document.getElementById('visao-parceiro').style.display = 'none';
-        if (inspecaoSolicitadaId !== idInspecao) {
-          inspecaoSolicitadaId = idInspecao;
-          abrirInspecaoPorId(idInspecao);
+        const chaveInspecao = inspecao.tipo + ':' + inspecao.id;
+        if (inspecaoSolicitadaChave !== chaveInspecao) {
+          inspecaoSolicitadaChave = chaveInspecao;
+          if (inspecao.tipo === 'PESSOA_FISICA') {
+            abrirInspecaoPessoaFisicaPorId(inspecao.id);
+          } else {
+            abrirInspecaoPorId(inspecao.id);
+          }
         }
         return;
       }
-      if (idInspecaoDaUrl() !== null) {
-        mostrarAvisoInspecao('Abrir o 360° de outra empresa é só do administrador, pelo Console ADM. Nenhuma empresa foi aberta nesta conta.');
+      if (inspecaoDaUrl() !== null) {
+        mostrarAvisoInspecao('Abrir o 360° de outra empresa ou pessoa é só do administrador, pelo Console ADM. Nada foi aberto nesta conta.');
       }
       if (role === 'PARCEIRO') {
         document.getElementById('app-shell').style.display = 'block';
@@ -2730,7 +2774,7 @@
       const token = localStorage.getItem('edras_token');
       const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch(url, { ...options, credentials: 'include', headers });
+      const res = await fetch(url, { ...options, credentials: 'include', cache: 'no-store', headers });
       if (res.status === 401) {
         localStorage.removeItem('edras_token');
         localStorage.removeItem('edras_role');
@@ -3226,7 +3270,7 @@
       // PREENCHIMENTO DO RELATÓRIO PADRONIZADO DE ANALISTA DE CRÉDITO & RISCO
       // =====================================================================
       const nomeObj = document.getElementById('objetivo-estrategico').selectedOptions[0].text;
-      atualizarTituloEmpresaAtual(clienteAtualInfo.nome);
+      atualizarTituloEmpresaAtual(tituloAtualInfo.nome, tituloAtualInfo.rotulo, tituloAtualInfo.subtitulo);
       document.getElementById('data-relatorio').innerText = `Período: ${per.label} • Emitido em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR')}`;
 
       const ncRel = (dadosApi && dadosApi.nivel_confianca) || nivelConfiancaAtual;
@@ -3294,44 +3338,276 @@
     }
 
     // =========================================================================
-    // 6. INSPECAO DO ADM (deep link do console unico)
-    // Carteira, radar e parceiros moram no /static/admin.html. Aqui o
-    // ADM so abre o 360 de uma empresa pelo id vindo do console:
-    // /entrar?inspecionar_empresa_id=<id>. So o id vai na URL; nome,
-    // CNPJ, faturamento e caixa vem da carteira autenticada
-    // (/api/admin/carteira-360, trava no servidor). Id invalido,
-    // inexistente ou sem permissao: aviso claro, nenhuma empresa
-    // aberta e nenhum dado inventado.
+    // 6. INSPECAO DO ADM (deep link do console unico, MESMA aba/pagina)
+    // Sem pop-up/janela nova: /entrar?inspecionar_empresa_id=<id> ou
+    // /entrar?inspecionar_cliente_id=<id>. So o id vai na URL; busca
+    // autenticada de UMA empresa/PF no servidor (nunca a carteira
+    // inteira), com timeout. "Carregando" sempre termina em sucesso,
+    // erro claro com tentar de novo/voltar, ou timeout — nunca tela
+    // em branco infinita nem estado da inspecao anterior.
     // =========================================================================
-    let carteiraAdminCache = [];
+    const VOLTAR_CONSOLE_HTML = ' <a href="/static/admin.html" style="font-weight:700;">Voltar ao Console ADM</a>';
+
+    function repetirInspecao(tipo, id) {
+      inspecaoSolicitadaChave = tipo + ':' + id;
+      if (tipo === 'PESSOA_FISICA') abrirInspecaoPessoaFisicaPorId(id);
+      else abrirInspecaoPorId(id);
+    }
+
+    function mostrarErroInspecao(mensagem, tipo, id) {
+      // Libera a chave: tentar de novo (botao ou recarregar) funciona.
+      inspecaoSolicitadaChave = null;
+      limparTituloEmpresaAtual();
+      document.getElementById('visao-cliente').style.display = 'none';
+      document.getElementById('box-periodo-topo').style.display = 'none';
+      document.getElementById('btn-recalcular-topo').style.display = 'none';
+      document.getElementById('btn-atalho-config').style.display = 'none';
+      document.getElementById('btn-console-adm').style.display = 'inline-block';
+      const tentar = (tipo && id)
+        ? ` <button type="button" onclick="repetirInspecao('${tipo}', '${escParc(id)}')" style="font-weight:700;">Tentar de novo</button>`
+        : '';
+      mostrarAvisoInspecao(escParc(mensagem) + tentar + VOLTAR_CONSOLE_HTML);
+    }
+
+    async function buscarInspecao(url) {
+      // Fetch proprio da inspecao: token + cookie + no-store + timeout.
+      // Nao usa apiFetch porque o 401 dele limpa a sessao e redesenha a
+      // tela por cima do erro (era um caminho para a tela em branco).
+      const controle = (typeof AbortController !== 'undefined')
+        ? new AbortController() : null;
+      const timer = controle
+        ? setTimeout(() => controle.abort(), 15000) : null;
+      try {
+        const token = localStorage.getItem('edras_token');
+        const headers = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const res = await fetch(url, {
+          credentials: 'include',
+          cache: 'no-store',
+          headers,
+          ...(controle ? { signal: controle.signal } : {}),
+        });
+        const dados = await res.json().catch(() => null);
+        return { res, dados };
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
+    function erroInspecaoDeStatus(res, dados, rotulo) {
+      if (res.status === 401 || res.status === 403) {
+        return 'Acesso restrito ao administrador. Entre como ADM para abrir o 360° de ' + rotulo + '.';
+      }
+      if (res.status === 404) {
+        return (dados && dados.erro) || (rotulo === 'uma pessoa física'
+          ? 'Pessoa física não encontrada. Nenhuma pessoa foi aberta.'
+          : 'Empresa não encontrada. Nenhuma empresa foi aberta.');
+      }
+      if (res.status === 400) {
+        return (dados && dados.erro) || 'Link de inspeção inválido. Nada foi aberto.';
+      }
+      return (dados && dados.erro)
+        || 'Não foi possível carregar agora. Nada foi aberto.';
+    }
+
+    function prepararTelaInspecao(nomeBadge) {
+      document.getElementById('app-shell').style.display = 'block';
+      document.getElementById('visao-parceiro').style.display = 'none';
+      document.getElementById('visao-cliente').style.display = 'block';
+      document.getElementById('btn-console-adm').style.display = 'inline-block';
+      document.getElementById('badge-perfil-logado').innerHTML =
+        `ADM inspecionando: <strong>${escParc(nomeBadge)}</strong> <a href="/static/admin.html" style="margin-left:6px; color:var(--accent);">[Voltar ao Console ADM]</a>`;
+    }
+
+    function esconderFichariosInspecao() {
+      const barra = document.getElementById('fichario-bar');
+      if (barra) barra.style.display = 'none';
+      document.querySelectorAll('.ficha-pane').forEach(el => {
+        el.style.display = 'none';
+      });
+      document.getElementById('box-periodo-topo').style.display = 'none';
+      document.getElementById('btn-recalcular-topo').style.display = 'none';
+      document.getElementById('btn-atalho-config').style.display = 'none';
+    }
+
+    function mostrarFichariosInspecao() {
+      const barra = document.getElementById('fichario-bar');
+      if (barra) barra.style.display = '';
+      document.getElementById('box-periodo-topo').style.display = 'flex';
+      document.getElementById('btn-recalcular-topo').style.display = 'inline-block';
+      document.getElementById('btn-atalho-config').style.display = 'inline-block';
+      abrirFichario(1);
+    }
+
+    function linhaResumoInspecao(rotulo, valor) {
+      const texto = (valor === null || valor === undefined || valor === '')
+        ? '— sem dados' : valor;
+      return `<div><strong>${escParc(rotulo)}:</strong> ${escParc(texto)}</div>`;
+    }
+
+    function valorBRLouSemDados(v) {
+      return (v === null || v === undefined || v === '')
+        ? null : formatBRL(Number(v));
+    }
 
     async function abrirInspecaoPorId(idBruto) {
-      const voltar = ' <a href="/static/admin.html" style="font-weight:700;">Voltar ao Console ADM</a>';
-      if (!/^[A-Za-z0-9-]{1,64}$/.test(String(idBruto || ''))) {
-        mostrarAvisoInspecao('Empresa não identificada no link de inspeção. Nenhuma empresa foi aberta.' + voltar);
+      const id = String(idBruto || '').trim();
+      if (!/^[A-Za-z0-9-]{1,64}$/.test(id)) {
+        mostrarErroInspecao(
+          'Empresa não identificada no link de inspeção. Nenhuma empresa foi aberta.',
+          null, null);
         return;
       }
-      mostrarAvisoInspecao('Carregando a empresa do Console ADM…');
+      const seq = ++inspecaoCargaSeq;
+      limparTituloEmpresaAtual();
+      document.getElementById('visao-cliente').style.display = 'none';
+      mostrarAvisoInspecao('Carregando a empresa do Console ADM…' + VOLTAR_CONSOLE_HTML);
       try {
-        const res = await apiFetch('/api/admin/carteira-360');
-        if (res.status === 401 || res.status === 403) {
-          mostrarAvisoInspecao('Acesso restrito ao administrador. Entre como ADM para abrir o 360° de uma empresa.' + voltar);
+        const { res, dados } = await buscarInspecao(
+          '/api/admin/empresa-360/' + encodeURIComponent(id));
+        if (seq !== inspecaoCargaSeq) return; // resposta antiga: ignora
+        if (!res.ok) {
+          mostrarErroInspecao(erroInspecaoDeStatus(res, dados, 'uma empresa'),
+            'EMPRESA', id);
           return;
         }
-        if (!res.ok) throw new Error('carteira indisponível');
-        const data = await res.json();
-        const empresas = Array.isArray(data) ? data : (data.empresas || []);
-        carteiraAdminCache = empresas;
-        const emp = empresas.find(e => String(e.id) === String(idBruto));
-        if (!emp) {
-          mostrarAvisoInspecao('Empresa não encontrada na carteira do administrador. Nenhuma empresa foi aberta.' + voltar);
+        const emp = dados && dados.empresa;
+        if (!emp || String(emp.id) !== id) {
+          mostrarErroInspecao(
+            'Resposta vazia ou inválida do servidor. Nenhuma empresa foi aberta.',
+            'EMPRESA', id);
           return;
         }
         mostrarAvisoInspecao('');
         inspecionarClienteComoAdmin(emp);
       } catch (e) {
-        mostrarAvisoInspecao('Não foi possível carregar a empresa agora. Nenhuma empresa foi aberta.' + voltar);
+        if (seq !== inspecaoCargaSeq) return;
+        mostrarErroInspecao(
+          (e && e.name === 'AbortError')
+            ? 'A empresa demorou demais para responder (timeout). Nenhuma empresa foi aberta.'
+            : 'Falha de rede ao carregar a empresa. Nenhuma empresa foi aberta.',
+          'EMPRESA', id);
       }
+    }
+
+    async function abrirInspecaoPessoaFisicaPorId(idBruto) {
+      const id = String(idBruto || '').trim();
+      if (!/^[0-9]{1,19}$/.test(id)) {
+        mostrarErroInspecao(
+          'Pessoa física não identificada no link de inspeção. Nenhuma pessoa foi aberta.',
+          null, null);
+        return;
+      }
+      const seq = ++inspecaoCargaSeq;
+      limparTituloEmpresaAtual();
+      document.getElementById('visao-cliente').style.display = 'none';
+      mostrarAvisoInspecao('Carregando a pessoa física do Console ADM…' + VOLTAR_CONSOLE_HTML);
+      try {
+        const { res, dados } = await buscarInspecao(
+          '/api/admin/pessoa-fisica-360/' + encodeURIComponent(id));
+        if (seq !== inspecaoCargaSeq) return;
+        if (!res.ok) {
+          mostrarErroInspecao(
+            erroInspecaoDeStatus(res, dados, 'uma pessoa física'),
+            'PESSOA_FISICA', id);
+          return;
+        }
+        const pessoa = dados && dados.pessoa_fisica;
+        if (!pessoa || String(pessoa.id) !== id) {
+          mostrarErroInspecao(
+            'Resposta vazia ou inválida do servidor. Nenhuma pessoa foi aberta.',
+            'PESSOA_FISICA', id);
+          return;
+        }
+        mostrarAvisoInspecao('');
+        inspecionarPessoaFisicaComoAdmin(pessoa);
+      } catch (e) {
+        if (seq !== inspecaoCargaSeq) return;
+        mostrarErroInspecao(
+          (e && e.name === 'AbortError')
+            ? 'A pessoa física demorou demais para responder (timeout). Nenhuma pessoa foi aberta.'
+            : 'Falha de rede ao carregar a pessoa física. Nenhuma pessoa foi aberta.',
+          'PESSOA_FISICA', id);
+      }
+    }
+
+    function inspecionarPessoaFisicaComoAdmin(pessoa) {
+      const nome = pessoa.nome || 'Pessoa física';
+      inspecionandoEmpresaComoAdmin = true;
+      clienteAtualInfo = {
+        nome,
+        cnpj: pessoa.documento_mascarado || '—',
+        setor: 'Pessoa Física',
+        cadastrada_em: pessoa.cadastrada_em || pessoa.criado_em || null,
+      };
+      // Nome da pessoa no titulo enquanto estiver dentro dela; ao
+      // voltar ao console a pagina troca e o nome some.
+      atualizarTituloEmpresaAtual(
+        nome, 'Pessoa Física', 'Relatórios 360° da pessoa física');
+      prepararTelaInspecao(nome);
+      // PF nao abre os ficharios de empresa (valores padrao/demo):
+      // so os dados reais dela, e "sem dados" onde nao houver.
+      esconderFichariosInspecao();
+      lgpdEmpresaInspecionadaId = null;
+      const totais = pessoa.totais || {};
+      const vinculo = pessoa.empresa_nome
+        ? pessoa.empresa_nome
+        : (pessoa.sem_conta ? 'sem conta / sem empresa' : null);
+      let html = '';
+      html += linhaResumoInspecao('Documento', pessoa.documento_mascarado);
+      html += linhaResumoInspecao('Cadastrada em',
+        formatarCadastroEmpresa(pessoa.cadastrada_em || pessoa.criado_em));
+      html += linhaResumoInspecao('Status',
+        (pessoa.status || '') + (pessoa.tem_conta ? ' · com conta' : ''));
+      html += linhaResumoInspecao('Vínculo do cadastro', vinculo);
+      html += linhaResumoInspecao('E-mail', pessoa.email);
+      html += linhaResumoInspecao('Telefone', pessoa.telefone);
+      html += linhaResumoInspecao('Profissão', pessoa.profissao);
+      html += linhaResumoInspecao('Empresa onde trabalha', pessoa.empresa_trabalho);
+      html += linhaResumoInspecao('Cidade/UF',
+        [pessoa.cidade, pessoa.uf].filter(Boolean).join('/') || null);
+      html += linhaResumoInspecao('Score',
+        pessoa.score_360 == null ? null : pessoa.score_360 + ' / 100');
+      html += linhaResumoInspecao('Renda mensal', valorBRLouSemDados(pessoa.renda_mensal));
+      html += linhaResumoInspecao('Outras receitas mensais',
+        valorBRLouSemDados(pessoa.outras_receitas_mensais));
+      html += linhaResumoInspecao('Patrimônio declarado',
+        valorBRLouSemDados(pessoa.patrimonio_total_declarado));
+      html += linhaResumoInspecao('Patrimônio (itens cadastrados)',
+        valorBRLouSemDados(totais.patrimonio));
+      html += linhaResumoInspecao('Investimentos', valorBRLouSemDados(totais.investimentos));
+      html += linhaResumoInspecao('Saldo em bancos', valorBRLouSemDados(totais.bancos_saldo));
+      html += linhaResumoInspecao('Seguros (capital segurado)',
+        valorBRLouSemDados(totais.seguros_capital));
+      html += linhaResumoInspecao('Metas (valor alvo)', valorBRLouSemDados(totais.metas_total));
+      html += linhaResumoInspecao('Dependentes', pessoa.dependentes);
+      html += linhaResumoInspecao('Documentos cadastrados', totais.documentos);
+      html += linhaResumoInspecao('Planos de sucessão', totais.sucessao);
+      html += linhaResumoInspecao('Planejamentos fiscais', totais.fiscal);
+      if (pessoa.erro_diagnostico) {
+        html += `<p style="margin:12px 0 0 0;"><strong>${escParc(pessoa.erro_diagnostico)}</strong></p>`;
+      }
+      // empresa_id da PF e o vinculo/escopo do cadastro (a empresa da
+      // consultoria que a cadastrou), nao prova de que a empresa e
+      // dela: nao abrir a empresa automaticamente no lugar da pessoa.
+      // Se o ADM quiser, abre na mesma aba pelo link, com o titulo da
+      // empresa; voltar e pelo Console ADM.
+      if (pessoa.empresa_id && /^[A-Za-z0-9-]{1,64}$/.test(String(pessoa.empresa_id))) {
+        html += `<p style="margin:14px 0 0 0;"><a href="/entrar?inspecionar_empresa_id=${encodeURIComponent(pessoa.empresa_id)}" style="font-weight:700;">Abrir 360° da empresa vinculada ao cadastro${pessoa.empresa_nome ? ' (' + escParc(pessoa.empresa_nome) + ')' : ''}</a></p>`;
+      }
+      html += `<p style="margin:14px 0 0 0;"><a href="/static/admin.html" style="font-weight:700;">Voltar ao Console ADM</a></p>`;
+      const tituloCard = document.getElementById('titulo-card-pessoa-fisica-360');
+      if (tituloCard) tituloCard.textContent = 'Pessoa Física — 360°';
+      const subtituloCard = document.getElementById('subtitulo-card-pessoa-fisica-360');
+      if (subtituloCard) {
+        subtituloCard.textContent = 'Dados reais do cadastro da pessoa. Onde não houver dado, aparece “sem dados” — nenhum valor é inventado.';
+      }
+      const conteudo = document.getElementById('conteudo-pessoa-fisica-360');
+      if (conteudo) conteudo.innerHTML = html;
+      const card = document.getElementById('card-pessoa-fisica-360');
+      if (card) card.style.display = 'block';
+      const avisoDemo = document.getElementById('aviso-dados-demonstracao');
+      if (avisoDemo) avisoDemo.style.display = 'none';
     }
 
     function inspecionarClienteComoAdmin(emp) {
@@ -3339,13 +3615,16 @@
       inspecionandoEmpresaComoAdmin = true;
       clienteAtualInfo = {
         nome,
-        cnpj: (emp && emp.cnpj) || '—',
+        cnpj: (emp && (emp.documento_mascarado || emp.cnpj)) || '—',
         setor: (emp && emp.setor) || '—',
         cadastrada_em: (emp && (emp.cadastrada_em || emp.criado_em)) || null
       };
       atualizarTituloEmpresaAtual(nome);
-      // Nível de Confiança do cliente inspecionado (vem da carteira, não
-      // do resumo da empresa do ADM).
+      prepararTelaInspecao(nome);
+      const cardPf = document.getElementById('card-pessoa-fisica-360');
+      if (cardPf) cardPf.style.display = 'none';
+      // Nivel de Confianca do cliente inspecionado (vem da empresa
+      // clicada, nao do resumo da empresa do ADM).
       if (emp && emp.nivel_confianca) {
         const nv = String(emp.nivel_confianca).toUpperCase();
         nivelConfiancaAtual = {
@@ -3359,21 +3638,74 @@
         if (badgeNivelAdm) {
           badgeNivelAdm.innerHTML = `Nível de Confiança: ${seloNivel(nv)}`;
         }
+      } else {
+        nivelConfiancaAtual = null;
+        numeroContaAtual = (emp && (emp.numero_conta || emp.id)) || '';
+        mostrarCadastroEmpresa(clienteAtualInfo.cadastrada_em);
+        const badgeNivelAdm = document.getElementById('kpi-nivel-confianca');
+        if (badgeNivelAdm) badgeNivelAdm.innerText = 'Nível de Confiança: —';
       }
-      document.getElementById('mp-faturamento').value = (emp && emp.faturamento_mensal != null) ? emp.faturamento_mensal : '';
-      document.getElementById('mp-saldo-medio').value = (emp && emp.saldo_caixa != null) ? emp.saldo_caixa : '';
-      document.getElementById('visao-cliente').style.display = 'block';
-      document.getElementById('box-periodo-topo').style.display = 'flex';
-      document.getElementById('btn-recalcular-topo').style.display = 'inline-block';
-      document.getElementById('btn-atalho-config').style.display = 'inline-block';
-      document.getElementById('btn-console-adm').style.display = 'inline-block';
-      document.getElementById('badge-perfil-logado').innerHTML = `ADM inspecionando: <strong>${escParc(nome)}</strong> <a href="/static/admin.html" style="margin-left:6px; color:var(--accent);">[Voltar ao Console ADM]</a>`;
-      // LGPD em somente leitura na inspecao: consulta o status/log da
-      // empresa inspecionada, sem registrar/revogar em nome dela.
       lgpdEmpresaInspecionadaId = (emp && emp.id) || null;
       carregarStatusLgpd();
-      abrirFichario(1);
+
+      const semDados = !emp || emp.dados_disponiveis !== true;
+      if (semDados) {
+        // Sem fonte real: nao mostrar fichario com valor padrao/demo
+        // como se fosse da empresa. Titulo + resumo honesto + voltar.
+        esconderFichariosInspecao();
+        let html = '';
+        html += linhaResumoInspecao('Documento', emp && emp.documento_mascarado);
+        html += linhaResumoInspecao('Setor', emp && emp.setor);
+        html += linhaResumoInspecao('Cadastrada em',
+          formatarCadastroEmpresa(clienteAtualInfo.cadastrada_em));
+        html += linhaResumoInspecao('Status', emp && emp.status);
+        html += linhaResumoInspecao('Score',
+          emp && emp.score_360 != null ? emp.score_360 + ' / 100' : null);
+        html += `<p style="margin:12px 0 0 0;"><strong>${escParc((emp && emp.erro_diagnostico) || 'Sem dados suficientes para o diagnóstico — nenhum valor foi inventado.')}</strong></p>`;
+        html += `<p style="margin:14px 0 0 0;"><a href="/static/admin.html" style="font-weight:700;">Voltar ao Console ADM</a></p>`;
+        const tituloCard = document.getElementById('titulo-card-pessoa-fisica-360');
+        if (tituloCard) tituloCard.textContent = 'Empresa — 360°';
+        const subtituloCard = document.getElementById('subtitulo-card-pessoa-fisica-360');
+        if (subtituloCard) {
+          subtituloCard.textContent = 'Dados reais da empresa. Onde não houver dado, aparece “sem dados” — nenhum valor é inventado.';
+        }
+        const conteudo = document.getElementById('conteudo-pessoa-fisica-360');
+        if (conteudo) conteudo.innerHTML = html;
+        if (cardPf) cardPf.style.display = 'block';
+        const avisoDemo = document.getElementById('aviso-dados-demonstracao');
+        if (avisoDemo) avisoDemo.style.display = 'none';
+        return;
+      }
+
+      // Com dado real: limpa entradas da inspecao anterior/demo antes
+      // de recalcular, para nao pegar lixo da conexao/tela anterior.
+      const limparEntrada = (idEl, valor) => {
+        const el = document.getElementById(idEl);
+        if (el) el.value = (valor === null || valor === undefined) ? '' : valor;
+      };
+      limparEntrada('mp-faturamento', emp.faturamento_mensal);
+      limparEntrada('mp-saldo-medio', emp.saldo_caixa);
+      limparEntrada('margem-atual', emp.margem_liquida);
+      ['mp-pct-credito', 'ecac-aliquota', 'ecac-debitos',
+       'ecac-parcelamento', 'cfg-bacen-divida', 'cfg-bacen-parcela',
+       'cfg-bacen-vencido', 'cfg-irpf-carteira', 'cfg-irpf-imoveis',
+       'cfg-rec-agenda', 'gov-prolabore'].forEach(idEl => limparEntrada(idEl, ''));
+      const socio = document.getElementById('cfg-irpf-socio');
+      if (socio) socio.value = '';
+      const cnd = document.getElementById('ecac-cnd');
+      if (cnd && emp.status_cnd) cnd.value = emp.status_cnd;
+      scoreBaseApi = (emp.score_360 == null) ? 0 : Number(emp.score_360);
+      const avisoDemo = document.getElementById('aviso-dados-demonstracao');
+      if (avisoDemo) avisoDemo.style.display = 'none';
+      mostrarFichariosInspecao();
       recalcularEstrategiaEdras({});
+      if (emp.score_360 == null) {
+        // Recalculo de estrategia nao inventa score da empresa.
+        document.getElementById('kpi-score-geral').innerText = '—';
+        document.getElementById('kpi-score-futuro').innerText = '— sem dados';
+        document.getElementById('kpi-risco-negocio').innerText = '—';
+        document.getElementById('kpi-rating-bacen').innerText = 'Rating BACEN: — sem dados';
+      }
     }
 
     window.addEventListener('DOMContentLoaded', () => {

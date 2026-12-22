@@ -66,7 +66,9 @@ def get_db():
         db_url = db_url.replace("postgres://", "postgresql://", 1)
     if not db_url:
         raise RuntimeError("DATABASE_URL não configurada.")
-    return psycopg.connect(db_url, row_factory=dict_row)
+    return psycopg.connect(
+        db_url, row_factory=dict_row, connect_timeout=5,
+        options="-c statement_timeout=10000 -c lock_timeout=3000")
 
 
 def login_required_api(fn):
@@ -128,6 +130,33 @@ def _s(obj):
     if isinstance(obj, (list, tuple)):
         return [_s(v) for v in obj]
     return obj
+
+
+def _tabela_existe(cur, tabela):
+    cur.execute("SELECT to_regclass(%s) AS reg", (f"public.{tabela}",))
+    row = cur.fetchone()
+    return bool(row and row.get("reg"))
+
+
+def _colunas_tabela(cur, tabela):
+    cur.execute(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_schema='public' AND table_name=%s", (tabela,))
+    return {r["column_name"] for r in cur.fetchall()}
+
+
+def _erro_parceiros_indisponivel(exc):
+    """Erro real vai para o log do servidor; a tela recebe motivo
+    claro e codigo, sem SQL/detalhe interno e sem sucesso falso."""
+    try:
+        current_app.logger.exception("parceiros: falha no servidor")
+    except Exception:
+        pass
+    return jsonify({
+        "erro": "Não foi possível carregar os parceiros agora. "
+                "Tente Atualizar monitoramento.",
+        "erro_codigo": "parceiros-indisponivel",
+    }), 503
 
 
 def _garantir_tabelas(cur):
@@ -212,7 +241,7 @@ def _escopo_leitura(ctx):
     return _empresa_id(ctx)
 
 
-def _empresas_para_seletor(cur):
+def _empresas_para_seletor(cur, conn=None):
     try:
         cur.execute("SELECT to_regclass('public.empresas') AS exists")
         row = cur.fetchone()
@@ -223,6 +252,11 @@ def _empresas_para_seletor(cur):
         return [{"id": str(r["id"]), "nome": r.get("nome") or str(r["id"])}
                 for r in cur.fetchall()]
     except Exception:
+        if conn is not None:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
         return []
 
 
@@ -264,8 +298,8 @@ def parceiros():
     empresa_id = _empresa_id(ctx)
     try:
         with get_db() as conn, conn.cursor() as cur:
-            _garantir_tabelas(cur)
             if request.method == "POST":
+                _garantir_tabelas(cur)
                 data = request.get_json(silent=True) or {}
                 if _eh_master(ctx):
                     # Parceiro nasce numa empresa: a pedida, a da
@@ -343,37 +377,63 @@ def parceiros():
                 if senha_temporaria:
                     saida["senha_temporaria"] = senha_temporaria
                 return jsonify(saida), 201
-            # GET: lista + monitoramento + clientes com LGPD para
-            # escolher. Master sem empresa pedida vê TODAS as empresas
-            # (consolidado, com a empresa em cada linha); os demais
-            # seguem no escopo da sessão.
+            # GET somente leitura: NENHUM DDL aqui. Antes, cada
+            # abertura do console rodava CREATE/ALTER TABLE; lock/
+            # falha de DDL derrubava a leitura inteira com 500
+            # generico ("Erro interno") mesmo havendo parceiros.
+            # Tabela/coluna ainda ausente = lista vazia honesta.
             escopo = _escopo_leitura(ctx)
-            empresas = _empresas_para_seletor(cur) if _eh_master(ctx) else []
+            empresas = (_empresas_para_seletor(cur, conn)
+                        if _eh_master(ctx) else [])
             nomes = {e["id"]: e["nome"] for e in empresas}
             filtro_p = "" if escopo is None else "WHERE p.empresa_id=%s "
             params_p = () if escopo is None else (escopo,)
-            cur.execute(
-                "SELECT p.*, "
-                "(SELECT COUNT(*) FROM public.parceiro_clientes pc "
-                " WHERE pc.parceiro_id=p.id) AS total_clientes, "
-                "(SELECT COUNT(*) FROM public.parceiro_ofertas po "
-                " WHERE po.parceiro_id=p.id) AS total_ofertas, "
-                "(SELECT MAX(po.criado_em) FROM public.parceiro_ofertas po "
-                " WHERE po.parceiro_id=p.id) AS ultima_oferta_em "
-                "FROM public.parceiros_edras p " + filtro_p +
-                "ORDER BY p.tipo, p.nome", params_p)
-            lista = [dict(r) for r in cur.fetchall()]
+            lista = []
+            if _tabela_existe(cur, "parceiros_edras"):
+                tem_clientes = _tabela_existe(cur, "parceiro_clientes")
+                tem_ofertas = _tabela_existe(cur, "parceiro_ofertas")
+                total_clientes_sql = (
+                    "(SELECT COUNT(*) FROM public.parceiro_clientes pc "
+                    "WHERE pc.parceiro_id=p.id)" if tem_clientes else "0")
+                total_ofertas_sql = (
+                    "(SELECT COUNT(*) FROM public.parceiro_ofertas po "
+                    "WHERE po.parceiro_id=p.id)" if tem_ofertas else "0")
+                ultima_oferta_sql = (
+                    "(SELECT MAX(po.criado_em) "
+                    "FROM public.parceiro_ofertas po "
+                    "WHERE po.parceiro_id=p.id)"
+                    if tem_ofertas else "NULL")
+                cur.execute(
+                    "SELECT p.*, "
+                    + total_clientes_sql + " AS total_clientes, "
+                    + total_ofertas_sql + " AS total_ofertas, "
+                    + ultima_oferta_sql + " AS ultima_oferta_em "
+                    "FROM public.parceiros_edras p " + filtro_p +
+                    "ORDER BY p.tipo, p.nome", params_p)
+                lista = [dict(r) for r in cur.fetchall()]
             for parceiro in lista:
                 parceiro["empresa_nome"] = nomes.get(
                     str(parceiro.get("empresa_id") or ""))
-            filtro_c = "" if escopo is None else "WHERE empresa_id::text=%s "
-            cur.execute(
-                "SELECT id, empresa_id, nome, aceita_ofertas_lgpd, "
-                "ofertas_lgpd_protocolo, ofertas_lgpd_registrado_em, "
-                "ofertas_lgpd_registrado_por, ofertas_lgpd_revogado_em "
-                "FROM public.clientes_consultoria " + filtro_c +
-                "ORDER BY nome ASC", params_p)
-            clientes = [dict(r) for r in cur.fetchall()]
+            clientes = []
+            if _tabela_existe(cur, "clientes_consultoria"):
+                colunas = _colunas_tabela(cur, "clientes_consultoria")
+                campos = ["id", "empresa_id", "nome",
+                          "aceita_ofertas_lgpd",
+                          "ofertas_lgpd_protocolo",
+                          "ofertas_lgpd_registrado_em",
+                          "ofertas_lgpd_registrado_por",
+                          "ofertas_lgpd_revogado_em"]
+                expressoes = [
+                    f'"{campo}"' if campo in colunas
+                    else f'NULL AS "{campo}"' for campo in campos]
+                filtro_c = ("" if escopo is None
+                            else "WHERE empresa_id::text=%s ")
+                ordem = "nome ASC" if "nome" in colunas else "id ASC"
+                cur.execute(
+                    f"SELECT {', '.join(expressoes)} "
+                    "FROM public.clientes_consultoria " + filtro_c +
+                    f"ORDER BY {ordem}", params_p)
+                clientes = [dict(r) for r in cur.fetchall()]
             for cliente in clientes:
                 cliente["empresa_nome"] = nomes.get(
                     str(cliente.get("empresa_id") or ""))
@@ -386,7 +446,6 @@ def parceiros():
                 offset = max(0, int(request.args.get("offset") or 0))
             except (TypeError, ValueError):
                 offset = 0
-            conn.commit()
             return jsonify({
                 "ok": True, "parceiros": _s(lista),
                 "total_parceiros": len(lista),
@@ -398,7 +457,7 @@ def parceiros():
                 "escopo": "todas" if escopo is None else escopo,
                 "empresas": empresas}), 200
     except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+        return _erro_parceiros_indisponivel(e)
 
 
 @parceiros_bp.route("/api/parceiros/<int:parceiro_id>/liberar",
@@ -432,7 +491,7 @@ def liberar_carteira(parceiro_id):
             conn.commit()
             return jsonify({"ok": True, "carteira_liberada": liberar}), 200
     except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+        return _erro_parceiros_indisponivel(e)
 
 
 @parceiros_bp.route("/api/parceiros/<int:parceiro_id>/ativo",
@@ -471,7 +530,7 @@ def ativar_parceiro(parceiro_id):
             conn.commit()
             return jsonify({"ok": True, "ativo": ativo}), 200
     except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+        return _erro_parceiros_indisponivel(e)
 
 
 @parceiros_bp.route("/api/parceiros/<int:parceiro_id>/clientes",
@@ -512,7 +571,7 @@ def trocar_carteira(parceiro_id):
             conn.commit()
             return jsonify({"ok": True, "total_clientes": len(validos)}), 200
     except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+        return _erro_parceiros_indisponivel(e)
 
 
 def _role(ctx):
@@ -898,7 +957,7 @@ def minha_carteira():
                             "clientes": _s(saida),
                             "ofertas": _s(ofertas)}), 200
     except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+        return _erro_parceiros_indisponivel(e)
 
 
 @parceiros_bp.route("/api/parceiros/minha-carteira/oferta",
@@ -943,4 +1002,4 @@ def registrar_oferta():
             conn.commit()
             return jsonify({"ok": True, "id": oferta_id}), 201
     except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+        return _erro_parceiros_indisponivel(e)

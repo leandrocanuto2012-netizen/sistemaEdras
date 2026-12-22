@@ -20,7 +20,15 @@ def get_db():
         db_url = db_url.replace("postgres://", "postgresql://", 1)
     if not db_url:
         raise RuntimeError("DATABASE_URL não configurada.")
-    return psycopg.connect(db_url, row_factory=dict_row)
+    # Conexão nova por chamada, com teto: banco lento/morto vira erro
+    # claro em segundos, nunca tela "carregando" para sempre. Cada
+    # consulta da carteira/inspeção também tem statement_timeout.
+    return psycopg.connect(
+        db_url,
+        row_factory=dict_row,
+        connect_timeout=5,
+        options="-c statement_timeout=10000 -c lock_timeout=3000",
+    )
 
 
 def login_required_api(fn):
@@ -98,6 +106,63 @@ def _data_valida(texto):
         return True
     except (TypeError, ValueError):
         return False
+
+
+def _colunas_tabela(cur, tabela):
+    cur.execute(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_schema = 'public' AND table_name = %s",
+        (tabela,),
+    )
+    return {r["column_name"] for r in cur.fetchall()}
+
+
+def _tabela_existe(cur, tabela):
+    cur.execute("SELECT to_regclass(%s) AS reg", (f"public.{tabela}",))
+    row = cur.fetchone()
+    return bool(row and row.get("reg"))
+
+
+def _iso_valor(valor):
+    if not valor:
+        return None
+    if hasattr(valor, "isoformat"):
+        if getattr(valor, "tzinfo", None) is None and hasattr(valor, "tzinfo"):
+            valor = valor.replace(tzinfo=timezone.utc)
+        return valor.isoformat()
+    return str(valor)
+
+
+def _mascarar_documento(valor):
+    """Documento para lista do ADM: nunca completo (só os 2 últimos)."""
+    digitos = re.sub(r"\D", "", str(valor or ""))
+    if len(digitos) == 11:
+        return f"***.***.***-{digitos[-2:]}"
+    if len(digitos) == 14:
+        return f"**.***.***/****-{digitos[-2:]}"
+    if digitos:
+        return "***" + digitos[-2:]
+    return "Não informado"
+
+
+def _numero_positivo_ou_none(valor):
+    numero = _num(valor, 0.0)
+    return numero if numero > 0 else None
+
+
+def _escopo_pessoas_fisicas():
+    """Escopo PF do radar: master vê todas; ADMIN/CONSULTOR só o
+    escopo da sessão (ou empresa pedida explicitamente, como nas
+    listas de clientes). Sem escopo resolvido, nenhuma PF vaza."""
+    ctx = getattr(request, "usuario_ctx", None) or {}
+    role = (ctx.get("role") or "").upper()
+    pedida = (request.args.get("empresa_id") or "").strip()
+    if role == "SUPERADMIN":
+        return pedida or None
+    if pedida:
+        return pedida
+    empresa_id = ctx.get("empresa_id")
+    return str(empresa_id) if empresa_id else ""
 
 
 def _resolver_empresa_id(cur):
@@ -611,7 +676,205 @@ def upload_ofx_open_finance():
 
 # ============================================================================
 # ENDPOINT ADMINISTRADOR: CARTEIRA 360° & RADAR DE OPORTUNIDADES GRANDES
+# Empresas (public.empresas) e pessoas físicas (clientes_consultoria
+# tipo_pessoa='PF') no mesmo radar do Console ADM. Falha no
+# diagnóstico de UMA empresa não derruba a lista: a linha aparece com
+# score/dados indisponíveis honestos. Valor de demonstração do motor
+# nunca entra como dado real da carteira.
 # ============================================================================
+def _linha_empresa_radar(conn, emp, data_inicio, data_fim):
+    emp_id = str(emp["id"])
+    setor = resolver_setor(emp.get("setor_codigo"))
+    linha = {
+        "id": emp_id,
+        "tipo": "EMPRESA",
+        "tipo_pessoa": "PJ",
+        "nome": emp.get("nome") or emp.get("razao_social")
+        or f"Empresa {emp_id[:6]}",
+        "cnpj": _mascarar_documento(emp.get("cnpj")),
+        "documento_mascarado": _mascarar_documento(emp.get("cnpj")),
+        "setor": setor["setor_codigo"],
+        "setor_definido": setor["setor_definido"],
+        "benchmark_disponivel": setor["benchmark_disponivel"],
+        "aviso_setor": setor["aviso"],
+        "numero_conta": emp_id,
+        "cadastrada_em": _iso_cadastro_empresa(emp),
+        "criado_em": _iso_cadastro_empresa(emp),
+        "status": emp.get("status"),
+        "nivel_confianca": None,
+        "score_360": None,
+        "faturamento_mensal": None,
+        "margem_liquida": None,
+        "saldo_caixa": None,
+        "cet_medio": None,
+        "status_cnd": None,
+        "oportunidade_grande": False,
+        "oportunidades_lista": [],
+        "potencial_receita_edras": None,
+        "dados_disponiveis": False,
+        "erro_diagnostico": None,
+    }
+    try:
+        diag = DiagnosticoEngine(
+            conn, emp_id, data_inicio, data_fim).executar_diagnostico_360()
+    except Exception:
+        # Transação pode ter abortado: limpa para as próximas linhas.
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        linha["erro_diagnostico"] = (
+            "Diagnóstico indisponível agora — sem dados suficientes.")
+        return linha
+
+    fontes = diag.get("fontes_dados") or {}
+    tem_lancamentos = fontes.get("lancamentos_contabeis") is True
+    tem_ecac = fontes.get("ecac") is True
+    tem_open_finance = fontes.get("open_finance") is True
+    # Diagnóstico sem o mapa de fontes (compatibilidade): valores vêm
+    # de quem calculou; com mapa, só fonte real alimenta a carteira.
+    sem_mapa_fontes = not fontes
+    demonstracao = diag.get("dados_demonstracao") is True
+
+    fat = _num(diag.get("receita_bruta")) \
+        if (tem_lancamentos or sem_mapa_fontes) and not demonstracao else None
+    saldo_of = _num((diag.get("open_finance") or {}).get("saldo_consolidado")) \
+        if (tem_open_finance or sem_mapa_fontes) and not demonstracao else None
+    cet = _num((diag.get("open_finance") or {}).get("cet_medio_am")) \
+        if (tem_open_finance or sem_mapa_fontes) and not demonstracao else None
+    debitos = _num((diag.get("ecac") or {}).get("total_debitos_abertos")) \
+        if (tem_ecac or sem_mapa_fontes) and not demonstracao else None
+    cnd = (diag.get("ecac") or {}).get("status_cnd") \
+        if (tem_ecac or sem_mapa_fontes) and not demonstracao else None
+
+    oportunidades = []
+    potencial = 0.0
+    if fat is not None and fat >= 60000:
+        credito_sugerido = round(fat * 2.5, 2)
+        oportunidades.append(
+            f"Reestruturação Crédito / Home Equity (~R$ {credito_sugerido:,.0f})")
+        potencial += credito_sugerido * 0.03
+    elif cet is not None and cet > 1.65 and fat:
+        credito_sugerido = round(fat * 2.5, 2)
+        oportunidades.append(
+            f"Reestruturação Crédito / Home Equity (~R$ {credito_sugerido:,.0f})")
+        potencial += credito_sugerido * 0.03
+    if debitos is not None and (debitos > 5000 or (cnd and cnd != "REGULAR")):
+        oportunidades.append("Regularização Fiscal e-CAC / Transação PGFN")
+        potencial += 4500.0
+    if fat is not None and fat >= 50000:
+        oportunidades.append("Otimização de Checkout + Hedge Dólar/Ouro")
+        potencial += 3500.0
+
+    linha.update({
+        "nivel_confianca": (diag.get("nivel_confianca") or {}).get("nivel"),
+        "score_360": None if demonstracao else diag.get("score_geral"),
+        "faturamento_mensal": fat,
+        "margem_liquida": diag.get("margem_liquida")
+        if fat is not None else None,
+        "saldo_caixa": saldo_of,
+        "cet_medio": cet,
+        "status_cnd": cnd,
+        "oportunidade_grande": len(oportunidades) >= 2
+        or (fat is not None and fat >= 70000),
+        "oportunidades_lista": oportunidades,
+        "potencial_receita_edras": round(potencial, 2) if oportunidades else None,
+        "dados_disponiveis": bool(
+            tem_lancamentos or tem_ecac or tem_open_finance
+            or (sem_mapa_fontes and not demonstracao)),
+    })
+    if demonstracao:
+        linha["erro_diagnostico"] = (
+            "Sem dados suficientes para o diagnóstico — "
+            "nenhum valor foi inventado.")
+    return linha
+
+
+def _linha_pf_radar(cliente, empresas_por_id):
+    empresa_id = cliente.get("empresa_id")
+    empresa_id = str(empresa_id) if empresa_id not in (None, "") else None
+    score = cliente.get("score")
+    renda = _numero_positivo_ou_none(cliente.get("renda_mensal"))
+    patrimonio = _numero_positivo_ou_none(
+        cliente.get("patrimonio_total_declarado"))
+    return {
+        "id": str(cliente["id"]),
+        "tipo": "PESSOA_FISICA",
+        "tipo_pessoa": "PF",
+        "nome": cliente.get("nome") or "Pessoa física",
+        "documento_mascarado": _mascarar_documento(cliente.get("documento")),
+        "empresa_id": empresa_id,
+        "empresa_nome": empresas_por_id.get(empresa_id) if empresa_id else None,
+        "cadastrada_em": _iso_valor(
+            cliente.get("criado_em") or cliente.get("created_at")),
+        "criado_em": _iso_valor(
+            cliente.get("criado_em") or cliente.get("created_at")),
+        "status": cliente.get("status"),
+        "sem_conta": cliente.get("sem_conta"),
+        "tem_conta": bool(cliente.get("usuario_id"))
+        or cliente.get("sem_conta") is False,
+        "score_360": _num(score) if score is not None else None,
+        "nivel_confianca": None,
+        "renda_mensal": renda,
+        "patrimonio_total_declarado": patrimonio,
+        "faturamento_mensal": None,
+        "saldo_caixa": None,
+        "oportunidade_grande": False,
+        "oportunidades_lista": [],
+        "potencial_receita_edras": None,
+        "dados_disponiveis": bool(
+            score is not None or renda or patrimonio or empresa_id),
+        "erro_diagnostico": None,
+    }
+
+
+def _listar_pessoas_fisicas(cur, escopo, limite, offset, empresas_por_id):
+    """PF do radar no escopo do ADM. Tabela/coluna ausente = lista
+    vazia com aviso, nunca derruba as empresas."""
+    if not _tabela_existe(cur, "clientes_consultoria"):
+        return [], 0, "Cadastro de clientes ainda não disponível."
+    colunas = _colunas_tabela(cur, "clientes_consultoria")
+    if "tipo_pessoa" not in colunas or "nome" not in colunas:
+        return [], 0, "Cadastro de pessoas físicas ainda não disponível."
+    campos = ["id", "empresa_id", "nome", "documento", "status",
+              "sem_conta", "usuario_id", "score", "renda_mensal",
+              "patrimonio_total_declarado", "criado_em", "created_at"]
+    expressoes = [
+        f'"{campo}"' if campo in colunas else f"NULL AS \"{campo}\""
+        for campo in campos
+    ]
+    onde = "UPPER(TRIM(COALESCE(tipo_pessoa, ''))) = 'PF'"
+    params = []
+    if escopo is not None:
+        onde += " AND empresa_id::text = %s"
+        params.append(escopo)
+    cur.execute(
+        f"SELECT COUNT(*) AS total FROM public.clientes_consultoria "
+        f"WHERE {onde}", params)
+    total = int(cur.fetchone()["total"])
+    ordem = "criado_em DESC, nome ASC" if "criado_em" in colunas \
+        else "nome ASC"
+    cur.execute(
+        f"SELECT {', '.join(expressoes)} FROM public.clientes_consultoria "
+        f"WHERE {onde} ORDER BY {ordem} LIMIT %s OFFSET %s",
+        params + [limite, offset])
+    linhas = [_linha_pf_radar(dict(r), empresas_por_id)
+              for r in cur.fetchall()]
+    return linhas, total, None
+
+
+def _empresas_por_id(cur):
+    if not _tabela_existe(cur, "empresas"):
+        return {}
+    colunas = _colunas_tabela(cur, "empresas")
+    nome_expr = "nome" if "nome" in colunas else (
+        "razao_social" if "razao_social" in colunas else "id::text")
+    cur.execute(
+        f"SELECT id::text AS id, {nome_expr} AS nome FROM public.empresas")
+    return {str(r["id"]): (r.get("nome") or str(r["id"]))
+            for r in cur.fetchall()}
+
+
 @consultoria_bp.route("/api/admin/carteira-360", methods=["GET", "OPTIONS"])
 @admin_required_api
 def admin_carteira_360():
@@ -619,8 +882,6 @@ def admin_carteira_360():
     data_fim = request.args.get("data_fim") or datetime.now().strftime("%Y-%m-%d")
     if not _data_valida(data_inicio) or not _data_valida(data_fim):
         return jsonify({"erro": "Datas inválidas. Use o formato AAAA-MM-DD."}), 400
-    empresas_resultado = []
-    total_empresas = 0
     try:
         limite = max(1, min(int(request.args.get("limite") or 100), 500))
     except (TypeError, ValueError):
@@ -630,87 +891,259 @@ def admin_carteira_360():
     except (TypeError, ValueError):
         offset = 0
 
+    empresas_resultado = []
+    pessoas_fisicas = []
+    total_empresas = 0
+    total_pessoas = 0
+    falhas_diagnostico = 0
+    avisos = []
     try:
         with get_db() as conn, conn.cursor() as cur:
-            cur.execute("SELECT to_regclass('public.empresas') AS exists")
-            if cur.fetchone()["exists"]:
-                cur.execute("SELECT COUNT(*) AS total "
-                            "FROM public.empresas")
-                total_empresas = int(cur.fetchone()["total"])
-                # created_at existe desde sql/03; sem ela, ordena por id.
-                ordem = (
-                    "created_at DESC"
-                    if _coluna_existe(cur, "empresas", "created_at")
-                    else "id DESC"
-                )
-                cur.execute(
-                    f"SELECT * FROM public.empresas ORDER BY {ordem} "
-                    "LIMIT %s OFFSET %s", (limite, offset))
-                lista_emp = cur.fetchall()
-            else:
-                lista_emp = []
-
-            for emp in lista_emp:
-                emp_id = str(emp["id"])
-                engine = DiagnosticoEngine(conn, emp_id, data_inicio, data_fim)
-                diag = engine.executar_diagnostico_360()
-
-                fat = diag["receita_bruta"]
-                cet = diag["open_finance"]["cet_medio_am"]
-                debitos = diag["ecac"]["total_debitos_abertos"]
-                cnd = diag["ecac"]["status_cnd"]
-                saldo_of = diag["open_finance"]["saldo_consolidado"]
-
-                oportunidades = []
-                potencial_ticket_brl = 0.0
-
-                if cet > 1.65 or fat >= 60000:
-                    credito_sugerido = round(fat * 2.5, 2)
-                    oportunidades.append(f"Reestruturação Crédito / Home Equity (~R$ {credito_sugerido:,.0f})")
-                    potencial_ticket_brl += credito_sugerido * 0.03
-
-                if debitos > 5000 or cnd != "REGULAR":
-                    oportunidades.append("Regularização Fiscal e-CAC / Transação PGFN")
-                    potencial_ticket_brl += 4500.0
-
-                if fat >= 50000:
-                    oportunidades.append("Otimização de Checkout + Hedge Dólar/Ouro")
-                    potencial_ticket_brl += 3500.0
-
-                empresas_resultado.append({
-                    "id": emp_id,
-                    "nome": emp.get("nome") or emp.get("razao_social") or f"Empresa {emp_id[:6]}",
-                    "cnpj": emp.get("cnpj") or "Não informado",
-                    "setor": resolver_setor(emp.get("setor_codigo"))["setor_codigo"],
-                    "setor_definido": resolver_setor(emp.get("setor_codigo"))["setor_definido"],
-                    "benchmark_disponivel": resolver_setor(emp.get("setor_codigo"))["benchmark_disponivel"],
-                    "aviso_setor": resolver_setor(emp.get("setor_codigo"))["aviso"],
-                    "numero_conta": emp_id,
-                    "cadastrada_em": _iso_cadastro_empresa(emp),
-                    "criado_em": _iso_cadastro_empresa(emp),
-                    "nivel_confianca": (diag.get("nivel_confianca") or {}).get("nivel", "BRONZE"),
-                    "score_360": diag["score_geral"],
-                    "faturamento_mensal": fat,
-                    "margem_liquida": diag["margem_liquida"],
-                    "saldo_caixa": saldo_of,
-                    "cet_medio": cet,
-                    "status_cnd": cnd,
-                    "oportunidade_grande": len(oportunidades) >= 2 or fat >= 70000,
-                    "oportunidades_lista": oportunidades,
-                    "potencial_receita_edras": round(potencial_ticket_brl, 2),
-                })
-    except Exception as e:
-        return jsonify({"erro": str(e)}), 500
+            empresas_por_id = {}
+            try:
+                empresas_por_id = _empresas_por_id(cur)
+            except Exception:
+                conn.rollback()
+                empresas_por_id = {}
+            try:
+                if _tabela_existe(cur, "empresas"):
+                    cur.execute("SELECT COUNT(*) AS total "
+                                "FROM public.empresas")
+                    total_empresas = int(cur.fetchone()["total"])
+                    ordem = (
+                        "created_at DESC"
+                        if _coluna_existe(cur, "empresas", "created_at")
+                        else "id DESC"
+                    )
+                    cur.execute(
+                        f"SELECT * FROM public.empresas ORDER BY {ordem} "
+                        "LIMIT %s OFFSET %s", (limite, offset))
+                    lista_emp = cur.fetchall()
+                else:
+                    lista_emp = []
+                    avisos.append("Empresas ainda não disponíveis.")
+                for emp in lista_emp:
+                    linha = _linha_empresa_radar(
+                        conn, emp, data_inicio, data_fim)
+                    if linha.get("erro_diagnostico") and \
+                            "indisponível" in linha["erro_diagnostico"]:
+                        falhas_diagnostico += 1
+                    empresas_resultado.append(linha)
+            except Exception:
+                conn.rollback()
+                avisos.append(
+                    "Não foi possível carregar as empresas agora.")
+            try:
+                pessoas_fisicas, total_pessoas, aviso_pf = \
+                    _listar_pessoas_fisicas(
+                        cur, _escopo_pessoas_fisicas(), limite, offset,
+                        empresas_por_id)
+                if aviso_pf:
+                    avisos.append(aviso_pf)
+            except Exception:
+                conn.rollback()
+                avisos.append(
+                    "Não foi possível carregar as pessoas físicas agora.")
+    except Exception:
+        return jsonify({
+            "erro": "Não foi possível carregar a carteira agora. "
+                    "Tente novamente.",
+            "erro_codigo": "carteira-indisponivel",
+        }), 503
 
     return jsonify({
         "ok": True,
         "total_empresas": total_empresas,
         "exibidas": len(empresas_resultado),
+        "total_pessoas_fisicas": total_pessoas,
+        "exibidas_pessoas_fisicas": len(pessoas_fisicas),
         "limite": limite,
         "offset": offset,
         "tem_mais": offset + len(empresas_resultado) < total_empresas,
+        "tem_mais_pessoas_fisicas":
+            offset + len(pessoas_fisicas) < total_pessoas,
+        "falhas_diagnostico": falhas_diagnostico,
+        "avisos": avisos,
         "empresas": empresas_resultado,
+        "pessoas_fisicas": pessoas_fisicas,
     }), 200
+
+
+@consultoria_bp.route("/api/admin/empresa-360/<empresa_id>",
+                      methods=["GET", "OPTIONS"])
+@admin_required_api
+def admin_empresa_360(empresa_id):
+    """Uma empresa só, para a inspeção não buscar a carteira inteira
+    (diagnóstico de todas) e ficar carregando para sempre."""
+    empresa_id = str(empresa_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", empresa_id):
+        return jsonify({"erro": "Empresa não identificada."}), 400
+    data_inicio = request.args.get("data_inicio") or "2026-09-01"
+    data_fim = request.args.get("data_fim") or datetime.now().strftime("%Y-%m-%d")
+    if not _data_valida(data_inicio) or not _data_valida(data_fim):
+        return jsonify({"erro": "Datas inválidas. Use o formato AAAA-MM-DD."}), 400
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            if not _tabela_existe(cur, "empresas"):
+                return jsonify({"erro": "Empresa não encontrada."}), 404
+            cur.execute(
+                "SELECT * FROM public.empresas WHERE id::text = %s LIMIT 1",
+                (empresa_id,))
+            emp = cur.fetchone()
+            if not emp:
+                return jsonify({"erro": "Empresa não encontrada."}), 404
+            linha = _linha_empresa_radar(
+                conn, dict(emp), data_inicio, data_fim)
+    except Exception:
+        return jsonify({
+            "erro": "Não foi possível carregar a empresa agora. "
+                    "Tente novamente.",
+            "erro_codigo": "empresa-indisponivel",
+        }), 503
+    return jsonify({"ok": True, "empresa": linha}), 200
+
+
+def _total_subrecurso_pf(cur, tabela, coluna_valor, cliente_id, empresa_id):
+    """Soma real de sub-recurso da PF; tabela/coluna ausente = None."""
+    try:
+        if not _tabela_existe(cur, tabela):
+            return None
+        colunas = _colunas_tabela(cur, tabela)
+        if coluna_valor not in colunas or "cliente_id" not in colunas:
+            return None
+        onde = "cliente_id = %s"
+        params = [cliente_id]
+        if empresa_id and "empresa_id" in colunas:
+            onde += " AND empresa_id::text = %s"
+            params.append(empresa_id)
+        cur.execute(
+            f'SELECT COUNT(*) AS qtd, COALESCE(SUM("{coluna_valor}"), 0) AS total '
+            f'FROM public."{tabela}" WHERE {onde}', params)
+        row = cur.fetchone() or {}
+        if not int(row.get("qtd") or 0):
+            return None
+        return _num(row.get("total"))
+    except Exception:
+        return None
+
+
+def _contagem_subrecurso_pf(cur, tabela, cliente_id, empresa_id):
+    try:
+        if not _tabela_existe(cur, tabela):
+            return None
+        colunas = _colunas_tabela(cur, tabela)
+        if "cliente_id" not in colunas:
+            return None
+        onde = "cliente_id = %s"
+        params = [cliente_id]
+        if empresa_id and "empresa_id" in colunas:
+            onde += " AND empresa_id::text = %s"
+            params.append(empresa_id)
+        cur.execute(
+            f'SELECT COUNT(*) AS qtd FROM public."{tabela}" WHERE {onde}',
+            params)
+        row = cur.fetchone() or {}
+        return int(row.get("qtd") or 0)
+    except Exception:
+        return None
+
+
+@consultoria_bp.route("/api/admin/pessoa-fisica-360/<int:cliente_id>",
+                      methods=["GET", "OPTIONS"])
+@admin_required_api
+def admin_pessoa_fisica_360(cliente_id):
+    """360° de uma pessoa física para o ADM: só dados reais dela,
+    documento mascarado, sem criar empresa/conta silenciosamente."""
+    escopo = _escopo_pessoas_fisicas()
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            if not _tabela_existe(cur, "clientes_consultoria"):
+                return jsonify({"erro": "Pessoa física não encontrada."}), 404
+            colunas = _colunas_tabela(cur, "clientes_consultoria")
+            if "tipo_pessoa" not in colunas:
+                return jsonify({"erro": "Pessoa física não encontrada."}), 404
+            campos = [
+                "id", "empresa_id", "nome", "documento", "email",
+                "telefone", "whatsapp", "profissao", "empresa_trabalho",
+                "endereco_cidade", "endereco_uf", "status", "sem_conta",
+                "usuario_id", "score", "risco", "renda_mensal",
+                "outras_receitas_mensais", "patrimonio_total_declarado",
+                "dependentes", "criado_em", "created_at",
+            ]
+            expressoes = [
+                f'"{campo}"' if campo in colunas else f"NULL AS \"{campo}\""
+                for campo in campos
+            ]
+            onde = ("id = %s AND "
+                    "UPPER(TRIM(COALESCE(tipo_pessoa, ''))) = 'PF'")
+            params = [cliente_id]
+            if escopo is not None:
+                onde += " AND empresa_id::text = %s"
+                params.append(escopo)
+            cur.execute(
+                f"SELECT {', '.join(expressoes)} "
+                f"FROM public.clientes_consultoria WHERE {onde} LIMIT 1",
+                params)
+            cliente = cur.fetchone()
+            if not cliente:
+                return jsonify({"erro": "Pessoa física não encontrada."}), 404
+            cliente = dict(cliente)
+            empresas_por_id = {}
+            try:
+                empresas_por_id = _empresas_por_id(cur)
+            except Exception:
+                conn.rollback()
+            pessoa = _linha_pf_radar(cliente, empresas_por_id)
+            empresa_id = pessoa.get("empresa_id")
+            totais = {
+                "patrimonio": _total_subrecurso_pf(
+                    cur, "cliente_patrimonio", "valor",
+                    cliente_id, empresa_id),
+                "investimentos": _total_subrecurso_pf(
+                    cur, "cliente_investimentos", "valor",
+                    cliente_id, empresa_id),
+                "bancos_saldo": _total_subrecurso_pf(
+                    cur, "cliente_bancos", "saldo",
+                    cliente_id, empresa_id),
+                "seguros_capital": _total_subrecurso_pf(
+                    cur, "cliente_seguros", "capital_segurado",
+                    cliente_id, empresa_id),
+                "metas_total": _total_subrecurso_pf(
+                    cur, "cliente_metas", "valor_alvo",
+                    cliente_id, empresa_id),
+                "documentos": _contagem_subrecurso_pf(
+                    cur, "cliente_documentos", cliente_id, empresa_id),
+                "sucessao": _contagem_subrecurso_pf(
+                    cur, "planos_sucessao", cliente_id, empresa_id),
+                "fiscal": _contagem_subrecurso_pf(
+                    cur, "planejamentos_fiscais", cliente_id, empresa_id),
+            }
+            pessoa.update({
+                "email": cliente.get("email"),
+                "telefone": cliente.get("telefone") or cliente.get("whatsapp"),
+                "profissao": cliente.get("profissao"),
+                "empresa_trabalho": cliente.get("empresa_trabalho"),
+                "cidade": cliente.get("endereco_cidade"),
+                "uf": cliente.get("endereco_uf"),
+                "outras_receitas_mensais": _numero_positivo_ou_none(
+                    cliente.get("outras_receitas_mensais")),
+                "dependentes": cliente.get("dependentes"),
+                "totais": totais,
+            })
+            pessoa["dados_disponiveis"] = bool(
+                pessoa.get("dados_disponiveis")
+                or any(v not in (None, 0) for v in totais.values()))
+            if not pessoa["dados_disponiveis"]:
+                pessoa["erro_diagnostico"] = (
+                    "Sem dados suficientes para o diagnóstico — "
+                    "nenhum valor foi inventado.")
+    except Exception:
+        return jsonify({
+            "erro": "Não foi possível carregar a pessoa física agora. "
+                    "Tente novamente.",
+            "erro_codigo": "pessoa-fisica-indisponivel",
+        }), 503
+    return jsonify({"ok": True, "pessoa_fisica": pessoa}), 200
 
 
 # ============================================================================

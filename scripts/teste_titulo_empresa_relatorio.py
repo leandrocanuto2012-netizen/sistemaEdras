@@ -42,7 +42,7 @@ checa(html.index('id="ficha-6"') < html.index('id="titulo-relatorio-empresa"'),
 # Uma funcao so alimenta cabecalho, relatorio e aba; nome via
 # textContent (sem HTML injetado pelo nome da empresa).
 for trecho in [
-        "function atualizarTituloEmpresaAtual(nome)",
+        "function atualizarTituloEmpresaAtual(nome, rotulo, subtitulo)",
         "titulo.textContent = valido ? limpo : ''",
         "tituloRelatorio.textContent = valido ? ` — ${limpo}` : ''",
         "document.title = valido",

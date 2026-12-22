@@ -39,7 +39,9 @@
       <span id="badge-ecossistema" title="Ecossistema não confirmado: informe o código da empresa no LcA-ERP no card da ponte." style="display:inline-block; padding:4px 12px; border-radius:999px; font-size:12px; font-weight:700; background:#fee2e2; color:#991b1b; border:1px solid #fca5a5;">LcA EDRAS 360</span>
       <span id="badge-plano" title="Plano do EDRAS 360°" style="display:inline-block; padding:4px 12px; border-radius:999px; font-size:12px; font-weight:700; background:#dbeafe; color:#1e40af; border:1px solid #93c5fd;">Sem plano</span>
       <a href="/site" style="color:#fff;">Voltar para o site</a>
-      <a href="/entrar?perfil=admin" style="color:#fff;">Entrar (login)</a>
+      <span id="sessao-topo-adm" style="color:#fff;"></span>
+      <a id="link-login-topo" href="/entrar?perfil=admin" style="color:#fff;">Entrar (login)</a>
+      <button type="button" id="btn-sair-topo" onclick="sairConsoleAdm()" style="display:none; background:#fff; color:var(--text); border:1px solid var(--border);">Sair</button>
     </div>
   </header>
 
@@ -150,19 +152,23 @@
     </div>
 
     <div class="card" id="card-carteira-radar">
-      <h2 style="margin-top:0;">Carteira de Empresas &amp; Radar de Grandes Oportunidades</h2>
-      <p style="color:var(--muted); margin-top:0;">Visão administrativa de empresas conectadas e oportunidades comerciais identificadas. “Abrir 360°” abre a empresa no painel, com o nome dela no título; voltar é pelo Console ADM.</p>
+      <h2 style="margin-top:0;">Carteira de Empresas e Pessoas Físicas &amp; Radar de Grandes Oportunidades</h2>
+      <p style="color:var(--muted); margin-top:0;">Visão administrativa de empresas e pessoas físicas da carteira. “Abrir 360°” abre a empresa ou a pessoa no painel, com o nome dela no título; voltar é pelo Console ADM.</p>
       <p id="erro-carteira" style="display:none; color:#b91c1c;"></p>
       <div id="totais-carteira" style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:14px; font-size:0.95rem;">
-        <span>Empresas Conectadas: <strong id="total-empresas">0</strong></span>
-        <span>Oportunidades Grandes: <strong id="total-oportunidades">0</strong></span>
-        <span>Volume Mensal Carteira: <strong id="total-faturamento">R$ 0,00</strong></span>
-        <span>Potencial Receita Consultoria: <strong id="total-potencial">R$ 0,00</strong></span>
+        <span>Empresas cadastradas: <strong id="total-empresas">—</strong></span>
+        <span>Conectadas à ponte LcA-ERP: <strong id="total-empresas-conectadas">—</strong></span>
+        <span>Pessoas Físicas cadastradas: <strong id="total-pessoas-fisicas">—</strong></span>
+        <span>Oportunidades Grandes (exibidas): <strong id="total-oportunidades">—</strong></span>
+        <span>Volume Mensal Carteira (exibidas): <strong id="total-faturamento">—</strong></span>
+        <span>Potencial Receita Consultoria (exibidas): <strong id="total-potencial">—</strong></span>
       </div>
       <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
         <label style="flex:1 1 260px;">Filtro de oportunidades
           <select id="adm-filtro-oportunidade" onchange="renderizarCarteiraConsole()">
-            <option value="TODOS">Todas as Empresas Conectadas</option>
+            <option value="TODOS">Empresas e Pessoas Físicas</option>
+            <option value="EMPRESAS">Somente Empresas</option>
+            <option value="PESSOAS_FISICAS">Somente Pessoas Físicas</option>
             <option value="GRANDES">Somente Oportunidades Grandes</option>
           </select>
         </label>
@@ -171,15 +177,15 @@
       <table>
         <thead>
           <tr>
-            <th>Empresa / CNPJ</th>
+            <th>Empresa / Pessoa Física</th>
             <th>Cadastrada em</th>
             <th>Status Conexão</th>
             <th>Setor</th>
             <th>Score 360°</th>
             <th>Nível de Confiança</th>
-            <th>Faturamento mensal</th>
+            <th>Faturamento / Renda mensal</th>
             <th>Margem líquida</th>
-            <th>Saldo caixa</th>
+            <th>Saldo caixa / Patrimônio PF</th>
             <th>CET médio</th>
             <th>Status CND</th>
             <th>Oportunidades</th>
@@ -187,7 +193,7 @@
             <th>Ação</th>
           </tr>
         </thead>
-        <tbody id="tabela-carteira"></tbody>
+        <tbody id="tabela-carteira"><tr><td colspan="14" style="text-align:center; color:var(--muted); padding:16px;">Carregando empresas e pessoas físicas…</td></tr></tbody>
       </table>
     </div>
 
@@ -390,46 +396,126 @@
     }
 
     // Console unico: carteira/radar e parceiros moram aqui
-    // (/static/admin.html). O painel /entrar so inspeciona empresa
-    // pelo deep link ?inspecionar_empresa_id=<id> (so o id na URL).
+    // (/static/admin.html). O painel /entrar so inspeciona pelo deep
+    // link com o id (?inspecionar_empresa_id= ou
+    // ?inspecionar_cliente_id=). Empresas e pessoas fisicas aparecem
+    // no mesmo radar, com contadores separados.
     let carteiraConsoleCache = [];
+    let pessoasFisicasConsoleCache = [];
+    let carteiraErroCarga = '';
+    let carteiraCargaSeq = 0;
+    let carteiraCarregando = false;
+
+    function atualizarTopoSessaoAdm() {
+      const role = localStorage.getItem('edras_role');
+      const email = localStorage.getItem('edras_email');
+      const sessaoEl = document.getElementById('sessao-topo-adm');
+      const loginEl = document.getElementById('link-login-topo');
+      const sairEl = document.getElementById('btn-sair-topo');
+      const logadoAdm = role === 'ADMIN' && !!email;
+      if (sessaoEl) sessaoEl.textContent = logadoAdm ? ('ADM • ' + email) : '';
+      if (loginEl) loginEl.style.display = logadoAdm ? 'none' : '';
+      if (sairEl) sairEl.style.display = logadoAdm ? 'inline-block' : 'none';
+    }
+
+    async function sairConsoleAdm() {
+      try {
+        await fetch('/api/logout', { method: 'POST', credentials: 'include', cache: 'no-store' });
+      } catch (e) {}
+      localStorage.removeItem('edras_role');
+      localStorage.removeItem('edras_email');
+      localStorage.removeItem('edras_token');
+      localStorage.removeItem('edras_troca_obrigatoria');
+      window.location.href = '/entrar?perfil=admin';
+    }
 
     async function apiFetch(url, options = {}) {
       const token = localStorage.getItem('edras_token');
       const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      return fetch(url, { ...options, credentials: 'include', headers });
+      return fetch(url, { ...options, credentials: 'include', cache: 'no-store', headers });
+    }
+
+    async function apiFetchComTimeout(url, options = {}, timeoutMs = 25000) {
+      const controle = (typeof AbortController !== 'undefined')
+        ? new AbortController() : null;
+      const timer = controle
+        ? setTimeout(() => controle.abort(), timeoutMs) : null;
+      try {
+        return await apiFetch(url, {
+          ...options,
+          ...(controle ? { signal: controle.signal } : {}),
+        });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     }
 
     async function carregarCarteira() {
+      const seq = ++carteiraCargaSeq;
       const erroEl = document.getElementById('erro-carteira');
       erroEl.style.display = 'none';
       erroEl.textContent = '';
+      carteiraErroCarga = '';
+      carteiraCarregando = true;
+      renderizarCarteiraConsole();
       let empresas = [];
+      let pessoas = [];
       try {
-        const r = await fetch('/api/admin/carteira-360');
+        const r = await apiFetchComTimeout('/api/admin/carteira-360', {}, 25000);
+        if (seq !== carteiraCargaSeq) return;
+        const d = await r.json().catch(() => ({}));
         if (r.status === 401 || r.status === 403) {
-          erroEl.textContent = 'Acesso restrito ao administrador. Entre como ADM em /entrar.';
+          carteiraErroCarga = 'Acesso restrito ao administrador. Entre como ADM em /entrar.';
+          erroEl.textContent = carteiraErroCarga;
           erroEl.style.display = 'block';
           carteiraConsoleCache = [];
+          pessoasFisicasConsoleCache = [];
           window.__carteiraTotalEmpresas = 0;
+          window.__carteiraTotalPessoasFisicas = 0;
           window.__carteiraTemMais = false;
+          window.__carteiraTemMaisPessoas = false;
+          carteiraCarregando = false;
           renderizarCarteiraConsole();
           return;
         }
-        if (!r.ok) throw new Error('carteira indisponível');
-        const d = await r.json();
+        if (!r.ok) {
+          throw new Error(d.erro || 'carteira indisponível');
+        }
+        if (!Array.isArray(d)
+            && (!Array.isArray(d.empresas)
+                || !Array.isArray(d.pessoas_fisicas))) {
+          throw new Error('resposta vazia ou inválida da carteira');
+        }
         empresas = Array.isArray(d) ? d : (d.empresas || []);
+        pessoas = Array.isArray(d) ? [] : (d.pessoas_fisicas || []);
         window.__carteiraTotalEmpresas = Array.isArray(d) ? d.length : (d.total_empresas ?? empresas.length);
+        window.__carteiraTotalPessoasFisicas = Array.isArray(d) ? 0 : (d.total_pessoas_fisicas ?? pessoas.length);
         window.__carteiraTemMais = !Array.isArray(d) && d.tem_mais === true;
+        window.__carteiraTemMaisPessoas = !Array.isArray(d) && d.tem_mais_pessoas_fisicas === true;
+        const avisos = (!Array.isArray(d) && Array.isArray(d.avisos)) ? d.avisos : [];
+        if (avisos.length) {
+          erroEl.textContent = avisos.join(' ');
+          erroEl.style.display = 'block';
+        }
       } catch (e) {
+        if (seq !== carteiraCargaSeq) return;
         empresas = [];
+        pessoas = [];
         window.__carteiraTotalEmpresas = 0;
+        window.__carteiraTotalPessoasFisicas = 0;
         window.__carteiraTemMais = false;
-        erroEl.textContent = 'Não foi possível carregar a carteira agora. Nenhum dado foi inventado — tente Atualizar Carteira.';
+        window.__carteiraTemMaisPessoas = false;
+        carteiraErroCarga = (e && e.name === 'AbortError')
+          ? 'A carteira demorou demais para responder. Nenhum dado foi inventado — tente Atualizar Carteira.'
+          : 'Não foi possível carregar a carteira agora. Nenhum dado foi inventado — tente Atualizar Carteira.';
+        erroEl.textContent = carteiraErroCarga;
         erroEl.style.display = 'block';
       }
+      if (seq !== carteiraCargaSeq) return;
+      carteiraCarregando = false;
       carteiraConsoleCache = empresas;
+      pessoasFisicasConsoleCache = pessoas;
 
       const selVinculo = document.getElementById('vinculo-empresa-edras');
       if (selVinculo) {
@@ -463,38 +549,66 @@
       const tbody = document.getElementById('tabela-carteira');
       if (!tbody) return;
       const empresas = carteiraConsoleCache || [];
+      const pessoas = pessoasFisicasConsoleCache || [];
       const filtroEl = document.getElementById('adm-filtro-oportunidade');
       const filtro = filtroEl ? filtroEl.value : 'TODOS';
-      const lista = filtro === 'GRANDES'
-        ? empresas.filter(e => e.oportunidade_grande)
-        : empresas;
+      const empresasLista = (filtro === 'PESSOAS_FISICAS')
+        ? []
+        : (filtro === 'GRANDES'
+          ? empresas.filter(e => e.oportunidade_grande)
+          : empresas);
+      const pessoasLista = (filtro === 'EMPRESAS' || filtro === 'GRANDES')
+        ? [] : pessoas;
 
       document.getElementById('total-empresas').textContent = (window.__carteiraTotalEmpresas != null ? window.__carteiraTotalEmpresas : empresas.length) + ((window.__carteiraTemMais) ? ' (mostrando ' + empresas.length + ')' : '');
+      const totalPessoasEl = document.getElementById('total-pessoas-fisicas');
+      if (totalPessoasEl) {
+        totalPessoasEl.textContent = (window.__carteiraTotalPessoasFisicas != null ? window.__carteiraTotalPessoasFisicas : pessoas.length) + ((window.__carteiraTemMaisPessoas) ? ' (mostrando ' + pessoas.length + ')' : '');
+      }
       document.getElementById('total-oportunidades').textContent = empresas.filter(e => e.oportunidade_grande).length;
-      document.getElementById('total-faturamento').textContent = formatarBRL(empresas.reduce((a, e) => a + (Number(e.faturamento_mensal) || 0), 0));
-      document.getElementById('total-potencial').textContent = formatarBRL(empresas.reduce((a, e) => a + (Number(e.potencial_receita_edras) || 0), 0));
+      const comFaturamento = empresas.filter(e => e.faturamento_mensal != null);
+      const comPotencial = empresas.filter(e => e.potencial_receita_edras != null);
+      document.getElementById('total-faturamento').textContent = comFaturamento.length
+        ? formatarBRL(comFaturamento.reduce((a, e) => a + (Number(e.faturamento_mensal) || 0), 0))
+        : '— sem dados';
+      document.getElementById('total-potencial').textContent = comPotencial.length
+        ? formatarBRL(comPotencial.reduce((a, e) => a + (Number(e.potencial_receita_edras) || 0), 0))
+        : '— sem dados';
 
-      if (!lista.length) {
-        tbody.innerHTML = '<tr><td colspan="14" style="text-align:center; color:var(--muted); padding:16px;">'
-          + (empresas.length
-            ? 'Nenhuma empresa com oportunidade grande na carteira.'
-            : 'Nenhuma empresa cadastrada ainda.')
-          + '</td></tr>';
+      if (carteiraCarregando) {
+        tbody.innerHTML = '<tr><td colspan="14" style="text-align:center; color:var(--muted); padding:16px;">Carregando empresas e pessoas físicas…</td></tr>';
         return;
       }
-      tbody.innerHTML = lista.map(c => {
+      if (!empresasLista.length && !pessoasLista.length) {
+        let mensagem;
+        if (carteiraErroCarga) {
+          mensagem = 'Carteira não carregada — veja o aviso acima e tente Atualizar Carteira.';
+        } else if (filtro === 'GRANDES' && empresas.length) {
+          mensagem = 'Nenhuma empresa com oportunidade grande na carteira.';
+        } else if (filtro === 'PESSOAS_FISICAS') {
+          mensagem = 'Nenhuma pessoa física cadastrada ainda.';
+        } else if (filtro === 'EMPRESAS') {
+          mensagem = 'Nenhuma empresa cadastrada ainda.';
+        } else {
+          mensagem = 'Nenhuma empresa ou pessoa física cadastrada ainda.';
+        }
+        tbody.innerHTML = '<tr><td colspan="14" style="text-align:center; color:var(--muted); padding:16px;">'
+          + mensagem + '</td></tr>';
+        return;
+      }
+      const linhasEmpresas = empresasLista.map(c => {
         const id = String(c.id == null ? '' : c.id);
         const idValido = /^[A-Za-z0-9-]{1,64}$/.test(id);
         return `
         <tr>
-          <td><strong>${escHtml(c.nome || '—')}</strong><br><span style="font-size:12px; color:var(--muted);">${escHtml(c.cnpj || '—')}</span></td>
+          <td><strong>${escHtml(c.nome || '—')}</strong><br><span style="font-size:12px; color:var(--muted);">Empresa · ${escHtml(c.documento_mascarado || c.cnpj || 'Não informado')}</span></td>
           <td>${formatarDataHora(c.cadastrada_em || c.criado_em)}</td>
           <td>${c.online_agora === undefined
             ? '—'
             : (c.online_agora ? '● Conectado Agora' : '○ Sincronizado Hoje')}</td>
           <td>${escHtml(c.setor || '—')}</td>
-          <td>${c.score_360 ?? '—'} / 100</td>
-          <td>${seloNivel(c.nivel_confianca)}</td>
+          <td>${c.score_360 == null ? '— sem dados' : escHtml(c.score_360) + ' / 100'}</td>
+          <td>${c.nivel_confianca ? seloNivel(c.nivel_confianca) : '—'}</td>
           <td>${formatarBRL(c.faturamento_mensal)}</td>
           <td>${c.margem_liquida === null || c.margem_liquida === undefined ? '—' : Number(c.margem_liquida).toFixed(1) + '%'}</td>
           <td>${formatarBRL(c.saldo_caixa)}</td>
@@ -502,7 +616,7 @@
           <td>${escHtml(c.status_cnd || '—')}</td>
           <td>
             ${c.oportunidade_grande ? '<strong>★ OPORTUNIDADE GRANDE</strong><br>' : ''}
-            <span style="font-size:12px;">${escHtml((c.oportunidades_lista || []).join('; ') || '—')}</span>
+            <span style="font-size:12px;">${escHtml((c.oportunidades_lista || []).join('; ') || c.erro_diagnostico || '—')}</span>
           </td>
           <td>${formatarBRL(c.potencial_receita_edras)}</td>
           <td>${idValido
@@ -510,6 +624,33 @@
             : '—'}</td>
         </tr>`;
       }).join('');
+      const linhasPessoas = pessoasLista.map(p => {
+        const id = String(p.id == null ? '' : p.id);
+        const idValido = /^[0-9]{1,19}$/.test(id);
+        const vinculo = p.empresa_nome
+          ? ' · cadastro vinculado a ' + escHtml(p.empresa_nome)
+          : (p.sem_conta ? ' · sem conta' : '');
+        return `
+        <tr>
+          <td><strong>${escHtml(p.nome || '—')}</strong><br><span style="font-size:12px; color:var(--muted);">Pessoa Física · ${escHtml(p.documento_mascarado || 'Não informado')}${vinculo}</span></td>
+          <td>${formatarDataHora(p.cadastrada_em || p.criado_em)}</td>
+          <td>${escHtml(p.status || '—')}${p.tem_conta ? ' · com conta' : ''}</td>
+          <td>PF</td>
+          <td>${p.score_360 == null ? '— sem dados' : escHtml(p.score_360) + ' / 100'}</td>
+          <td>—</td>
+          <td>${formatarBRL(p.renda_mensal)}</td>
+          <td>—</td>
+          <td>${p.patrimonio_total_declarado == null ? '—' : 'Patrimônio: ' + formatarBRL(p.patrimonio_total_declarado)}</td>
+          <td>—</td>
+          <td>—</td>
+          <td><span style="font-size:12px;">${escHtml(p.erro_diagnostico || (p.dados_disponiveis ? 'Dados da pessoa no 360°' : 'Sem dados suficientes'))}</span></td>
+          <td>—</td>
+          <td>${idValido
+            ? `<a href="/entrar?inspecionar_cliente_id=${encodeURIComponent(id)}" style="text-decoration:none;"><button type="button">Abrir 360°</button></a>`
+            : '—'}</td>
+        </tr>`;
+      }).join('');
+      tbody.innerHTML = linhasEmpresas + linhasPessoas;
     }
 
     // =========================================================================
@@ -523,12 +664,15 @@
       const lista = document.getElementById('parc-lista');
       if (!box || !lista) return;
       try {
-        const r = await apiFetch('/api/parceiros');
+        const r = await apiFetchComTimeout('/api/parceiros', {}, 15000);
         const d = await r.json().catch(() => ({}));
         if (r.status === 401 || r.status === 403) {
           throw new Error('Acesso restrito ao administrador. Entre como ADM em /entrar.');
         }
-        if (!r.ok) throw new Error(d.erro || 'indisponível');
+        if (!r.ok) throw new Error((d.erro || 'Parceiros indisponíveis agora.') + (d.erro_codigo ? ' (' + d.erro_codigo + ')' : '') + ' Tente Atualizar monitoramento.');
+        if (!Array.isArray(d.parceiros) || !Array.isArray(d.clientes)) {
+          throw new Error('Resposta vazia ou inválida dos parceiros. Tente Atualizar monitoramento.');
+        }
         box.innerHTML = (d.clientes || []).map(c => `<label style="display:flex;gap:8px;align-items:center;padding:3px 0;">
           <input type="checkbox" class="parc-cliente-check" value="${escHtml(c.id)}" data-empresa="${escHtml(c.empresa_id || '')}" style="width:auto;" ${c.aceita_ofertas_lgpd ? '' : 'disabled'} />
           <span>${escHtml(c.nome)}${c.empresa_nome ? (' · ' + escHtml(c.empresa_nome)) : ''} ${c.aceita_ofertas_lgpd ? '<strong style="color:#15803d;">LGPD ofertas</strong>' : '<strong style="color:#b91c1c;">sem consentimento</strong>'}</span>
@@ -546,7 +690,10 @@
           </div>`;
         }).join('') || 'Nenhum parceiro criado ainda.';
       } catch (e) {
-        box.innerText = 'Parceiros indisponíveis: ' + e.message;
+        const motivo = (e && e.name === 'AbortError')
+          ? 'demorou demais para responder (timeout). Tente Atualizar monitoramento.'
+          : e.message;
+        box.innerText = 'Parceiros indisponíveis: ' + motivo;
         lista.innerHTML = '';
       }
     }
@@ -1257,7 +1404,7 @@
       erroEl.style.display = 'none';
       erroEl.textContent = '';
       try {
-        const r = await fetch('/api/admin/ecossistema');
+        const r = await apiFetchComTimeout('/api/admin/ecossistema', {}, 25000);
         if (r.status === 401 || r.status === 403) {
           erroEl.textContent = 'Acesso restrito ao administrador. Entre como ADM em /entrar.';
           erroEl.style.display = 'block';
@@ -1271,6 +1418,8 @@
         document.getElementById('ag-leads').textContent = resumo.leads;
         document.getElementById('ag-diagnosticos').textContent = resumo.diagnosticos_registrados;
         document.getElementById('ag-ponte-ligadas').textContent = resumo.ponte_ligadas;
+        const conectadasEl = document.getElementById('total-empresas-conectadas');
+        if (conectadasEl) conectadasEl.textContent = resumo.ponte_ligadas;
         document.getElementById('ag-ponte-desligadas').textContent = resumo.ponte_desligadas;
         document.getElementById('ag-sem-vinculo').textContent = resumo.sem_vinculo;
         document.getElementById('ag-visitas-hoje').textContent = resumo.visitas_hoje ?? '—';
@@ -1703,6 +1852,7 @@
 
     document.getElementById('vinculo-empresa-edras').addEventListener('change', mostrarVinculoAtual);
     document.getElementById('mov-data').value = hojeSaoPaulo();
+    atualizarTopoSessaoAdm();
     atualizarSeloEcossistema();
     carregarCarteira();
     carregarParceirosAdm();
