@@ -767,6 +767,31 @@
       return valor;
     }
 
+    // Suporte master espelhado do ERP (só aparece com ponte
+    // autorizada): liberação vigente, solicitação e último log.
+    function secaoSuporteMaster(sm) {
+      if (!sm || typeof sm !== 'object') return '';
+      const linhaLog = (rotulo, log) => {
+        if (!log || typeof log !== 'object') return '';
+        const acoes = Array.isArray(log.acoes) ? log.acoes.filter(a => a && a.acao) : [];
+        return `<div style="padding:5px 0; border-bottom:1px solid var(--border);">
+          <span style="color:var(--muted);">${rotulo}</span>
+          <div>${escHtml(log.mensagem || '')}</div>
+          <div style="color:var(--muted); font-size:0.85rem;">${escHtml(formatarDataHora(log.em))}${acoes.length ? ' · ' + acoes.map(a => escHtml(a.acao)).join(', ') : ' · sem ações registradas'}</div>
+        </div>`;
+      };
+      const sol = (sm.solicitacao && typeof sm.solicitacao === 'object') ? sm.solicitacao : null;
+      return `<div style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:14px;">
+        <strong>Suporte master (espelho do ERP)</strong>
+        <div style="font-size:0.95rem; margin-top:6px;">
+          <div style="padding:5px 0; border-bottom:1px solid var(--border);"><span style="color:var(--muted);">Acesso do master:</span> <strong>${sm.liberado ? 'autorizado pela empresa' : 'não autorizado'}</strong></div>
+          ${sol ? `<div style="padding:5px 0; border-bottom:1px solid var(--border);"><span style="color:var(--muted);">Solicitação (${escHtml(sol.status || '')}):</span> ${escHtml(sol.mensagem || '')}${sol.por_nome ? ' — ' + escHtml(sol.por_nome) : ''}</div>` : ''}
+          ${linhaLog('Último relatório ao sair (ADM da empresa):', sm.ultimo_log)}
+          ${linhaLog('Último relatório ao sair (ADM do grupo):', sm.ultimo_log_grupo)}
+        </div>
+      </div>`;
+    }
+
     function secaoPessoas(pessoas) {
       const cabecalho = '<strong>Pessoas</strong>';
       const moldura = conteudo => `
@@ -971,6 +996,7 @@
           ${secaoPessoas(d.indicadores && d.indicadores.pessoas)}
           ${secaoAcessos(d.indicadores && d.indicadores.acessos)}
           ${secaoEventos(d.indicadores && d.indicadores.eventos)}
+          ${secaoSuporteMaster(d.indicadores && d.indicadores.suporte_master)}
           <strong>Achados</strong>
           <ul style="margin:8px 0 0; padding-left:18px; display:grid; gap:6px;">
             ${(d.achados || []).map(a => `<li style="color:${coresNivel[a.nivel] || 'inherit'};">${escHtml(a.texto)}${a.desconto ? ` <span style="color:var(--muted);">(−${a.desconto} no score)</span>` : ''}</li>`).join('')}

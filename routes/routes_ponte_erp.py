@@ -689,6 +689,47 @@ ACESSOS_SEM_DADOS = {
 }
 
 
+def sanitizar_suporte_master(bruto):
+    """Suporte master do ERP espelhado: só o contrato, sem segredo.
+
+    Contrato: {liberado, solicitacao:{tipo,status,mensagem,por_nome,em},
+    ultimo_log:{em,mensagem,acoes:[{em,acao,por}]}, ultimo_log_grupo}.
+    Tipo errado vira None; texto é limitado.
+    """
+    if not isinstance(bruto, dict):
+        return None
+
+    def texto(v, maximo=300):
+        return v.strip()[:maximo] if isinstance(v, str) and v.strip() else None
+
+    def log(bruto_log):
+        if not isinstance(bruto_log, dict):
+            return None
+        acoes = []
+        for a in (bruto_log.get("acoes") or [])[-50:]:
+            if isinstance(a, dict) and texto(a.get("acao"), 160):
+                acoes.append({"em": texto(a.get("em"), 40),
+                              "acao": texto(a.get("acao"), 160),
+                              "por": texto(a.get("por"), 120)})
+        return {"em": texto(bruto_log.get("em"), 40),
+                "mensagem": texto(bruto_log.get("mensagem"), 500),
+                "acoes": acoes}
+
+    sol = bruto.get("solicitacao") if isinstance(bruto.get("solicitacao"), dict) else None
+    return {
+        "liberado": bruto.get("liberado") is True,
+        "solicitacao": {
+            "tipo": texto(sol.get("tipo"), 60),
+            "status": texto(sol.get("status"), 60),
+            "mensagem": texto(sol.get("mensagem"), 500),
+            "por_nome": texto(sol.get("por_nome"), 120),
+            "em": texto(sol.get("em"), 40),
+        } if sol else None,
+        "ultimo_log": log(bruto.get("ultimo_log")),
+        "ultimo_log_grupo": log(bruto.get("ultimo_log_grupo")),
+    }
+
+
 def sanitizar_acessos(bruto):
     """Espelho de acessos fora do posto/horário, validado.
 
@@ -1277,6 +1318,9 @@ def diagnostico_ponte_erp():
             "acessos": sanitizar_acessos(dados.get("acessos")),
             # Eventos da loja: só o contrato validado.
             "eventos": sanitizar_eventos(dados.get("eventos")),
+            # Suporte master espelhado (só com ponte autorizada):
+            # liberação, solicitação e último relatório/log.
+            "suporte_master": sanitizar_suporte_master(dados.get("suporte_master")),
         },
         "score": diagnostico["score"],
         "achados": diagnostico["achados"],
