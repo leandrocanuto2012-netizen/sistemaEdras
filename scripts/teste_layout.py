@@ -84,5 +84,45 @@ checa("caches.delete" in limpar_cache
 checa("k !== CACHE" in sw and "caches.delete(k)" in sw,
       "versao nova do SW invalida cache antigo automaticamente")
 
+# Ajuste de impressao do relatorio 360 (Leandro 22/12): fonte menor,
+# tudo dentro das margens, quebra limpa e Compacto/Normal/Grande.
+for trecho in ["@page { size: A4; margin: 18mm 12mm 16mm 12mm; }",
+               ".impressao-normal", ".impressao-grande",
+               "--rel-fonte-print: 9.5pt", "--rel-fonte-print: 10.5pt",
+               "--rel-fonte-print: 12pt",
+               'data-ajuste-impressao="compacto"',
+               'data-ajuste-impressao="normal"',
+               'data-ajuste-impressao="grande"',
+               "function aplicarAjusteImpressao",
+               "function restaurarAjusteImpressao",
+               "edras-ajuste-impressao",
+               "function sincronizarCabecalhoImpressao",
+               "beforeprint",
+               'class="rel-cabecalho-pagina"',
+               'class="rel-rodape-pagina"',
+               'class="rel-marca-pagina"',
+               "position: fixed; top: 6mm",
+               "background-size: 125mm auto; opacity: .14",
+               "opacity: .15",
+               "display: table-header-group",
+               "orphans: 3; widows: 3",
+               "break-before: page",
+               "grid-template-columns: repeat(2, minmax(0, 1fr)) !important",
+               "max-height: 235mm"]:
+    checa(trecho in index_html, f"impressao relatorio: {trecho}")
+checa(index_html.count('data-ajuste-impressao=') == 6,
+      "ajuste Compacto/Normal/Grande no relatorio e nos exemplos")
+checa("padding: 18mm 14mm" not in index_html,
+      "sem margem dupla antiga estourando a pagina")
+
+# Topo do Console ADM em tela estreita: e-mail e botoes nao cortam.
+for trecho in ['class="topo-marca"', 'class="topo-acoes"',
+               ".topo-acoes { display: flex",
+               "flex-wrap: wrap; min-width: 0; flex: 1 1 420px",
+               "#sessao-topo-adm { overflow-wrap: anywhere; }",
+               "header { flex-direction: column; align-items: stretch; }",
+               ".topo-acoes > button { flex: 1 1 170px; }"]:
+    checa(trecho in admin, f"topo console estreito: {trecho}")
+
 print(f"\n{len(falhas)} falha(s)")
 sys.exit(1 if falhas else 0)

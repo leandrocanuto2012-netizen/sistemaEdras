@@ -689,7 +689,9 @@ cadastro = ler("static/cadastro-cliente.html")
 for trecho in [
         "rel-cabecalho-moldura", "rel-medalha-confianca",
         "rel-selo-autenticidade", "--carimbo-edras: url(\"data:image/webp;base64,",
-        "opacity: .10", "Itens levados em consideração para a "
+        "opacity: .15", "rel-marca-pagina",
+        "aplicarAjusteImpressao", "@page { size: A4;",
+        "Itens levados em consideração para a "
         "confiabilidade do relatório",
         "Itens levados em consideração para a análise de rating",
         "Itens considerados para análise de rating",

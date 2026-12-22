@@ -348,8 +348,8 @@
       content: ""; position: absolute; inset: 0;
       background-image: var(--carimbo-edras);
       background-repeat: no-repeat; background-position: center 42%;
-      background-size: min(72vw, 620px) auto;
-      opacity: .10; pointer-events: none; z-index: 0;
+      background-size: min(78vw, 640px) auto;
+      opacity: .15; pointer-events: none; z-index: 0;
       -webkit-print-color-adjust: exact; print-color-adjust: exact;
     }
     .rel-selo-autenticidade {
@@ -370,21 +370,125 @@
     .rel-anexo-copia img { max-width: 100%; height: auto; }
     .rel-anexo-copia object { width: 100%; height: 640px; border: 1px solid var(--border); }
 
+    /* AJUSTE DE IMPRESSÃO (Leandro 22/12): fonte menor, tudo dentro
+       das margens e opção Compacto/Normal/Grande lembrada no
+       navegador. Vale para relatório real e exemplos Ouro/Prata/
+       Bronze, na tela e na impressão/PDF. */
+    #area-relatorio-executivo {
+      --rel-fonte: 12.5px; --rel-linha: 1.55;
+      --rel-fonte-print: 9.5pt; --rel-linha-print: 1.45;
+      --rel-padding-print: 5mm;
+      font-size: var(--rel-fonte); line-height: var(--rel-linha);
+      max-width: 100%; box-sizing: border-box;
+    }
+    #area-relatorio-executivo.impressao-normal {
+      --rel-fonte: 13.5px; --rel-linha: 1.6;
+      --rel-fonte-print: 10.5pt; --rel-linha-print: 1.55;
+      --rel-padding-print: 7mm;
+    }
+    #area-relatorio-executivo.impressao-grande {
+      --rel-fonte: 15px; --rel-linha: 1.7;
+      --rel-fonte-print: 12pt; --rel-linha-print: 1.65;
+      --rel-padding-print: 9mm;
+    }
+    #area-relatorio-executivo div, #area-relatorio-executivo p,
+    #area-relatorio-executivo li, #area-relatorio-executivo td,
+    #area-relatorio-executivo th {
+      font-size: var(--rel-fonte) !important;
+      line-height: var(--rel-linha) !important;
+      overflow-wrap: anywhere;
+    }
+    #area-relatorio-executivo h2 { font-size: calc(var(--rel-fonte) * 1.55) !important; line-height: 1.25 !important; }
+    #area-relatorio-executivo h3 { font-size: calc(var(--rel-fonte) * 1.22) !important; line-height: 1.3 !important; }
+    #area-relatorio-executivo #rel-kpi-score, #area-relatorio-executivo #rel-kpi-risco, #area-relatorio-executivo #rel-kpi-lucro, #area-relatorio-executivo #rel-kpi-patrimonio { font-size: calc(var(--rel-fonte) * 1.45) !important; line-height: 1.25 !important; }
+    #area-relatorio-executivo table { width: 100%; max-width: 100%; }
+    #area-relatorio-executivo img, #area-relatorio-executivo canvas,
+    #area-relatorio-executivo svg { max-width: 100%; height: auto; }
+    .ajuste-impressao { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .ajuste-impressao .ajuste-rotulo { font-size: 12px; font-weight: 700; color: var(--text-muted); }
+    .ajuste-impressao button { padding: 7px 11px; border-radius: 999px; border: 1px solid var(--border-strong); background: #fff; color: var(--text-secondary); cursor: pointer; font-size: 12px; font-weight: 700; }
+    .ajuste-impressao button[aria-pressed="true"] { background: #c7a66a; border-color: #b08d4f; color: #1a1408; }
+    /* Cabeçalho, rodapé e marca d'água por página: só na impressão,
+       repetem em toda página (position:fixed no print). */
+    .rel-cabecalho-pagina, .rel-rodape-pagina, .rel-marca-pagina { display: none; }
+
     /* IMPRESSÃO / EXPORTAÇÃO PDF LIMPA */
+    @page { size: A4; margin: 18mm 12mm 16mm 12mm; }
     @media print {
       .topbar, .fichario-bar, .no-print, #tela-login { display: none !important; }
-      body { background: #ffffff !important; }
+      body { background: #ffffff !important; padding-bottom: 0 !important; }
       .container { max-width: 100% !important; padding: 0 !important; margin: 0 !important; }
+      .ficha-pane { display: none !important; }
       #ficha-6 { display: block !important; }
       #area-relatorio-executivo {
         box-shadow: none !important;
         border: 2px solid #c7a66a !important;
-        padding: 18mm 14mm !important;
+        outline-offset: -6px !important;
+        padding: var(--rel-padding-print) !important;
+        max-width: 100% !important;
+        overflow: visible !important;
+        font-size: var(--rel-fonte-print) !important;
+        line-height: var(--rel-linha-print) !important;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
+      #area-relatorio-executivo::before { display: none !important; }
+      #area-relatorio-executivo div, #area-relatorio-executivo p,
+      #area-relatorio-executivo li, #area-relatorio-executivo span {
+        font-size: var(--rel-fonte-print) !important;
+        line-height: var(--rel-linha-print) !important;
+      }
+      #area-relatorio-executivo h2 { font-size: calc(var(--rel-fonte-print) * 1.6) !important; }
+      #area-relatorio-executivo h3 { font-size: calc(var(--rel-fonte-print) * 1.25) !important; break-after: avoid; page-break-after: avoid; }
+      #area-relatorio-executivo #rel-kpi-score, #area-relatorio-executivo #rel-kpi-risco, #area-relatorio-executivo #rel-kpi-lucro, #area-relatorio-executivo #rel-kpi-patrimonio { font-size: calc(var(--rel-fonte-print) * 1.5) !important; }
+      #area-relatorio-executivo p, #area-relatorio-executivo li { orphans: 3; widows: 3; }
+      #area-relatorio-executivo table { width: 100% !important; max-width: 100% !important; border-collapse: collapse; }
+      #area-relatorio-executivo thead { display: table-header-group; }
+      #area-relatorio-executivo tr { break-inside: avoid; page-break-inside: avoid; }
+      #area-relatorio-executivo th, #area-relatorio-executivo td {
+        font-size: calc(var(--rel-fonte-print) * .92) !important;
+        line-height: 1.35 !important; padding: 5px 6px !important;
+        overflow-wrap: anywhere;
+      }
+      #area-relatorio-executivo [style*="overflow-x:auto"],
+      #area-relatorio-executivo [style*="overflow-x: auto"] { overflow: visible !important; }
+      #area-relatorio-executivo .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+      #area-relatorio-executivo .grid-3, #area-relatorio-executivo .grid-2 { grid-template-columns: minmax(0, 1fr) !important; }
+      #area-relatorio-executivo .box, #area-relatorio-executivo .rel-cabecalho-moldura,
+      #area-relatorio-executivo .rel-barra-linha, #area-relatorio-executivo .rel-medalha {
+        break-inside: avoid; page-break-inside: avoid;
+      }
+      .rel-cabecalho-moldura { padding: 10px 12px !important; margin-bottom: 12px !important; }
+      .rel-selo-autenticidade { width: 58px !important; height: 58px !important; }
       .rel-ultima-pagina { break-before: page; page-break-before: always; }
+      .rel-ultima-pagina h3 { break-after: avoid; page-break-after: avoid; }
       .rel-anexo-copia { break-inside: avoid; page-break-inside: avoid; }
+      .rel-anexo-copia img { max-width: 100% !important; max-height: 235mm; object-fit: contain; }
+      .rel-anexo-copia object { width: 100% !important; height: auto !important; max-height: 235mm; }
+      /* Faixa fina no topo de cada página: nome + medalha, dentro
+         da margem superior do @page, sem cobrir o conteúdo. */
+      #area-relatorio-executivo > .rel-cabecalho-pagina {
+        display: flex !important; position: fixed; top: 6mm; left: 12mm; right: 12mm;
+        justify-content: space-between; align-items: center; gap: 10px;
+        border-bottom: 2px solid #c7a66a; padding-bottom: 4px; z-index: 2;
+        font-size: 9pt !important; font-weight: 800; color: #1a1408;
+        -webkit-print-color-adjust: exact; print-color-adjust: exact;
+      }
+      #area-relatorio-executivo > .rel-rodape-pagina {
+        display: block !important; position: fixed; bottom: 6mm; left: 12mm; right: 12mm;
+        border-top: 1px solid #c7a66a; padding-top: 4px; z-index: 2; text-align: center;
+        font-size: 8pt !important; color: #64748b;
+        -webkit-print-color-adjust: exact; print-color-adjust: exact;
+      }
+      /* Carimbo transparente atrás de cada página, visível sem
+         cobrir o texto (conteúdo fica em z-index acima). */
+      #area-relatorio-executivo > .rel-marca-pagina {
+        display: block !important; position: fixed; inset: 0; z-index: 0;
+        background-image: var(--carimbo-edras);
+        background-repeat: no-repeat; background-position: center;
+        background-size: 125mm auto; opacity: .14; pointer-events: none;
+        -webkit-print-color-adjust: exact; print-color-adjust: exact;
+      }
     }
   </style>
 </head>
@@ -1450,10 +1554,14 @@
               <button type="button" class="btn-outline" onclick="voltarRelatorioReal()">Voltar ao relatório real</button>
               <button type="button" class="btn-outline" onclick="reverComunicadoPrimeiroAcesso()">Rever comunicado de boas-vindas</button>
               <button type="button" class="btn-outline" onclick="imprimirRelatorioPDF()">Imprimir exemplo</button>
+              <span class="ajuste-impressao" role="group" aria-label="Ajuste de impressão do relatório"><span class="ajuste-rotulo">Impressão:</span><button type="button" data-ajuste-impressao="compacto" aria-pressed="true" onclick="aplicarAjusteImpressao('compacto')">Compacto</button><button type="button" data-ajuste-impressao="normal" aria-pressed="false" onclick="aplicarAjusteImpressao('normal')">Normal</button><button type="button" data-ajuste-impressao="grande" aria-pressed="false" onclick="aplicarAjusteImpressao('grande')">Grande</button></span>
             </div>
             <p id="msg-relatorios-exemplos" style="font-size:13px; margin:10px 0 0 0;"></p>
           </div>
           <div id="area-relatorio-executivo" class="card">
+            <div class="rel-marca-pagina" aria-hidden="true"></div>
+            <div class="rel-cabecalho-pagina" aria-hidden="true"><span id="rel-pagina-nome">Relatório Executivo 360°</span><span id="rel-pagina-medalha"></span></div>
+            <div class="rel-rodape-pagina" aria-hidden="true">EDRAS 360° — LcAdvisory · Relatório Executivo 360°</div>
             <div id="banner-relatorio-exemplo" style="display:none; border:2px dashed #b91c1c; color:#b91c1c; border-radius:10px; padding:12px 16px; margin-bottom:16px; font-weight:800; text-align:center; background:rgba(255,255,255,.88);">RELATÓRIO DE EXEMPLO — DADOS FICTÍCIOS DE DEMONSTRAÇÃO</div>
             <div class="rel-cabecalho-moldura" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px;">
               <div>
@@ -1467,6 +1575,7 @@
               <span class="rel-selo-autenticidade" role="img" aria-label="Selo de autenticidade EDRAS 360" title="EDRAS 360 — Autenticidade"></span>
               <div class="no-print" style="display:flex; gap:10px; flex-wrap:wrap;">
                 <button type="button" class="btn-outline" onclick="baixarRelatorioTxt()">Baixar Dossiê (.TXT)</button>
+                <span class="ajuste-impressao" role="group" aria-label="Ajuste de impressão do relatório"><span class="ajuste-rotulo">Impressão:</span><button type="button" data-ajuste-impressao="compacto" aria-pressed="true" onclick="aplicarAjusteImpressao('compacto')">Compacto</button><button type="button" data-ajuste-impressao="normal" aria-pressed="false" onclick="aplicarAjusteImpressao('normal')">Normal</button><button type="button" data-ajuste-impressao="grande" aria-pressed="false" onclick="aplicarAjusteImpressao('grande')">Grande</button></span>
                 <button type="button" class="btn" onclick="imprimirRelatorioPDF()">Exportar / Imprimir PDF</button>
               </div>
             </div>
@@ -3860,8 +3969,51 @@
       `;
     }
 
+    // Ajuste de impressão do relatório (Compacto/Normal/Grande):
+    // escolha lembrada neste navegador e aplicada antes de
+    // imprimir/exportar, no relatório real e nos exemplos.
+    const AJUSTES_IMPRESSAO = ['compacto', 'normal', 'grande'];
+    function aplicarAjusteImpressao(modo, salvar) {
+      const escolhido = AJUSTES_IMPRESSAO.includes(modo) ? modo : 'compacto';
+      const area = document.getElementById('area-relatorio-executivo');
+      if (area) {
+        area.classList.remove('impressao-compacto', 'impressao-normal', 'impressao-grande');
+        area.classList.add('impressao-' + escolhido);
+      }
+      document.querySelectorAll('[data-ajuste-impressao]').forEach(btn => {
+        btn.setAttribute('aria-pressed', btn.dataset.ajusteImpressao === escolhido ? 'true' : 'false');
+      });
+      if (salvar !== false) {
+        try { localStorage.setItem('edras-ajuste-impressao', escolhido); } catch (e) {}
+      }
+      return escolhido;
+    }
+    function restaurarAjusteImpressao() {
+      let salvo = '';
+      try { salvo = localStorage.getItem('edras-ajuste-impressao') || ''; } catch (e) {}
+      return aplicarAjusteImpressao(salvo || 'compacto', false);
+    }
+    // Cabeçalho de cada página impressa: nome de quem está dentro
+    // + medalha, copiados do relatório na hora de imprimir.
+    function sincronizarCabecalhoImpressao() {
+      const titulo = document.getElementById('titulo-relatorio-empresa');
+      const medalha = document.getElementById('rel-medalha-confianca');
+      const nomeEl = document.getElementById('rel-pagina-nome');
+      const medalhaEl = document.getElementById('rel-pagina-medalha');
+      const nome = titulo ? titulo.textContent.trim().replace(/^—\s*/, '') : '';
+      if (nomeEl) nomeEl.textContent = nome
+        ? `Relatório Executivo 360° — ${nome}` : 'Relatório Executivo 360°';
+      if (medalhaEl) medalhaEl.textContent = medalha ? medalha.textContent.trim() : '';
+    }
+    window.addEventListener('beforeprint', () => {
+      restaurarAjusteImpressao();
+      sincronizarCabecalhoImpressao();
+    });
+
     function imprimirRelatorioPDF() {
       abrirFichario(6);
+      restaurarAjusteImpressao();
+      sincronizarCabecalhoImpressao();
       setTimeout(() => { window.print(); }, 150);
     }
 
@@ -4301,6 +4453,7 @@
     }
 
     window.addEventListener('DOMContentLoaded', () => {
+      restaurarAjusteImpressao();
       aplicarSessaoNaTela();
     });
   </script>
