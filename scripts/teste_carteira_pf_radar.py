@@ -632,6 +632,8 @@ function mostrarCadastroEmpresa(v){}
 function carregarStatusLgpd(){}
 function abrirFichario(n){ paineis.forEach(p => p.style.display = 'block'); }
 function recalcularEstrategiaEdras(o){}
+let relatorioConfiabilidadeChamado = null;
+function carregarRelatorioConfiabilidade(empresaId, clienteId){ relatorioConfiabilidadeChamado = { empresaId, clienteId }; }
 global.fetch = async function(url, opts) {
   fetchChamado++; ultimaUrl = url;
   if (opts && opts.cache !== 'no-store') throw new Error('sem no-store');
@@ -692,14 +694,19 @@ __FUNCOES__
         && el('card-pessoa-fisica-360').style.display === 'block'
         && el('conteudo-pessoa-fisica-360').innerHTML.includes('Sem dados suficientes')
         && el('fichario-bar').style.display === 'none'
-        && paineis.every(p => p.style.display === 'none'),
+        && paineis.every(p => p.style.display === 'none')
+        && el('ficha-6').style.display === 'block'
+        && relatorioConfiabilidadeChamado
+        && relatorioConfiabilidadeChamado.clienteId === '9',
         'PF sem empresa abre 360 honesto com nome no titulo');
   // empresa sem dados: titulo dela, sem fichario demo
   await abrirInspecaoPorId('emp-teste');
   checa(ultimaUrl === '/api/admin/empresa-360/emp-teste'
         && tituloChamado && tituloChamado.nome === 'Empresa Teste Ltda'
         && el('fichario-bar').style.display === 'none'
-        && el('conteudo-pessoa-fisica-360').innerHTML.includes('Sem dados suficientes'),
+        && el('conteudo-pessoa-fisica-360').innerHTML.includes('Sem dados suficientes')
+        && el('ficha-6').style.display === 'block'
+        && relatorioConfiabilidadeChamado.empresaId === 'emp-teste',
         'empresa sem dados nao mostra fichario de demonstracao');
   console.log('\n' + falhas.length + ' falha(s) JS');
   process.exit(falhas.length ? 1 : 0);
@@ -712,6 +719,7 @@ funcoes = "\n".join(
         "mostrarAvisoInspecao", "repetirInspecao", "mostrarErroInspecao",
         "buscarInspecao", "erroInspecaoDeStatus", "prepararTelaInspecao",
         "esconderFichariosInspecao", "mostrarFichariosInspecao",
+        "mostrarSomenteRelatorioInspecao",
         "linhaResumoInspecao", "valorBRLouSemDados",
         "abrirInspecaoPorId", "abrirInspecaoPessoaFisicaPorId",
         "inspecionarPessoaFisicaComoAdmin",

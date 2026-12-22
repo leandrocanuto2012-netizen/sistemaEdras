@@ -105,6 +105,15 @@
       </div>
     </div>
 
+    <div class="card" id="card-confiabilidade-adm" style="border-color:#d4af37;">
+      <h2 style="margin-top:0;">Confiabilidade do relatório 360° — validações aguardando seu OK</h2>
+      <p style="color:var(--muted); margin-top:0;">Prata e Ouro só valem depois da sua validação. Analise as fontes apresentadas e o termo LGPD aceito; aprove para efetivar o nível ou recuse com motivo para o cliente corrigir. Antes do OK, o relatório mostra o nível efetivo anterior.</p>
+      <p id="erro-confiabilidade" style="display:none; color:#b91c1c;"></p>
+      <p id="ok-confiabilidade" style="display:none; color:#15803d;"></p>
+      <button type="button" onclick="carregarFilaConfiabilidade()" style="background:#fff; color:var(--text); border:1px solid var(--border);">Atualizar fila</button>
+      <div id="box-fila-confiabilidade" style="margin-top:12px;"><p style="color:var(--muted);">Carregando validações…</p></div>
+    </div>
+
     <div class="card">
       <h2 style="margin-top:0;">Consultoria — Cadastro, Sucessão & Planejamento Fiscal</h2>
       <p style="color:var(--muted); margin-top:0;">Áreas do administrador: cadastro completo do cliente, cliente sem conta (prospecção de crédito, sem login), mapa de oportunidades, sucessão patrimonial e planejamento fiscal. Os leads do site público entram pelo Cadastro do Cliente.</p>
@@ -392,7 +401,8 @@
       const rotulos = { BRONZE: 'Bronze', PRATA: 'Prata', OURO: 'Ouro' };
       const n = String(nivel || 'BRONZE').toUpperCase();
       const cor = cores[n] || cores.BRONZE;
-      return `<span style="display:inline-block; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:700; border:1px solid ${cor}; color:${cor};">● ${rotulos[n] || 'Bronze'}</span>`;
+      const medalhas = { BRONZE: '🥉', PRATA: '🥈', OURO: '🥇' };
+      return `<span style="display:inline-block; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:700; border:1px solid ${cor}; color:${cor};">${medalhas[n] || '🥉'} ${rotulos[n] || 'Bronze'}</span>`;
     }
 
     // Console unico: carteira/radar e parceiros moram aqui
@@ -448,6 +458,78 @@
         });
       } finally {
         if (timer) clearTimeout(timer);
+      }
+    }
+
+
+    // Confiabilidade do relatorio 360: fila de validacao Prata/Ouro.
+    function escConf(v) {
+      return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    async function carregarFilaConfiabilidade() {
+      const box = document.getElementById('box-fila-confiabilidade');
+      const erroEl = document.getElementById('erro-confiabilidade');
+      if (!box) return;
+      erroEl.style.display = 'none';
+      try {
+        const r = await apiFetch('/api/admin/confiabilidade/fila');
+        const d = await r.json().catch(() => ({}));
+        if (r.status === 401 || r.status === 403) throw new Error('Acesso restrito ao administrador. Entre como ADM em /entrar.');
+        if (!r.ok) throw new Error(d.erro || 'Não foi possível carregar a fila.');
+        const fila = d.fila || [];
+        if (!fila.length) {
+          box.innerHTML = '<p style="color:var(--muted);">Nenhuma elevação de confiabilidade aguardando validação.</p>';
+          return;
+        }
+        box.innerHTML = fila.map(e => {
+          const itens = (e.itens || []).map(i =>
+            `<li><strong>${escConf(i.rotulo)}:</strong> ${escConf(i.estado_rotulo)}${i.fonte ? ' — ' + escConf(i.fonte) : ''}${i.detalhe ? ' (' + escConf(i.detalhe) + ')' : ''}</li>`).join('');
+          return `<div style="border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:12px;">
+            <div style="display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+              <strong>${escConf(e.nome || 'Cliente')} (${escConf(e.tipo_pessoa || '')}${e.documento_mascarado ? ' · ' + escConf(e.documento_mascarado) : ''})</strong>
+              <span>${seloNivel(e.nivel_atual)} → ${seloNivel(e.nivel_pretendido)}</span>
+            </div>
+            <p style="color:var(--muted); font-size:13px;">Termo LGPD ${escConf(e.termo_versao || '')} aceito por ${escConf(e.aceito_por || '')} · protocolo ${escConf(e.protocolo || '')}</p>
+            <ul style="font-size:13px; margin:8px 0;">${itens}</ul>
+            <label style="font-size:13px;">Motivo (obrigatório só para recusar)
+              <input id="conf-motivo-${Number(e.id)}" type="text" placeholder="O que falta corrigir/comprovar" />
+            </label>
+            <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
+              <button type="button" onclick="decidirConfiabilidade(${Number(e.id)}, 'aprovar')">Dar OK — validar ${escConf(e.nivel_pretendido)}</button>
+              <button type="button" onclick="decidirConfiabilidade(${Number(e.id)}, 'recusar')" style="background:#fff; color:#b91c1c; border:1px solid #fca5a5;">Recusar com motivo</button>
+            </div>
+          </div>`;
+        }).join('');
+      } catch (e) {
+        box.innerHTML = '';
+        erroEl.textContent = e.message;
+        erroEl.style.display = 'block';
+      }
+    }
+    async function decidirConfiabilidade(id, decisao) {
+      const erroEl = document.getElementById('erro-confiabilidade');
+      const okEl = document.getElementById('ok-confiabilidade');
+      const motivoEl = document.getElementById('conf-motivo-' + id);
+      const motivo = motivoEl ? motivoEl.value.trim() : '';
+      erroEl.style.display = 'none'; okEl.style.display = 'none';
+      if (decisao === 'recusar' && !motivo) {
+        erroEl.textContent = 'Informe o motivo da recusa para o cliente saber o que corrigir.';
+        erroEl.style.display = 'block';
+        return;
+      }
+      try {
+        const r = await apiFetch(`/api/admin/confiabilidade/elevacoes/${id}/decisao`, {
+          method: 'POST', body: JSON.stringify({ decisao, motivo })
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.erro || 'Não foi possível registrar a decisão.');
+        okEl.textContent = d.mensagem || 'Decisão registrada.';
+        okEl.style.display = 'block';
+        await carregarFilaConfiabilidade();
+        if (typeof carregarCarteira === 'function') carregarCarteira();
+      } catch (e) {
+        erroEl.textContent = e.message;
+        erroEl.style.display = 'block';
       }
     }
 
@@ -1854,6 +1936,7 @@
     document.getElementById('mov-data').value = hojeSaoPaulo();
     atualizarTopoSessaoAdm();
     atualizarSeloEcossistema();
+    carregarFilaConfiabilidade();
     carregarCarteira();
     carregarParceirosAdm();
     carregarRecuperacao();

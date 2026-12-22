@@ -353,6 +353,37 @@ class DiagnosticoEngine:
                 nivel_confianca = calcular_nivel_confianca(
                     cur, self.empresa_id, self.data_inicio, self.data_fim
                 )
+                # Selo = nível EFETIVO validado (termo LGPD da elevação
+                # + OK do ADM). O calculado pelas fontes vai junto,
+                # sem virar selo falso antes da validação.
+                from services.confiabilidade_relatorio import (
+                    status_confiabilidade, status_publico)
+                _conf = status_confiabilidade(
+                    cur, "EMPRESA", str(self.empresa_id),
+                    empresa_id=str(self.empresa_id))
+                _pub = status_publico(_conf)
+                nivel_confianca = {
+                    **nivel_confianca,
+                    "nivel": _pub["nivel_efetivo"],
+                    "rotulo": _pub["rotulo"],
+                    "cor": _pub["cor"],
+                    "medalha": _pub["medalha"],
+                    "nivel_efetivo": _pub["nivel_efetivo"],
+                    "nivel_calculado": _pub["nivel_calculado"],
+                    "situacao": _pub["situacao"],
+                    "aguardando_validacao":
+                        _pub["aguardando_validacao"],
+                    "termo_pendente": _pub["termo_pendente"],
+                    "itens": _pub["itens"],
+                    "criterio": _pub["criterio"],
+                    "o_que_falta": _pub["o_que_falta"],
+                    "validado_por": _pub["validado_por"],
+                    "validado_em": _pub["validado_em"],
+                    "protocolo_termo": _pub["protocolo_termo"],
+                    "pendente": _pub["pendente"],
+                    "ultima_decisao": _pub["ultima_decisao"],
+                    "termo": _pub["termo"],
+                }
             except Exception:
                 nivel_confianca = {
                     "nivel": "BRONZE",

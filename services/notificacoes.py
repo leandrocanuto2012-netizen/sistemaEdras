@@ -40,7 +40,7 @@ from psycopg.rows import dict_row
 
 EVENTOS_CLIENTE = ("assinatura_vencendo", "assinatura_vencida",
                    "diagnostico_pronto")
-EVENTOS_ADMIN = EVENTOS_CLIENTE + ("novo_lead",)
+EVENTOS_ADMIN = EVENTOS_CLIENTE + ("novo_lead", "confiabilidade_validacao")
 EVENTOS_TODOS = EVENTOS_ADMIN
 CANAIS = ("email", "whatsapp")
 ROLES_ADM = {"ADMIN", "SUPERADMIN", "CONSULTOR"}
@@ -50,6 +50,7 @@ ROTULOS_EVENTO = {
     "assinatura_vencida": "Assinatura vencida",
     "diagnostico_pronto": "Diagnóstico pronto",
     "novo_lead": "Novo lead (administrador)",
+    "confiabilidade_validacao": "Confiabilidade aguardando validação (administrador)",
 }
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
@@ -441,12 +442,11 @@ def notificar_empresa(empresa_id, evento, titulo, mensagem, dedup_chave):
         return []
 
 
-def notificar_admins_novo_lead(lead_id, nome, empresa, origem):
-    """Avisa admins que optaram por novo_lead. Best-effort."""
-    titulo = "EDRAS 360° — novo lead"
-    mensagem = (f"Novo lead ({origem}): {nome or 'sem nome'}"
-                + (f" — {empresa}" if empresa else "")
-                + ". Veja em Cadastro do Cliente no painel.")
+def notificar_admins(evento, titulo, mensagem, dedup_chave):
+    """Avisa admins que optaram pelo evento. Best-effort; sem opt-in ou
+    sem canal configurado, nada é fingido — a fila no console é o aviso."""
+    if evento not in EVENTOS_ADMIN or evento in EVENTOS_CLIENTE:
+        return []
     try:
         with get_db() as conn, conn.cursor() as cur:
             garantir_tabelas(cur)
@@ -458,12 +458,35 @@ def notificar_admins_novo_lead(lead_id, nome, empresa, origem):
             resultados = []
             for row in cur.fetchall():
                 resultados += _despachar_para_pref(
-                    cur, row, "novo_lead", titulo, mensagem,
-                    f"novo_lead:{lead_id}")
+                    cur, row, evento, titulo, mensagem, dedup_chave)
             conn.commit()
             return resultados
     except Exception:
         return []
+
+
+def notificar_admins_novo_lead(lead_id, nome, empresa, origem):
+    """Avisa admins que optaram por novo_lead. Best-effort."""
+    titulo = "EDRAS 360° — novo lead"
+    mensagem = (f"Novo lead ({origem}): {nome or 'sem nome'}"
+                + (f" — {empresa}" if empresa else "")
+                + ". Veja em Cadastro do Cliente no painel.")
+    return notificar_admins(
+        "novo_lead", titulo, mensagem, f"novo_lead:{lead_id}")
+
+
+def notificar_admins_confiabilidade(elevacao_id, nome, nivel_atual,
+                                    nivel_pretendido):
+    """Avisa o administrador que há nível Prata/Ouro para validar."""
+    titulo = "EDRAS 360° — confiabilidade aguardando validação"
+    mensagem = (
+        f"{nome or 'Cliente'} pediu elevação de confiabilidade "
+        f"{nivel_atual} → {nivel_pretendido}. Analise as fontes e dê "
+        "o OK (ou recuse com motivo) no Console ADM, card "
+        "Confiabilidade do relatório 360°.")
+    return notificar_admins(
+        "confiabilidade_validacao", titulo, mensagem,
+        f"confiabilidade_validacao:{elevacao_id}")
 
 
 def avaliar_assinatura(assinatura, hoje=None):

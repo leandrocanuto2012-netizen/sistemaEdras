@@ -792,6 +792,15 @@ except Exception as e:
     app.logger.error(f"Falha ao registrar routes_lgpd: {e}")
 
 try:
+    # Confiabilidade do relatório 360 (Bronze/Prata/Ouro): nível
+    # calculado pelas fontes só vira efetivo após termo LGPD novo da
+    # elevação + validação do administrador no Console ADM.
+    from routes.routes_confiabilidade import confiabilidade_bp
+    app.register_blueprint(confiabilidade_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_confiabilidade: {e}")
+
+try:
     # Configurações da LcAdvisory (CNPJ e links): o admin preenche no
     # painel e o sistema salva; o site e o contrato leem em público.
     from routes.routes_configuracoes import configuracoes_bp

@@ -145,6 +145,7 @@ function mostrarCadastroEmpresa(v){}
 function carregarStatusLgpd(){}
 function abrirFichario(n){}
 function recalcularEstrategiaEdras(o){}
+function carregarRelatorioConfiabilidade(empresaId, clienteId){}
 global.fetch = async function(url){ fetchChamado++; global.__ultimaUrl = url; return respostaCarteira; };
 
 __FUNCOES_INDEX__

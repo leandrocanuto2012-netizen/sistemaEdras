@@ -852,6 +852,15 @@ def status_sessao():
             if ctx["empresa_id"]:
                 try:
                     nivel_confianca = calcular_nivel_confianca(cur, ctx["empresa_id"])
+                    # Selo = efetivo validado; calculado vai junto.
+                    from services.confiabilidade_relatorio import (
+                        nivel_efetivo_leve)
+                    _leve = nivel_efetivo_leve(cur, ctx["empresa_id"])
+                    nivel_confianca = {
+                        **nivel_confianca,
+                        "nivel_calculado": nivel_confianca.get("nivel"),
+                        **_leve,
+                    }
                 except Exception:
                     nivel_confianca = None
     except Exception as e:
