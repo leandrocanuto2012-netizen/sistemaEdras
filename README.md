@@ -4,13 +4,21 @@ Plataforma SaaS multiempresa da **LcAdvisory** de **defesa de crédito e avalia�
 
 **Site público:** https://sistemaedras.onrender.com/ — **Deploy:** Render, a partir da branch `main` — **Banco:** Supabase/PostgreSQL
 
+## Índice
+
+- [Grupo LcAdvisory](#grupo-lcadvisory) · [Estado em 2026-12-22](#estado-em-2026-12-22) · [O que o EDRAS 360° faz](#o-que-o-edras-360-faz) · [Stack](#stack) · [Rotas](#rotas)
+- [Assinatura e planos](#assinatura-e-planos) · [Bot de WhatsApp](#bot-de-whatsapp-operacional) · [Notificações](#notificações-e-mail-e-celularwhatsapp) · [Idiomas](#idiomas-pt--en--es)
+- [Console ADM único e radar](#console-adm-único-e-radar-de-empresas-e-pessoas-físicas) · [Ponte autorizada LcA-ERP](#ponte-autorizada-lca-erp--edras-360) · [Operação por voz](#operação-por-voz) · [Conector para IAs](#conector-para-ias-e-ferramentas)
+- [Relatório 360° e confiabilidade Bronze/Prata/Ouro](#relatório-360-e-confiabilidade--bronze--prata--ouro) · [PWA](#aplicativo-instalável-no-celular-pwa) · [Estrutura do repositório](#estrutura-do-repositório)
+- [Como rodar localmente](#como-rodar-localmente) · [Testes](#testes) · [Variáveis de ambiente](#variáveis-de-ambiente) · [Deploy no Render](#deploy-no-render) · [LGPD e contrato](#lgpd-e-contrato-de-adesão) · [Segurança](#segurança--25-mecanismos) · [Parceiros](#parceiros-pay-e-investimentos--corretores)
+
 ## Grupo LcAdvisory
 
 O EDRAS 360° é um produto original da **LcAdvisory**. Conheça também o **[LcA-ERP](https://assados.onrender.com/criar-conta.html)**, o ERP multinegócio do Grupo LcAdvisory: PDV/caixa, financeiro, estoque, RH e folha de pagamento, loja online e atendimento — várias empresas no mesmo sistema, cada uma isolada. EDRAS 360° e LcA-ERP são produtos irmãos e se complementam — o EDRAS 360° cuida da visão estratégica e do crédito da empresa; o LcA-ERP, da operação do dia a dia.
 
 **Projeto piloto e ecossistema LcAdvisory:** o LcA-ERP nasceu e foi validado dentro de uma operação real — o **Assados Nobre**, projeto piloto do sistema, onde as regras de caixa, estoque, pedidos, equipe e financeiro foram testadas vendendo de verdade. O EDRAS 360° e o LcA-ERP foram feitos para trabalhar juntos: o ERP organiza a operação (validado no projeto piloto Assados Nobre) e o EDRAS transforma essa operação organizada em confiança de crédito. O EDRAS 360° é defesa de crédito e avaliação de clientes além do bureau: reúne os dados conectados e entrega um relatório 360 com nível de confiança **Bronze, Prata ou Ouro**, para a empresa vender a prazo e o banco decidir com mais segurança. Pela ponte entre os dois, o resumo financeiro, de estoque, vendas e clientes da empresa — só com autorização dela — alimenta a avaliação de crédito.
 
-## Estado em 2026-12-21
+## Estado em 2026-12-22
 
 Estado atual do EDRAS 360° (substitui qualquer estado anterior descrito neste README; o restante do documento é a referência técnica vigente):
 
@@ -29,10 +37,23 @@ Estado atual do EDRAS 360° (substitui qualquer estado anterior descrito neste R
 - **Parceiros Pay e Investimentos/Corretores com LGPD** — carteira só de clientes que permitiram ofertas, liberação com senha do administrador, minimização de dados no servidor por tipo de parceiro e revogação do consentimento travando o acesso na hora (detalhes na seção própria abaixo).
 - **Sem preços** — nenhum valor é exibido nas superfícies públicas do EDRAS 360°; condições são definidas com a equipe, sem tabela pública.
 
+**Fechamento de 2026-12-22 (provado logado em produção):**
+
+- **Console ADM único** — `/static/admin.html` é o único console do administrador; a visão ADM duplicada que existia dentro do painel foi removida e radar, KPIs, Abrir 360° e Parceiros Pay/Investimentos vivem só nele. Conferido logado: Cadastro volta à mesma tela e o topo mostra o ADM logado.
+- **Radar de empresas e pessoas físicas** — empresas e PF no mesmo radar, documento mascarado, **Abrir 360°** na mesma aba (sem pop-up), buscando só quem foi clicado, com timeout e erro claro com **Tentar de novo**/**Voltar ao Console ADM**; lista leve sem diagnóstico pesado de todas as empresas, KPI de empresas cadastradas separado de conectadas à ponte e de pessoas físicas, e falha de uma empresa não esconde as outras nem inventa valor. O nome no radar abre o mesmo 360° do botão.
+- **Limpeza do EDRAS executada** — card de limpeza só do master (frase de confirmação + senha + inventário conferido; se o banco mudar depois da conferência, recusa e nada apaga), executada pelo dono em 2026-12-22 e conferida logada: restaram só as empresas reais e de exemplo combinadas, os clientes/leads reais e nenhum diagnóstico de teste; inventário limpo, sem nada pendente para apagar.
+- **Relatório 360° com confiabilidade Bronze/Prata/Ouro** — relatório final completo com rating estimado, capacidade de pagamento, sucessão patrimonial, planejamento financeiro e fiscal, meta profissional e gráficos das contas reais; última página “Itens levados em consideração para a confiabilidade do relatório” e, abaixo do rating e na última página, “Itens levados em consideração para a análise de rating” — sem item/dado, escreve que não tem/sem dados, sem inventar rating. Prata/Ouro calculados só viram nível efetivo depois de **termo LGPD novo da elevação** aceito pelo cliente e **validação do administrador** no Console ADM (fila de validações; recusa exige motivo e mantém o nível anterior). Marca d'água com o carimbo de autenticidade sem fundo branco, moldura/cabeçalho e medalha do nível no topo; impressão com fonte menor, tudo dentro das margens, quebra de página limpa e opção **Compacto/Normal/Grande**. Detalhes na seção própria abaixo.
+- **Relatórios exemplos e comunicado de primeiro acesso** — menu **Relatórios exemplos** para administrador e usuário, com três relatórios completos fictícios marcados como exemplo (Ouro, Prata e Bronze), abrindo na tela com opção de imprimir, sem misturar com dado real. No primeiro acesso, comunicado explica o que é o EDRAS, para que serve e o significado de Bronze/Prata/Ouro; fechou, não aparece mais para aquele usuário (pode rever em Relatórios exemplos).
+- **Cache e carregamento honestos** — botão **Limpar cache e atualizar** no console e no painel (apaga só o cache local do site, sem deslogar), API/HTML sem cache velho, relatório real nascendo neutro no carregamento (“Carregando…/sem dados”, nenhum valor de modelo nem por um instante) e atualizar a carteira sem apagar a lista boa anterior em erro/timeout.
+- **Cadastro PF/PJ finalizando** — pessoa física com CPF e pessoa jurídica com CNPJ completam cadastro → contrato → assinatura → conta com trial; documento/e-mail já cadastrado assina e grava protocolo sem duplicar conta, mostrando o motivo; CPF/CNPJ validado já no passo do documento.
+- **Ponte com o LcA-ERP conferida** — visão de grupos e base de conhecimento do bot abriram no admin do EDRAS em 2026-12-22, sem erro de segredo; empresa sem autorização continua sem compartilhar nada (ver seção da ponte).
+
 **Pendências honestas:**
 
-- **Teste do Leandro no Console ADM/master** — conferir logado como master a visão de todas as empresas e o EDRAS embutido no dashboard do ERP; publicado e testado por script, o teste dele é que fecha.
-- **Limpeza de dados de teste** — lead de teste excluído em 2026-12-19; empresas de teste antigas do EDRAS aguardam via de exclusão na tela (hoje o console só abre o 360°), sem apagar nada real ou ambíguo.
+- **Pix/oferta antecipada por último** — o prazo da Compra Antecipada para os 100 primeiros venceu em 2026-12-18 e a cobrança Pix ainda não foi provada ponta a ponta; encerrar, prorrogar testando o Pix antes ou confirmar a resolução é decisão do dono. Enquanto isso, nenhum valor público é prometido (ver “Assinatura e planos”).
+- **WhatsApp/Meta por último** — bot publicado, falta a parte da Meta na conta da LcAdvisory (app, número, token, webhook e template aprovado); enquanto isso o webhook responde 503 aguardando credenciais, comportamento esperado.
+- **Contrato de adesão** — preencher CNPJ, endereço e cidade do foro da LcAdvisory e revisão jurídica da minuta antes de valer como contrato final.
+- **Conferência visual da impressão** — ajuste de impressão publicado e testado por script; a conferência do dono na prévia de impressão/PDF fecha o item.
 - **Instagram oficial pendente** — o perfil oficial ainda não está gravado nem aparece no site; entra quando o link oficial for confirmado.
 - **Certificado A1 e transmissão SEFAZ são do LcA-ERP e ficam para depois** — emissão de nota é função do ERP; o EDRAS não emite nota fiscal.
 
@@ -82,6 +103,13 @@ Estado atual do EDRAS 360° (substitui qualquer estado anterior descrito neste R
 | `GET /api/conector-ia/meu-acesso` · `GET /api/conector-ia/usuarios` · `POST /api/conector-ia/usuarios/<id>/liberacao` · `POST /api/conector-ia/usuarios/<id>/liberacao/revogar` | Acesso por funcionário: responsável/admin libera cada usuário (gerar/usar/ler/revogar um/todos/webhooks + teto de escopos); sem liberação = 403; revogar o usuário corta na hora e revoga as chaves e webhooks dele |
 | `POST/GET /api/conector-ia/webhooks` · `POST /api/conector-ia/webhooks/<id>/revogar` · `POST /api/conector-ia/webhooks/revogar-todos` · `POST /api/conector-ia/webhooks/<id>/teste` · `GET /api/conector-ia/webhooks/<id>/entregas` | Webhooks de saída assinados (HMAC-SHA256): cadastrar URL HTTPS pública (segredo mostrado uma vez, só hash no banco), listar com URL mascarada, revogar um/todos cancelando pendentes, teste e estado das entregas |
 | `/notificacoes` | Tela de configuração de notificações (cliente e admin; APIs em `/api/notificacoes/*`, exigem login) |
+| `/static/admin.html` | **Console ADM único** do administrador (radar, limpeza, confiabilidade, exemplos, parceiros, ponte) |
+| `GET /api/admin/empresa-360/<id>` · `GET /api/admin/pessoa-fisica-360/<id>` | 360° só de quem foi clicado no radar (admin, mesma aba, sem pop-up) |
+| `GET /api/confiabilidade/status` · `GET /api/confiabilidade/relatorio` · `GET /api/confiabilidade/exemplos` | Nível de confiabilidade, relatório 360° e relatórios exemplos fictícios (exigem login; parceiro recebe 403 nos exemplos) |
+| `POST /api/confiabilidade/elevacao` | Aceite do termo LGPD da elevação de nível pelo próprio cliente |
+| `GET /api/admin/confiabilidade/fila` · `POST /api/admin/confiabilidade/elevacoes/<id>/decisao` | Fila de validações Prata/Ouro e decisão do administrador (aprovar/recusar com motivo) |
+| `GET /api/comunicado/primeiro-acesso` · `POST /api/comunicado/primeiro-acesso/fechar` | Comunicado de boas-vindas do primeiro acesso (fechou, não volta para aquele usuário) |
+| `GET /api/admin/limpeza-edras/inventario` · `POST /api/admin/limpeza-edras/executar` | Limpeza de dados de teste, só master, com frase, senha e inventário conferido |
 
 Os endpoints públicos (`/api/public/*`) não exigem login. O envio público **nunca cria cliente direto**: vira lead com status `NOVO` e só o administrador revisa e converte.
 
@@ -91,8 +119,8 @@ Os endpoints públicos (`/api/public/*`) não exigem login. O envio público **n
 
 | Plano | Condição | Como funciona |
 | --- | --- | --- |
-| **EDRAS 360° (mensal)** | 6 meses grátis, depois plano a definir com a equipe | No cadastro, o cliente autoriza o **Pix Automático** (CPF + consentimento). A cobrança só começa após o trial e só quando o provedor de pagamento estiver configurado. |
-| **Compra Antecipada** | Plano a definir com a equipe, pagamento único via Pix | 12 meses isento de mensalidade. Válido **somente para os 100 primeiros assinantes** (contador em `GET /api/saas/planos` → `planos.ANTECIPADO.vagas_restantes`). Após os 12 meses, passa para o plano mensal a definir com a equipe, salvo cancelamento. |
+| **EDRAS 360° (mensal)** | 6 meses grátis, depois plano a definir com a equipe | O campo de autorizar o **Pix Automático** saiu das telas por enquanto (cadastro novo nasce com Pix pendente; a autorização pode ser registrada depois pela ativação existente). A cobrança só começa após o trial e só quando o provedor de pagamento estiver configurado e provado. |
+| **Compra Antecipada** | Plano a definir com a equipe, pagamento único via Pix | 12 meses isento de mensalidade, pensado para os **100 primeiros assinantes** (contador em `GET /api/saas/planos` → `planos.ANTECIPADO.vagas_restantes`). O prazo dessa oferta venceu em 2026-12-18 e a decisão de encerrar ou prorrogar (testando o Pix antes) está pendente com o dono — não trate a oferta como vigente sem essa confirmação. Após os 12 meses, passa para o plano mensal a definir com a equipe, salvo cancelamento. |
 
 - Catálogo em `services/saas.py:CATALOGO_PLANOS` (EDRAS360 e ANTECIPADO).
 - Endpoints SaaS (`routes/routes_saas.py`): `GET /api/saas/planos`, `POST /api/saas/registro` (aceita `"plano": "EDRAS360" | "ANTECIPADO"`), `POST /api/saas/login`, `POST /api/saas/logout`, `GET /api/saas/sessao`, `POST /api/saas/alterar-senha`, ativação do Pix Automático, pagamento Pix da Compra Antecipada e o webhook do provedor de pagamento (assinatura HMAC verificada com `PAGAMENTO_WEBHOOK_SECRET`; pagamento aprovado de `ANTECIPADO:<id>` ativa 12 meses).
@@ -132,6 +160,12 @@ No console do administrador, o card **"Visitas às páginas públicas"** mostra 
 Primeiro card do console do administrador (`/static/admin.html`): visão única dos dois sistemas, leitura em `GET /api/admin/ecossistema` (`routes/routes_admin_geral.py`), **só ADMIN/SUPERADMIN/CONSULTOR** (sem login 401, cliente/usuário comum 403, checado no servidor). Mostra empresas e clientes da consultoria cadastrados, leads (total e por status NOVO/CONTATADO/CONVERTIDO/DESCARTADO), diagnósticos gerados (total registrado e últimos com empresa/data/score), estado da ponte LcA-ERP por empresa vinculada — ligada/desligada confirmada servidor a servidor com o segredo da ponte, fail-closed como o selo, sem vínculo = "sem vínculo" sem chamar o ERP —, último diagnóstico/score por empresa e as visitas públicas agregadas (hoje/30 dias, reaproveitando o contador e o card detalhado abaixo). Textos novos em PT/EN/ES, `notranslate` mantido. Sem SQL novo.
 
 **Diagnósticos gerados:** continuam montados na hora e o resumo/relatório nunca é gravado. Para a visão geral, guarda-se só o metadado mínimo {data/hora, fonte, código da empresa, nome, score} em `configuracoes_sistema` (chave `diagnosticos_gerados_v1`, últimos 500) quando o diagnóstico da ponte é gerado no console ou o cliente recalcula o 360° (dado de demonstração não entra). Score inválido/ausente vira "sem dados", nunca número inventado. **Score da ponte só aparece com a autorização (opt-in) ativa confirmada no LcA-ERP**; revogou ou a ponte desligou, o score some da visão (sem número velho) e só o total de registros continua contando. Teste: `python3 scripts/teste_admin_geral.py`.
+
+## Console ADM único e radar de empresas e pessoas físicas
+
+O administrador tem **um console só**: `/static/admin.html`. Não existe segunda tela de console — o botão **Console ADM** do painel, o Cadastro do Cliente e as demais telas apontam todos para ele, e o ADM logado em `/entrar` é levado a ele. Nele ficam, em cards padronizados: Administrador Geral/Ecossistema, **Limpeza do EDRAS** (só master), **Confiabilidade do relatório 360°** (fila de validações aguardando o OK do dono), **Consultoria** (cadastro, carteira, cliente sem conta, mapa de oportunidades, sucessão e planejamento fiscal), **Relatórios exemplos** (Ouro/Prata/Bronze fictícios e rever comunicado), Visitas às páginas públicas, **Carteira de Empresas e Pessoas Físicas & Radar de Grandes Oportunidades**, Parceiros Pay/Investimentos, Ponte LcA-ERP, movimentações, base de conhecimento do bot, grupos, recuperação de senha e Dados da LcAdvisory. No topo, o botão **Limpar cache e atualizar** apaga só o cache local do site e recarrega sem deslogar.
+
+**Radar:** empresas e pessoas físicas na mesma lista, com documento mascarado e KPIs separados (empresas cadastradas × conectadas à ponte × pessoas físicas). A lista é leve — não roda o diagnóstico pesado de todas as empresas para abrir — e o estado é honesto: carregando, erro com **Tentar de novo** (sem apagar a lista boa anterior) ou vazio real, nunca KPI zero falso. **Abrir 360°** (botão ou nome) abre a empresa ou a pessoa **na mesma aba, sem pop-up**, buscando só quem foi clicado (`GET /api/admin/empresa-360/<id>` ou `GET /api/admin/pessoa-fisica-360/<id>`), com o nome dela no título enquanto estiver dentro e **Voltar ao Console ADM** limpando a visão. Falha de diagnóstico de uma empresa vira linha “sem dados” sem esconder as outras.
 
 ## Ponte autorizada LcA-ERP → EDRAS 360°
 
@@ -244,18 +278,24 @@ No login (`/api/login` e `/api/saas/login`), senha correta de quem ativou **não
 
 O administrador da empresa pode **exigir** a verificação em 2 etapas dos usuários/funcionários, com prazo (0–90 dias) e aviso: antes do prazo é aviso ao entrar; vencido, quem não ativou entra em sessão restrita à tela de ativação (conduz a ativar, sem trancar fora). O segredo do autenticador fica cifrado no banco (chave de `DOIS_FATORES_CHAVE_CIFRA` quando definida, senão da `SECRET_KEY`); auditoria de ativar/desativar/falhas/recuperação/exigência em tabelas próprias criadas sozinhas no primeiro uso (`sql/13-dois-fatores.sql` tem o mesmo DDL). Detalhes em `docs/DOIS_FATORES.md`; teste local `python3 scripts/teste_dois_fatores.py`.
 
-## Nível de Confiança — Bronze / Prata / Ouro
+## Relatório 360° e confiabilidade — Bronze / Prata / Ouro
 
-O nível mede o quanto o cliente está conectado ao EDRAS 360° — calculado a partir dos dados, nunca escolhido manualmente (regras em `services/nivel_confianca.py`):
+O relatório final do cliente é completo: rating estimado, capacidade de pagamento, sucessão patrimonial, estimativa de lucro, gráficos das contas, planejamento financeiro existente, planejamento fiscal calculado, meta profissional e as demais seções reais da empresa/pessoa — com o **nome de quem está dentro no título**, moldura/cabeçalho, **medalha do nível de confiabilidade no topo** e marca d'água atrás com o carimbo de autenticidade da LcAdvisory (selo circular, sem fundo branco, sem cobrir o texto). Na última página, **“Itens levados em consideração para a confiabilidade do relatório”** explica nível, critério, itens considerados/não considerados, validação e protocolo; logo abaixo do rating estimado e também na última página, **“Itens levados em consideração para a análise de rating”**. Quando não há item/dado, o relatório escreve que não tem/sem dados suficientes — **rating, lucro, capacidade e gráfico nunca são inventados**, e o relatório real nasce neutro no carregamento, sem valor de modelo nem por um instante.
+
+O nível mede o quanto o cliente comprovou, calculado das fontes reais (regras em `services/confiabilidade_relatorio.py` e `services/nivel_confianca.py`), nunca escolhido manualmente:
 
 | Nível | O que significa |
 | --- | --- |
-| **Bronze** | Cliente cadastrou pouco ou nada — nenhum dado conectado. |
-| **Prata** | Open Finance conectado em alguns bancos. |
-| **Ouro** | Open Finance + Imposto de Renda + corretoras + relatórios da empresa — visão completa. |
+| **Bronze** | Relatório simples, sem conexões comprovadas — a confirmar. É o nível de quem cadastrou pouco ou nada, e o nível efetivo de todo mundo até validar uma elevação. |
+| **Prata** | Fontes parciais comprovadas, como extrato bancário conectado/comprovado ou investimentos comprovados. |
+| **Ouro** | Comprovações completas: extrato bancário, Imposto de Renda, investimentos, relatórios/planejamento conectados e patrimônio comprovado (imóvel ou veículo); recebíveis comprovados entram detalhados quando existirem. No Ouro validado, cópias dos documentos anexados vão dentro do relatório. |
 
-- Sinais reais do Supabase: `open_finance_contas` (instituições distintas), documento `IRPF` em `cliente_documentos`, investimentos com instituição em `cliente_investimentos`, lançamentos em `lancamentos_contabeis` no período. Sem dados, é Bronze — nada é inventado.
-- Onde aparece: relatório 360 do cliente (`GET /api/consultoria/resumo-360` → `nivel_confianca`, selo na Visão Geral e no relatório final baixável), carteira do ADM (`GET /api/admin/carteira-360` → `nivel_confianca` por empresa) e portal do cliente (`GET /api/saas/sessao` → `nivel_confianca`).
+**Elevação só vale com termo LGPD novo + validação do dono.** Quando as fontes sobem o nível calculado, o cliente precisa aceitar um **termo LGPD novo autorizando a consulta dos dados por terceiros** naquela elevação (mesmo já tendo autorizado antes; aceite registrado com data/hora, versão e protocolo) e a elevação entra na **fila de validações do Console ADM**: Prata/Ouro só viram nível efetivo depois do OK do administrador; antes disso o relatório mostra o nível efetivo anterior com a pendência, sem selo falso. Recusa exige motivo, mantém o nível anterior e mostra o que corrigir. Quem antes aparecia Prata/Ouro automaticamente fica **Bronze efetivo** até termo + validação. Consentimento de diagnóstico não autoriza oferta/consulta fora do termo da elevação.
+
+- **Relatórios exemplos:** menu **Relatórios exemplos** para administrador e usuário/cliente, com três relatórios completos **fictícios** marcados como exemplo (Ouro, Prata e Bronze), no mesmo padrão do relatório real, abrindo na tela com opção de imprimir e voltar ao relatório real. Só demonstração: o endpoint (`GET /api/confiabilidade/exemplos`) não lê nem grava banco, não mistura com dado real e parceiro recebe 403.
+- **Comunicado de primeiro acesso:** no primeiro acesso do usuário/cliente, abre o comunicado explicando o que é o EDRAS, para que serve, os benefícios e o significado de Bronze/Prata/Ouro, com botões **Entendi, fechar** e **Ver Relatórios exemplos**. O fechamento é registrado por usuário no servidor; fechou, não aparece de novo para aquele usuário. Pode rever em Relatórios exemplos → **Rever comunicado de boas-vindas**.
+- **Impressão:** fonte menor e legível, tudo dentro das margens da página, quebra de página limpa (título não separa do conteúdo, última página de confiabilidade inteira) e opção **Compacto / Normal / Grande** lembrada no aparelho, aplicada antes de imprimir/exportar. Nome, medalha e marca d'água acompanham as páginas sem cobrir o texto.
+- **Onde aparece:** relatório 360 do cliente, carteira/radar do ADM e portal do cliente, sempre com o nível **efetivo** (validado), nunca só o calculado.
 - **Consulta de parceiro (banco):** o cliente baixa o relatório e o encaminha ao banco com o seu **número da conta** — o identificador da conta dele no EDRAS (`empresa_id`, campo `numero_conta` do relatório). O banco parceiro consulta a posição em `GET /api/parceiro/cliente/<numero>` e recebe só o nível de confiança, o score e quais fontes estão conectadas — sem valores financeiros ou documentos. A consulta **exige chave de integração do parceiro** (`EDRAS_PARCEIRO_API_KEYS`, só por ambiente): sem chave ou com chave inválida responde 401, sem configuração responde 503, há teto de consultas por IP e **cada consulta é registrada em auditoria** (`parceiro_consultas_auditoria`) antes de entregar qualquer dado.
 
 ## Aplicativo instalável no celular (PWA)
@@ -294,7 +334,12 @@ O `app.py` fica na raiz e o Render sobe com gunicorn. Os módulos Python ficam e
 │   ├── routes_conector_ia.py # Conector para IAs/ferramentas (chave por empresa/usuário, liberação por funcionário, revogar um/todos, webhooks HMAC anti-SSRF com fila/retry, auditoria)
 │   ├── routes_whatsapp.py    # Bot de WhatsApp operacional (webhook e qualificação de lead)
 │   ├── routes_notificacoes.py # Configuração de notificações (tela e APIs, exigem login)
-│   ├── routes_admin_geral.py # Administrador Geral / Ecossistema (GET /api/admin/ecossistema, só admin)
+│   ├── routes_admin_geral.py # Administrador Geral / Ecossistema, radar, Abrir 360° e limpeza (só admin/master)
+│   ├── routes_confiabilidade.py # Relatório 360°, confiabilidade Bronze/Prata/Ouro, exemplos e comunicado
+│   ├── routes_lgpd.py        # Aceite LGPD e consentimento de ofertas (só a própria empresa registra/revoga)
+│   ├── routes_parceiros.py   # Parceiros Pay e Investimentos/Corretores com minimização LGPD
+│   ├── routes_ponte_erp.py   # Ponte autorizada com o LcA-ERP (diagnóstico, movimentações, selo, grupos, bot)
+│   ├── routes_visitas.py     # Contador privado de visitas às páginas públicas
 │   └── routes_dois_fatores.py # Verificação em 2 etapas (tela /seguranca, desafio no login, exigência)
 ├── models/                   # Modelos SQLAlchemy legados (só scripts de manutenção)
 │   └── models.py             # Empresa, Usuario, Plano, Assinatura (scripts/init_db e create_superadmin)
@@ -303,8 +348,13 @@ O `app.py` fica na raiz e o Render sobe com gunicorn. Os módulos Python ficam e
 │   ├── pix_automatico.py     # Pix Automático e pagamento Pix único via provedor de pagamento
 │   ├── validacao.py          # Validação estrita das superfícies públicas (tipos, documento, LGPD)
 │   ├── notificacoes.py       # Preferências, opt-in, envio e auditoria de notificações
+│   ├── confiabilidade_relatorio.py # Nível Bronze/Prata/Ouro, termo da elevação, fila de validação, exemplos
+│   ├── nivel_confianca.py    # Sinais reais do nível de confiança a partir das fontes conectadas
+│   ├── bootstrap_admin.py    # Bootstrap do administrador por variáveis de ambiente (sem senha padrão)
+│   ├── login_seguranca.py    # Limite de tentativas e bloqueio temporário do login
+│   ├── reforma_tributaria.py # Normativa IBS/CBS e antiga (mesma tabela de categorias do LcA-ERP)
 │   └── dois_fatores.py       # Núcleo puro do 2FA: TOTP, cifra do segredo, recuperação, QR em SVG
-├── scripts/                  # Scripts de manutenção (pacote; rodar a partir da raiz: python -m scripts.*)
+├── scripts/                  # Manutenção e testes (pacote; testes: python3 scripts/teste_*.py, ver “Testes”)
 │   ├── seed_cerebro_edras.py # Seed do "cérebro" EDRAS
 │   ├── init_db.py            # Criação inicial do banco
 │   └── create_superadmin.py  # Criação interativa do superadmin (pede nome, e-mail e senha)
@@ -339,6 +389,9 @@ O `app.py` fica na raiz e o Render sobe com gunicorn. Os módulos Python ficam e
 11. `sql/11-conector-ia.sql` — chaves, liberações, webhooks e auditoria do conector para IAs (também se criam sozinhos no primeiro uso).
 12. `sql/12-notificacoes.sql` — preferências e registros de notificações (também se criam sozinhos no primeiro uso).
 13. `sql/13-dois-fatores.sql` — verificação em 2 etapas: segredo cifrado, recuperação (hash), desafios, exigências e auditoria (também se criam sozinhos no primeiro uso).
+14. `sql/14-parceiro-consultas-auditoria.sql` — auditoria das consultas de parceiro pelo número da conta.
+15. `sql/15-reforma-tributaria.sql` — colunas da Reforma Tributária IBS/CBS (CNAE, regime e chave de normativa; o servidor também cria na hora).
+16. `sql/16-confiabilidade-relatorio.sql` — confiabilidade do relatório: elevações, termo LGPD da elevação, validação do administrador e comunicado de primeiro acesso.
 
 Várias tabelas também se criam sozinhas na primeira utilização (configurações, recuperação), tolerando a janela entre deploy e migração.
 
@@ -349,7 +402,9 @@ Várias tabelas também se criam sozinhas na primeira utilização (configuraç�
 - `contrato-adesao.html` — contrato para assinatura digital (rota `/contrato-adesao`).
 - `seguranca.html` — verificação em 2 etapas (rota `/seguranca`); `notificacoes.html` — notificações (rota `/notificacoes`).
 - `admin.html` — **Console ADM único** do administrador (Administrador Geral, Limpeza, Consultoria/Cadastro, Visitas, Carteira de Empresas e Pessoas Físicas & Radar de Grandes Oportunidades com filtro/KPIs separados (empresas cadastradas x conectadas à ponte, estado carregando/erro/vazio honesto), Parceiros Pay/Investimentos, Ponte, Movimentações, Base do bot, Grupos, Recuperação de senha e Dados LcAdvisory); `portal.html` — portal do cliente; `sucessao-patrimonial.html` — sucessão; `planejamento-fiscal.html` — planejamento fiscal. Não existe segunda tela de console: o botão **Console ADM** do painel, o Cadastro e as demais telas apontam todos para `/static/admin.html`, e o ADM logado em `/entrar` é levado a ele. A inspeção sai do console por **Abrir 360°**, na mesma aba e sem pop-up: empresa → `/entrar?inspecionar_empresa_id=<id>` e pessoa física → `/entrar?inspecionar_cliente_id=<id>` (só o id na URL; documento mascarado no radar; dados vêm autenticados de `GET /api/admin/empresa-360/<id>` ou `GET /api/admin/pessoa-fisica-360/<id>`, buscando só quem foi clicado — nunca a carteira inteira). Falha de diagnóstico de uma empresa não esconde as outras nem inventa valor; PF com/sem conta e com/sem empresa aparece no radar e abre o 360° com os dados reais dela ou “sem dados suficientes”. Carregando sempre termina em sucesso, erro claro com **Tentar de novo**/**Voltar ao Console ADM** ou timeout; API/HTML vão `no-store`, JS/CSS revalidam e o service worker é rede-primeiro (offline mantido). Dentro da empresa/pessoa o nome dela fica no título e **Voltar ao Console ADM** retorna à tela única.
-- `i18n.js` — dicionário e seletor de idiomas PT/EN/ES.
+- `cadastro-cliente.html` — Cadastro do Cliente, Carteira de Clientes, cliente sem conta e mapa de oportunidades (volta ao Console ADM único).
+- `limpar-cache.js` — botão **Limpar cache e atualizar**: apaga só o cache local do site e o service worker antigo, sem tocar em sessão/dado do servidor.
+- `i18n.js` — dicionário e seletor de idiomas PT/EN/ES; `layout.css` — layout compartilhado das telas; `voz.js` — operação por voz; `pwa.js`/`sw.js` — aplicativo instalável e cache só de estáticos.
 
 ## Como rodar localmente
 
@@ -360,6 +415,17 @@ python -m scripts.init_db
 python -m scripts.create_superadmin # cria o superadmin (não há senha padrão)
 python app.py               # abre em http://localhost:10000 (só para teste local)
 ```
+
+## Testes
+
+Suíte local sem banco real (cursor fake em memória onde precisa), com as dependências instaladas (`pip install -r requirements.txt`, de preferência num venv): cada arquivo `scripts/teste_*.py` roda sozinho e sai com erro se algo falhar — por exemplo `python3 scripts/teste_confiabilidade_relatorio.py`, `python3 scripts/teste_console_adm_unico.py`, `python3 scripts/teste_carteira_pf_radar.py`, `python3 scripts/teste_limpeza_edras.py` e `python3 scripts/teste_layout.py`. Para rodar todos de uma vez:
+
+```bash
+for f in scripts/teste_*.py; do python3 "$f" || exit 1; done
+node scripts/teste_voz.js   # operação por voz (parser, bloqueio de escrita e matriz de erros)
+```
+
+Teste verde de script não substitui a conferência logada na tela: função nova só fecha depois de abrir o caminho real (console, radar, Abrir 360°, exemplos, impressão) como o usuário abre.
 
 ## Variáveis de ambiente
 
@@ -387,6 +453,9 @@ Só os **nomes** — os valores vivem no painel do Render (e no `.env` local, fo
 | `ADMIN_BOOTSTRAP_EMAIL` | E-mail do administrador criado/resetado na subida (só junto com a senha abaixo) |
 | `ADMIN_BOOTSTRAP_SENHA` | Senha forte (12+) do bootstrap do admin — **apagar do Render depois de entrar** |
 | `DOIS_FATORES_CHAVE_CIFRA` | Chave de cifra do segredo 2FA (opcional; sem ela usa a `SECRET_KEY`. Definir antes das ativações e não trocar depois) |
+| `EDRAS_PARCEIRO_API_KEYS` | Chaves de integração dos parceiros que consultam a posição pelo número da conta (sem ela, a consulta responde 503) |
+| `ALLOWED_ORIGINS` | Origens liberadas no CORS (opcional; padrão restrito) |
+| `APP_BASE_URL` | Endereço público do próprio EDRAS para links internos (opcional) |
 
 **Bootstrap do administrador:** se não houver admin válido (o superadmin não tem senha padrão), defina `ADMIN_BOOTSTRAP_EMAIL` e `ADMIN_BOOTSTRAP_SENHA` (12+ caracteres) no ambiente e reinicie o serviço: na subida, o sistema cria ou reseta o usuário SUPERADMIN com esse e-mail e senha (idempotente, senha nunca logada, sem endpoint público). Entre no painel e **apague `ADMIN_BOOTSTRAP_SENHA` do Render** — enquanto ela existir, cada restart reaplica essa senha. Sem as variáveis, nada acontece.
 
