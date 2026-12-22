@@ -348,7 +348,7 @@ Várias tabelas também se criam sozinhas na primeira utilização (configuraç�
 - `index.html` — login e aplicativo (rota `/entrar`). O fundo da tela de login usa a cor do site (`#070a12`).
 - `contrato-adesao.html` — contrato para assinatura digital (rota `/contrato-adesao`).
 - `seguranca.html` — verificação em 2 etapas (rota `/seguranca`); `notificacoes.html` — notificações (rota `/notificacoes`).
-- `admin.html` — console do administrador; `portal.html` — portal do cliente; `sucessao-patrimonial.html` — sucessão; `planejamento-fiscal.html` — planejamento fiscal; `admin/` — telas do console.
+- `admin.html` — **Console ADM único** do administrador (Administrador Geral, Limpeza, Consultoria/Cadastro, Visitas, Carteira & Radar de Grandes Oportunidades com filtro/KPIs, Parceiros Pay/Investimentos, Ponte, Movimentações, Base do bot, Grupos, Recuperação de senha e Dados LcAdvisory); `portal.html` — portal do cliente; `sucessao-patrimonial.html` — sucessão; `planejamento-fiscal.html` — planejamento fiscal. Não existe segunda tela de console: o botão **Console ADM** do painel, o Cadastro e as demais telas apontam todos para `/static/admin.html`, e o ADM logado em `/entrar` é levado a ele. A inspeção de uma empresa sai do console por **Abrir 360°** → `/entrar?inspecionar_empresa_id=<id>` (só o id na URL; dados vêm de `GET /api/admin/carteira-360` autenticado, id inválido/inexistente/sem permissão mostra aviso e não abre empresa nenhuma); dentro da empresa o nome dela fica no título e **Voltar ao Console ADM** retorna à tela única.
 - `i18n.js` — dicionário e seletor de idiomas PT/EN/ES.
 
 ## Como rodar localmente

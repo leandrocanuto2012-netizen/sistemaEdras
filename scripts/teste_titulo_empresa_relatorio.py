@@ -51,7 +51,7 @@ for trecho in [
     checa(trecho in html, f"titulo da empresa: {trecho}")
 
 # Entrar na empresa (admin inspecionando ou cliente no resumo) coloca
-# o nome; voltar para a carteira limpa antes de mostrar a carteira.
+# o nome; voltar para o console unico limpa antes de sair.
 checa("inspecionandoEmpresaComoAdmin = true;" in html
       and "atualizarTituloEmpresaAtual(nome);" in html,
       "admin abrindo o 360 da empresa poe o nome no titulo")
@@ -59,9 +59,12 @@ checa("atualizarTituloEmpresaAtual(clienteAtualInfo.nome);" in html,
       "cliente/resumo 360 poe o nome da propria empresa no titulo")
 pos_aplicar = html.index("function aplicarSessaoNaTela()")
 pos_limpar = html.index("limparTituloEmpresaAtual();", pos_aplicar)
-pos_carteira = html.index("carregarCarteiraAdmin();", pos_aplicar)
-checa(pos_aplicar < pos_limpar < pos_carteira,
-      "voltar para a carteira limpa o nome antes de mostrar a carteira")
+# Console unico (22/12): voltar e sair para /static/admin.html, onde
+# nao ha nome de empresa no titulo; a limpeza acontece antes.
+pos_console = html.index("window.location.href = '/static/admin.html';",
+                         pos_aplicar)
+checa(pos_aplicar < pos_limpar < pos_console,
+      "voltar para o console limpa o nome antes de sair da empresa")
 
 # Recalcular dentro da inspecao nao troca o titulo pela empresa do ADM.
 checa("if (data.empresa && !inspecionandoEmpresaComoAdmin)" in html,

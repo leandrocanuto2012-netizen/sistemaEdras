@@ -338,8 +338,14 @@ check("front nao chama mais a rota antiga do ADM",
       "/consentimento'" not in html
       and "alternarConsentimentoOfertas" not in html
       and "Permitir ofertas" not in html)
-check("card parceiros ADM somente leitura",
-      "aqui o status é somente leitura" in html)
+# Console unico (22/12): card de parceiros do ADM mora no
+# /static/admin.html, nao mais no painel.
+admin_html = open(os.path.join(raiz, "static", "admin.html"),
+                  encoding="utf-8").read()
+check("card parceiros ADM somente leitura (console unico)",
+      "aqui o status é somente leitura" in admin_html
+      and 'id="card-parceiros-adm"' in admin_html
+      and 'id="card-parceiros-adm"' not in html)
 
 print()
 if FALHAS:

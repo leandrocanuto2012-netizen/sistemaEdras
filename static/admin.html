@@ -39,7 +39,7 @@
       <span id="badge-ecossistema" title="Ecossistema não confirmado: informe o código da empresa no LcA-ERP no card da ponte." style="display:inline-block; padding:4px 12px; border-radius:999px; font-size:12px; font-weight:700; background:#fee2e2; color:#991b1b; border:1px solid #fca5a5;">LcA EDRAS 360</span>
       <span id="badge-plano" title="Plano do EDRAS 360°" style="display:inline-block; padding:4px 12px; border-radius:999px; font-size:12px; font-weight:700; background:#dbeafe; color:#1e40af; border:1px solid #93c5fd;">Sem plano</span>
       <a href="/site" style="color:#fff;">Voltar para o site</a>
-      <a href="/entrar" style="color:#fff;">Entrar no EDRAS 360°</a>
+      <a href="/entrar?perfil=admin" style="color:#fff;">Entrar (login)</a>
     </div>
   </header>
 
@@ -149,19 +149,31 @@
       </table>
     </div>
 
-    <div class="card">
-      <h2 style="margin-top:0;">Carteira de Empresas Clientes</h2>
+    <div class="card" id="card-carteira-radar">
+      <h2 style="margin-top:0;">Carteira de Empresas &amp; Radar de Grandes Oportunidades</h2>
+      <p style="color:var(--muted); margin-top:0;">Visão administrativa de empresas conectadas e oportunidades comerciais identificadas. “Abrir 360°” abre a empresa no painel, com o nome dela no título; voltar é pelo Console ADM.</p>
       <p id="erro-carteira" style="display:none; color:#b91c1c;"></p>
       <div id="totais-carteira" style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:14px; font-size:0.95rem;">
-        <span>Empresas: <strong id="total-empresas">0</strong></span>
-        <span>Faturamento mensal total: <strong id="total-faturamento">R$ 0,00</strong></span>
-        <span>Potencial de receita EDRAS: <strong id="total-potencial">R$ 0,00</strong></span>
+        <span>Empresas Conectadas: <strong id="total-empresas">0</strong></span>
+        <span>Oportunidades Grandes: <strong id="total-oportunidades">0</strong></span>
+        <span>Volume Mensal Carteira: <strong id="total-faturamento">R$ 0,00</strong></span>
+        <span>Potencial Receita Consultoria: <strong id="total-potencial">R$ 0,00</strong></span>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+        <label style="flex:1 1 260px;">Filtro de oportunidades
+          <select id="adm-filtro-oportunidade" onchange="renderizarCarteiraConsole()">
+            <option value="TODOS">Todas as Empresas Conectadas</option>
+            <option value="GRANDES">Somente Oportunidades Grandes</option>
+          </select>
+        </label>
+        <button type="button" onclick="carregarCarteira()" style="align-self:end;">Atualizar Carteira</button>
       </div>
       <table>
         <thead>
           <tr>
-            <th>Empresa</th>
+            <th>Empresa / CNPJ</th>
             <th>Cadastrada em</th>
+            <th>Status Conexão</th>
             <th>Setor</th>
             <th>Score 360°</th>
             <th>Nível de Confiança</th>
@@ -177,6 +189,39 @@
         </thead>
         <tbody id="tabela-carteira"></tbody>
       </table>
+    </div>
+
+    <div class="card" id="card-parceiros-adm">
+      <h2 style="margin-top:0;">Parceiros Pay e Investimentos / Corretores</h2>
+      <p style="color:var(--muted); margin-top:0;">Crie o usuário do parceiro, escolha a carteira só de clientes que permitiram ofertas (LGPD) e libere após a compra com sua senha. O parceiro vê só os dados do tipo dele. O consentimento de ofertas só pode ser dado pela própria empresa, na conta dela — aqui o status é somente leitura; se a empresa revogar, o acesso trava na hora.</p>
+      <div class="grid-2">
+        <label>Tipo de parceiro
+          <select id="parc-tipo"><option value="PAY">Parceiro Pay (maquininha)</option><option value="INVESTIMENTOS">Parceiro Investimentos / Corretor</option></select>
+        </label>
+        <label>Nome do parceiro
+          <input id="parc-nome" placeholder="Nome (ex.: Stone vendas)" />
+        </label>
+        <label>Instituição
+          <input id="parc-instituicao" placeholder="Instituição (Stone, XP, Ágora...)" />
+        </label>
+        <label>Produto
+          <input id="parc-produto" placeholder="Produto (maquininha, previdência, seguro...)" />
+        </label>
+        <label>E-mail de acesso do parceiro
+          <input id="parc-email" type="email" placeholder="E-mail de acesso do parceiro" />
+        </label>
+        <label>Senha do parceiro
+          <input id="parc-senha" type="password" autocomplete="new-password" placeholder="Senha do parceiro (vazio = temporária)" />
+        </label>
+      </div>
+      <p style="margin:14px 0 6px;"><strong>Clientes da carteira (somente quem permitiu ofertas — LGPD)</strong></p>
+      <div id="parc-clientes-lgpd" style="max-height:180px; overflow:auto; border:1px solid var(--border); border-radius:8px; padding:10px; font-size:13px;">Carregando clientes...</div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;">
+        <button type="button" onclick="criarParceiro()">Criar parceiro</button>
+        <button type="button" onclick="carregarParceirosAdm()" style="background:#fff; color:var(--text); border:1px solid var(--border);">Atualizar monitoramento</button>
+      </div>
+      <div id="parc-msg" style="font-size:13px; margin-top:10px;"></div>
+      <div id="parc-lista" style="margin-top:14px; font-size:13px;"></div>
     </div>
 
     <div class="card">
@@ -344,9 +389,20 @@
       return `<span style="display:inline-block; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:700; border:1px solid ${cor}; color:${cor};">● ${rotulos[n] || 'Bronze'}</span>`;
     }
 
+    // Console unico: carteira/radar e parceiros moram aqui
+    // (/static/admin.html). O painel /entrar so inspeciona empresa
+    // pelo deep link ?inspecionar_empresa_id=<id> (so o id na URL).
+    let carteiraConsoleCache = [];
+
+    async function apiFetch(url, options = {}) {
+      const token = localStorage.getItem('edras_token');
+      const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      return fetch(url, { ...options, credentials: 'include', headers });
+    }
+
     async function carregarCarteira() {
       const erroEl = document.getElementById('erro-carteira');
-      const tbody = document.getElementById('tabela-carteira');
       erroEl.style.display = 'none';
       erroEl.textContent = '';
       let empresas = [];
@@ -355,10 +411,10 @@
         if (r.status === 401 || r.status === 403) {
           erroEl.textContent = 'Acesso restrito ao administrador. Entre como ADM em /entrar.';
           erroEl.style.display = 'block';
-          tbody.innerHTML = '';
-          document.getElementById('total-empresas').textContent = '0';
-          document.getElementById('total-faturamento').textContent = 'R$ 0,00';
-          document.getElementById('total-potencial').textContent = 'R$ 0,00';
+          carteiraConsoleCache = [];
+          window.__carteiraTotalEmpresas = 0;
+          window.__carteiraTemMais = false;
+          renderizarCarteiraConsole();
           return;
         }
         if (!r.ok) throw new Error('carteira indisponível');
@@ -368,7 +424,12 @@
         window.__carteiraTemMais = !Array.isArray(d) && d.tem_mais === true;
       } catch (e) {
         empresas = [];
+        window.__carteiraTotalEmpresas = 0;
+        window.__carteiraTemMais = false;
+        erroEl.textContent = 'Não foi possível carregar a carteira agora. Nenhum dado foi inventado — tente Atualizar Carteira.';
+        erroEl.style.display = 'block';
       }
+      carteiraConsoleCache = empresas;
 
       const selVinculo = document.getElementById('vinculo-empresa-edras');
       if (selVinculo) {
@@ -395,33 +456,166 @@
           : '<option value="">Nenhuma empresa cadastrada</option>';
         if (atualKb) selKb.value = atualKb;
       }
+      renderizarCarteiraConsole();
+    }
+
+    function renderizarCarteiraConsole() {
+      const tbody = document.getElementById('tabela-carteira');
+      if (!tbody) return;
+      const empresas = carteiraConsoleCache || [];
+      const filtroEl = document.getElementById('adm-filtro-oportunidade');
+      const filtro = filtroEl ? filtroEl.value : 'TODOS';
+      const lista = filtro === 'GRANDES'
+        ? empresas.filter(e => e.oportunidade_grande)
+        : empresas;
+
       document.getElementById('total-empresas').textContent = (window.__carteiraTotalEmpresas != null ? window.__carteiraTotalEmpresas : empresas.length) + ((window.__carteiraTemMais) ? ' (mostrando ' + empresas.length + ')' : '');
+      document.getElementById('total-oportunidades').textContent = empresas.filter(e => e.oportunidade_grande).length;
       document.getElementById('total-faturamento').textContent = formatarBRL(empresas.reduce((a, e) => a + (Number(e.faturamento_mensal) || 0), 0));
       document.getElementById('total-potencial').textContent = formatarBRL(empresas.reduce((a, e) => a + (Number(e.potencial_receita_edras) || 0), 0));
 
-      if (!empresas.length) {
-        tbody.innerHTML = '<tr><td colspan="13" style="text-align:center; color:var(--muted); padding:16px;">Nenhuma empresa cadastrada ainda.</td></tr>';
+      if (!lista.length) {
+        tbody.innerHTML = '<tr><td colspan="14" style="text-align:center; color:var(--muted); padding:16px;">'
+          + (empresas.length
+            ? 'Nenhuma empresa com oportunidade grande na carteira.'
+            : 'Nenhuma empresa cadastrada ainda.')
+          + '</td></tr>';
         return;
       }
-      tbody.innerHTML = empresas.map(c => `
+      tbody.innerHTML = lista.map(c => {
+        const id = String(c.id == null ? '' : c.id);
+        const idValido = /^[A-Za-z0-9-]{1,64}$/.test(id);
+        return `
         <tr>
-          <td><strong>${c.nome || '—'}</strong><br><span style="font-size:12px; color:var(--muted);">${c.cnpj || '—'}</span></td>
+          <td><strong>${escHtml(c.nome || '—')}</strong><br><span style="font-size:12px; color:var(--muted);">${escHtml(c.cnpj || '—')}</span></td>
           <td>${formatarDataHora(c.cadastrada_em || c.criado_em)}</td>
-          <td>${c.setor || '—'}</td>
-          <td>${c.score_360 ?? '—'}</td>
+          <td>${c.online_agora === undefined
+            ? '—'
+            : (c.online_agora ? '● Conectado Agora' : '○ Sincronizado Hoje')}</td>
+          <td>${escHtml(c.setor || '—')}</td>
+          <td>${c.score_360 ?? '—'} / 100</td>
           <td>${seloNivel(c.nivel_confianca)}</td>
           <td>${formatarBRL(c.faturamento_mensal)}</td>
           <td>${c.margem_liquida === null || c.margem_liquida === undefined ? '—' : Number(c.margem_liquida).toFixed(1) + '%'}</td>
           <td>${formatarBRL(c.saldo_caixa)}</td>
           <td>${c.cet_medio === null || c.cet_medio === undefined ? '—' : Number(c.cet_medio).toFixed(2) + '% a.m.'}</td>
-          <td>${c.status_cnd || '—'}</td>
+          <td>${escHtml(c.status_cnd || '—')}</td>
           <td>
-            ${c.oportunidade_grande ? '<strong>★ Oportunidade grande</strong><br>' : ''}
-            <span style="font-size:12px;">${(c.oportunidades_lista || []).join('; ') || '—'}</span>
+            ${c.oportunidade_grande ? '<strong>★ OPORTUNIDADE GRANDE</strong><br>' : ''}
+            <span style="font-size:12px;">${escHtml((c.oportunidades_lista || []).join('; ') || '—')}</span>
           </td>
           <td>${formatarBRL(c.potencial_receita_edras)}</td>
-          <td><a href="/entrar" style="text-decoration:none;"><button type="button">Abrir 360°</button></a></td>
-        </tr>`).join('');
+          <td>${idValido
+            ? `<a href="/entrar?inspecionar_empresa_id=${encodeURIComponent(id)}" style="text-decoration:none;"><button type="button">Abrir 360°</button></a>`
+            : '—'}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    // =========================================================================
+    // PARCEIROS PAY / INVESTIMENTOS (ADM) — migrado da visao embutida
+    // do painel para o console unico. Endpoints e travas no servidor
+    // sao os mesmos (/api/parceiros); liberar/fechar e ativar/
+    // desativar pedem a senha do ADM (X-Confirm-Password).
+    // =========================================================================
+    async function carregarParceirosAdm() {
+      const box = document.getElementById('parc-clientes-lgpd');
+      const lista = document.getElementById('parc-lista');
+      if (!box || !lista) return;
+      try {
+        const r = await apiFetch('/api/parceiros');
+        const d = await r.json().catch(() => ({}));
+        if (r.status === 401 || r.status === 403) {
+          throw new Error('Acesso restrito ao administrador. Entre como ADM em /entrar.');
+        }
+        if (!r.ok) throw new Error(d.erro || 'indisponível');
+        box.innerHTML = (d.clientes || []).map(c => `<label style="display:flex;gap:8px;align-items:center;padding:3px 0;">
+          <input type="checkbox" class="parc-cliente-check" value="${escHtml(c.id)}" data-empresa="${escHtml(c.empresa_id || '')}" style="width:auto;" ${c.aceita_ofertas_lgpd ? '' : 'disabled'} />
+          <span>${escHtml(c.nome)}${c.empresa_nome ? (' · ' + escHtml(c.empresa_nome)) : ''} ${c.aceita_ofertas_lgpd ? '<strong style="color:#15803d;">LGPD ofertas</strong>' : '<strong style="color:#b91c1c;">sem consentimento</strong>'}</span>
+          <span style="color:var(--muted); font-size:12px;">somente leitura${c.ofertas_lgpd_protocolo ? (' · protocolo ' + escHtml(c.ofertas_lgpd_protocolo)) : ''}</span>
+        </label>`).join('') || 'Nenhum cliente cadastrado.';
+        lista.innerHTML = (d.parceiros || []).map(p => {
+          const pid = Number(p.id);
+          const botoes = Number.isInteger(pid) && pid > 0 ? `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+            <button type="button" onclick="liberarCarteiraParceiro(${pid}, ${p.carteira_liberada ? 'false' : 'true'})" style="background:#fff; color:var(--text); border:1px solid var(--border);">${p.carteira_liberada ? 'Fechar carteira' : 'Liberar compra da carteira'}</button>
+            <button type="button" onclick="ativarParceiro(${pid}, ${p.ativo ? 'false' : 'true'})" style="background:#fff; color:var(--text); border:1px solid var(--border);">${p.ativo ? 'Desativar acesso' : 'Ativar acesso'}</button>
+          </div>` : '';
+          return `<div style="border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:8px;">
+          <strong>[${escHtml(p.tipo)}] ${escHtml(p.nome)}</strong>${p.empresa_nome ? (' · ' + escHtml(p.empresa_nome)) : ''} ${escHtml(p.instituicao || '')} — ${p.ativo ? 'ativo' : 'desativado'} · carteira ${p.carteira_liberada ? 'liberada' : 'fechada'} · ${p.total_clientes ?? 0} cliente(s) · acessos ${p.total_acessos ?? 0} · ofertas/indicações ${p.total_ofertas ?? 0}${botoes}
+          </div>`;
+        }).join('') || 'Nenhum parceiro criado ainda.';
+      } catch (e) {
+        box.innerText = 'Parceiros indisponíveis: ' + e.message;
+        lista.innerHTML = '';
+      }
+    }
+
+    async function criarParceiro() {
+      const msg = document.getElementById('parc-msg');
+      const marcados = [...document.querySelectorAll('.parc-cliente-check:checked')];
+      const ids = marcados.map(x => Number(x.value)).filter(Number.isInteger);
+      const empresasSel = [...new Set(marcados.map(x => x.dataset.empresa).filter(Boolean))];
+      if (empresasSel.length > 1) {
+        msg.style.color = '#b91c1c';
+        msg.innerText = 'Escolha clientes de uma só empresa para a carteira do parceiro.';
+        return;
+      }
+      const corpo = {
+        tipo: document.getElementById('parc-tipo').value,
+        nome: document.getElementById('parc-nome').value,
+        instituicao: document.getElementById('parc-instituicao').value,
+        produto: document.getElementById('parc-produto').value,
+        email: document.getElementById('parc-email').value,
+        senha: document.getElementById('parc-senha').value,
+        cliente_ids: ids,
+        empresa_id: empresasSel[0] || undefined
+      };
+      try {
+        const r = await apiFetch('/api/parceiros', { method: 'POST', body: JSON.stringify(corpo) });
+        const d = await r.json().catch(() => ({}));
+        document.getElementById('parc-senha').value = '';
+        msg.style.color = r.ok ? '#15803d' : '#b91c1c';
+        msg.innerText = r.ok
+          ? ('Parceiro criado.' + (d.senha_temporaria ? (' Senha temporária (mostrada uma vez): ' + d.senha_temporaria) : ''))
+          : (d.erro || 'Não foi possível criar o parceiro.');
+        if (r.ok) carregarParceirosAdm();
+      } catch (e) {
+        document.getElementById('parc-senha').value = '';
+        msg.style.color = '#b91c1c';
+        msg.innerText = 'Não foi possível criar o parceiro agora. Nada foi gravado.';
+      }
+    }
+
+    function senhaAdmParceiro(acao) {
+      const senha = prompt(acao + ' — digite sua senha de administrador:');
+      return senha ? { 'X-Confirm-Password': senha } : null;
+    }
+
+    async function liberarCarteiraParceiro(id, liberar) {
+      const h = senhaAdmParceiro(liberar ? 'Liberar compra da carteira' : 'Fechar carteira');
+      if (!h) return;
+      try {
+        const r = await apiFetch('/api/parceiros/' + id + '/liberar', { method: 'POST', headers: h, body: JSON.stringify({ liberar }) });
+        const d = await r.json().catch(() => ({}));
+        alert(r.ok ? (liberar ? 'Carteira liberada.' : 'Carteira fechada.') : (d.erro || 'Erro ao alterar a carteira. Nada foi gravado.'));
+      } catch (e) {
+        alert('Erro ao alterar a carteira. Nada foi gravado.');
+      }
+      carregarParceirosAdm();
+    }
+
+    async function ativarParceiro(id, ativo) {
+      const h = senhaAdmParceiro(ativo ? 'Ativar acesso' : 'Desativar acesso');
+      if (!h) return;
+      try {
+        const r = await apiFetch('/api/parceiros/' + id + '/ativo', { method: 'POST', headers: h, body: JSON.stringify({ ativo }) });
+        const d = await r.json().catch(() => ({}));
+        alert(r.ok ? (ativo ? 'Acesso ativado.' : 'Acesso desativado.') : (d.erro || 'Erro ao alterar o acesso. Nada foi gravado.'));
+      } catch (e) {
+        alert('Erro ao alterar o acesso. Nada foi gravado.');
+      }
+      carregarParceirosAdm();
     }
 
     // =========================================================================
@@ -1511,6 +1705,7 @@
     document.getElementById('mov-data').value = hojeSaoPaulo();
     atualizarSeloEcossistema();
     carregarCarteira();
+    carregarParceirosAdm();
     carregarRecuperacao();
     carregarConfiguracoes();
     carregarVisitas();
