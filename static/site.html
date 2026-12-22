@@ -296,7 +296,7 @@
             <!-- PASSO 2 — DADOS PESSOAIS E ENDEREÇO -->
             <div class="passo" data-passo="2">
               <h3>Seus dados</h3>
-              <p class="passo-sub">Os dados do cadastro completo, como em um cadastro de banco. Tudo opcional, exceto o que você já informou.</p>
+              <p class="passo-sub">Os dados do cadastro completo, como em um cadastro de banco. O CPF/CNPJ é obrigatório (pessoa física ou empresa); o resto é opcional.</p>
               <div class="grid3">
                 <label>Tipo
                   <select name="tipo_pessoa"><option value="PF">Pessoa Física</option><option value="PJ">Pessoa Jurídica</option></select>
@@ -763,9 +763,46 @@
       document.getElementById('form-cadastro').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
+    function documentoValido(valor) {
+      const d = String(valor || '').replace(/\D/g, '');
+      if (d.length === 11) {
+        if (/^(\d)\1{10}$/.test(d)) return false;
+        for (const pos of [9, 10]) {
+          let soma = 0;
+          for (let i = 0; i < pos; i++) soma += Number(d[i]) * (pos + 1 - i);
+          let resto = (soma * 10) % 11;
+          if (resto === 10) resto = 0;
+          if (resto !== Number(d[pos])) return false;
+        }
+        return true;
+      }
+      if (d.length === 14) {
+        if (/^(\d)\1{13}$/.test(d)) return false;
+        const pesos = [[5,4,3,2,9,8,7,6,5,4,3,2],[6,5,4,3,2,9,8,7,6,5,4,3,2]];
+        for (let k = 0; k < 2; k++) {
+          let soma = 0;
+          for (let i = 0; i < pesos[k].length; i++) soma += Number(d[i]) * pesos[k][i];
+          const resto = soma % 11;
+          const digito = resto < 2 ? 0 : 11 - resto;
+          if (digito !== Number(d[12 + k])) return false;
+        }
+        return true;
+      }
+      return false;
+    }
+
     function validarPasso(n) {
       const msg = document.getElementById('msg-cadastro');
       msg.textContent = '';
+      if (n === 2) {
+        const form = document.getElementById('form-cadastro');
+        if (!documentoValido(form.documento.value)) {
+          msg.textContent = 'Informe um CPF ou CNPJ válido para continuar — o documento é obrigatório no cadastro.';
+          msg.className = 'msg err';
+          form.documento.focus();
+          return false;
+        }
+      }
       if (n === 1) {
         const form = document.getElementById('form-cadastro');
         if (!form.nome.value.trim()) { msg.textContent = 'Informe seu nome para continuar.'; msg.className = 'msg err'; return false; }
@@ -898,6 +935,7 @@
       ev.preventDefault();
       const msg = document.getElementById('msg-cadastro');
       if (!validarPasso(1)) { mostrarPasso(1); return; }
+      if (!validarPasso(2)) { mostrarPasso(2); return; }
       const btn = document.getElementById('btn-enviar');
       btn.disabled = true;
       msg.textContent = 'Enviando seu cadastro...';

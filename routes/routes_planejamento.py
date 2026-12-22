@@ -431,7 +431,8 @@ def _inserir_colunas_conhecidas(cur, tabela, valores, obrigatorias=()):
 
 def _criar_conta_cliente(cur, nome, email, senha, empresa_nome, cnpj=None,
                          segmento=None, pix_cpf=None, pix_consentimento=False,
-                         origem="CONTRATO", troca_senha_obrigatoria=False):
+                         origem="CONTRATO", troca_senha_obrigatoria=False,
+                         documento=None):
     """Cria empresas + usuarios + assinatura TRIAL para um cliente novo.
 
     Usado pela conversão do lead (ADM, senha temporária), pelo criar
@@ -463,10 +464,66 @@ def _criar_conta_cliente(cur, nome, email, senha, empresa_nome, cnpj=None,
     if cur.fetchone():
         return {"criada": False, "motivo": "usuario_existente"}
 
+    # Documento do cadastro: PJ grava em empresas.cnpj (UNIQUE no banco)
+    # e PF em empresas.documento_responsavel (mesma regra do cadastro
+    # público /api/saas/registro). Sem checar antes, CNPJ já cadastrado
+    # estourava a UNIQUE, derrubava a transação inteira e a assinatura
+    # do contrato não gravava (500 genérico) — defeito de 22/12/2026.
+    # Agora duplicado devolve motivo claro e quem chamou decide (no
+    # contrato, a assinatura grava e a conta não duplica).
+    doc_digitos = re.sub(r"\D", "", str(documento or cnpj or ""))
+    if len(doc_digitos) not in (11, 14):
+        # Chamadores antigos passavam o documento só em pix_cpf.
+        pix_digitos = re.sub(r"\D", "", str(pix_cpf or ""))
+        if len(pix_digitos) in (11, 14):
+            doc_digitos = pix_digitos
+    cnpj_digitos = doc_digitos if len(doc_digitos) == 14 else None
+    cpf_digitos = doc_digitos if len(doc_digitos) == 11 else None
+    if cnpj_digitos and "cnpj" in _colunas(cur, "empresas"):
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
+                    (f"cnpj:{cnpj_digitos}",))
+        cur.execute(
+            "SELECT id FROM public.empresas "
+            "WHERE regexp_replace(COALESCE(cnpj, ''), '\\D', '', 'g') = %s "
+            "LIMIT 1",
+            (cnpj_digitos,),
+        )
+        if cur.fetchone():
+            return {
+                "criada": False,
+                "motivo": ("Este CNPJ já é cadastrado no EDRAS 360°. "
+                           "Entre com a conta existente em /entrar ou "
+                           "fale com a equipe para vincular o acesso."),
+                "erro_codigo": "documento-existente",
+                "campo": "documento",
+            }
+    if cpf_digitos:
+        cur.execute(
+            "ALTER TABLE public.empresas ADD COLUMN IF NOT EXISTS "
+            "documento_responsavel TEXT")
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
+                    (f"documento:{cpf_digitos}",))
+        cur.execute(
+            "SELECT id FROM public.empresas WHERE "
+            "regexp_replace(COALESCE(documento_responsavel, ''), "
+            "'\\D', '', 'g') = %s LIMIT 1",
+            (cpf_digitos,),
+        )
+        if cur.fetchone():
+            return {
+                "criada": False,
+                "motivo": ("Este CPF já é cadastrado no EDRAS 360°. "
+                           "Entre com a conta existente em /entrar ou "
+                           "fale com a equipe para vincular o acesso."),
+                "erro_codigo": "documento-existente",
+                "campo": "documento",
+            }
+
     empresa = _inserir_colunas_conhecidas(cur, "empresas", {
         "nome": empresa_nome or nome,
         "razao_social": empresa_nome or nome,
-        "cnpj": cnpj,
+        "cnpj": cnpj_digitos,
+        "documento_responsavel": cpf_digitos,
         "setor_codigo": setor_codigo_do_segmento(segmento),
         "porte": "ME",
     })
@@ -522,10 +579,10 @@ def _criar_conta_cliente(cur, nome, email, senha, empresa_nome, cnpj=None,
         )
 
     pix_info = None
-    if pix_consentimento and pix_cpf:
+    pix_cpf_digitos = re.sub(r"\D", "", str(pix_cpf or ""))
+    if pix_consentimento and len(pix_cpf_digitos) == 11:
         pix_info = registrar_autorizacao(
-            cur, empresa_id, usuario_id,
-            re.sub(r"\D", "", pix_cpf or ""), origem=origem,
+            cur, empresa_id, usuario_id, pix_cpf_digitos, origem=origem,
         )
 
     return {
@@ -881,12 +938,61 @@ def lead_completo_publico():
                 )}), 503
             existente = _lead_duplicado(cur, email, whatsapp)
             if existente is not None:
+                # Reenvio do cadastro completo (mesmo e-mail + telefone):
+                # atualiza os dados do lead em vez de devolver o cadastro
+                # velho — senão o contrato assina com o documento novo e
+                # o servidor recusa porque o lead guardado tem outro.
+                # Contrato já assinado nunca some no reenvio. Documento
+                # diferente do já cadastrado recusa sem sobrescrever.
+                cur.execute(
+                    "SELECT dados_completos, status FROM public.leads_site "
+                    "WHERE id = %s",
+                    (existente,),
+                )
+                linha = cur.fetchone() or {}
+                dados_antigos = linha.get("dados_completos") or {}
+                if not isinstance(dados_antigos, dict):
+                    dados_antigos = {}
+                doc_antigo = re.sub(
+                    r"\D", "",
+                    str((dados_antigos.get("cliente") or {})
+                        .get("documento") or ""))
+                doc_novo = re.sub(
+                    r"\D", "",
+                    str((dados_completos.get("cliente") or {})
+                        .get("documento") or ""))
+                if doc_antigo and doc_novo and doc_antigo != doc_novo:
+                    conn.rollback()
+                    return jsonify({
+                        "ok": False,
+                        "erro": (
+                            "Este e-mail e telefone já têm um cadastro "
+                            "com outro CPF/CNPJ. Confira o documento "
+                            "informado ou fale com a equipe EDRAS para "
+                            "atualizar o cadastro. Nada foi alterado."),
+                        "erro_codigo": "lead-documento-divergente",
+                        "campo": "cliente.documento",
+                    }), 409
+                for chave in ("contrato_adesao",
+                              "contrato_adesao_historico"):
+                    if dados_antigos.get(chave) is not None:
+                        dados_completos[chave] = dados_antigos[chave]
+                cur.execute(
+                    """UPDATE public.leads_site
+                       SET nome = %s, whatsapp = %s, empresa = %s,
+                           segmento = %s, faturamento_faixa = %s,
+                           interesse = %s, dados_completos = %s::jsonb
+                       WHERE id = %s""",
+                    (nome, whatsapp, empresa, segmento, faixa, interesse,
+                     json.dumps(dados_completos), existente),
+                )
                 conn.commit()
                 return jsonify({
                     "ok": True,
                     "lead_id": existente,
                     "duplicado": True,
-                    "mensagem": "Cadastro já recebido. A equipe EDRAS vai entrar em contato para preparar o seu relatório 360°.",
+                    "atualizado": True,
+                    "mensagem": "Cadastro atualizado. A equipe EDRAS vai entrar em contato para preparar o seu relatório 360°.",
                 }), 200
             cur.execute(
                 """INSERT INTO public.leads_site
@@ -1090,9 +1196,10 @@ def contrato_assinar_publico():
                     empresa_nome=lead.get("empresa") or dc_cliente.get("empresa_trabalho"),
                     cnpj=doc_digits if len(doc_digits) == 14 else None,
                     segmento=lead.get("segmento"),
-                    pix_cpf=doc_digits,
+                    pix_cpf=doc_digits if len(doc_digits) == 11 else None,
                     pix_consentimento=pix_consentimento,
                     origem="CONTRATO",
+                    documento=doc_digits,
                 )
                 dados["contrato_adesao"]["conta_criada"] = conta.get("criada", False)
                 if conta.get("assinatura"):
@@ -1129,11 +1236,17 @@ def contrato_assinar_publico():
         elif conta.get("motivo") == "usuario_existente":
             resposta["login_url"] = "/entrar"
             resposta["conta_motivo"] = (
-                "Já existe uma conta com este e-mail. "
+                "Contrato assinado. Já existe uma conta com este e-mail, "
+                "então nenhuma conta nova foi criada. "
                 "Entre com a sua senha em /entrar."
             )
         elif conta.get("motivo"):
-            resposta["conta_motivo"] = conta["motivo"]
+            resposta["conta_motivo"] = (
+                "Contrato assinado. " + str(conta["motivo"]))
+            if conta.get("erro_codigo") == "documento-existente":
+                resposta["login_url"] = "/entrar"
+                resposta["erro_codigo"] = conta["erro_codigo"]
+                resposta["campo"] = conta.get("campo") or "documento"
         return jsonify(resposta), 201
     except Exception as e:
         current_app.logger.warning(f"contrato público falhou: {e}")
@@ -2028,7 +2141,8 @@ def criar_login_cliente(cliente_id):
                 cnpj=documento if len(documento) == 14 else None,
                 segmento=cliente.get("segmento"),
                 origem="CLIENTE_SEM_CONTA",
-                troca_senha_obrigatoria=True)
+                troca_senha_obrigatoria=True,
+                documento=documento)
             if not conta.get("criada"):
                 conn.rollback()
                 if conta.get("motivo") == "usuario_existente":
@@ -3450,6 +3564,7 @@ def converter_lead(lead_id):
                         segmento=lead["segmento"],
                         origem="CONVERSAO_LEAD",
                         troca_senha_obrigatoria=True,
+                        documento=doc_convertido,
                     )
             except Exception as e:
                 current_app.logger.warning("lead %s: conta nao criada: %s", lead_id, e)

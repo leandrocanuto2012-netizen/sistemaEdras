@@ -265,6 +265,10 @@
           <div><b>Data e hora:</b> <span id="assinado-quando">—</span></div>
         </div>
         <div class="assinatura-final" id="assinatura-final"></div>
+        <div id="conta-motivo" style="display:none;margin-top:18px;padding:16px;border:1px solid var(--gold);border-radius:10px;text-align:left;">
+          <span id="conta-motivo-texto"></span>
+          <div style="margin-top:12px;text-align:center;"><a href="/entrar" class="btn">Entrar no EDRAS 360°</a></div>
+        </div>
         <div id="conta-criada" style="display:none;margin-top:18px;padding:16px;border:1px solid var(--gold);border-radius:10px;text-align:left;">
           <b>Conta criada!</b> Sua conta do EDRAS 360° foi criada com a senha informada — 6 meses grátis, depois R$ 9,90/mês por empresa via Pix Automático.
           <div style="margin-top:12px;text-align:center;"><a href="/entrar" class="btn">Entrar no EDRAS 360°</a></div>
@@ -420,6 +424,34 @@
       return uploadBase64;
     }
 
+    function documentoValido(valor) {
+      var d = String(valor || '').replace(/\D/g, '');
+      if (d.length === 11) {
+        if (/^(\d)\1{10}$/.test(d)) return false;
+        for (var k = 0; k < 2; k++) {
+          var pos = 9 + k, soma = 0;
+          for (var i = 0; i < pos; i++) soma += Number(d[i]) * (pos + 1 - i);
+          var resto = (soma * 10) % 11;
+          if (resto === 10) resto = 0;
+          if (resto !== Number(d[pos])) return false;
+        }
+        return true;
+      }
+      if (d.length === 14) {
+        if (/^(\d)\1{13}$/.test(d)) return false;
+        var pesos = [[5,4,3,2,9,8,7,6,5,4,3,2],[6,5,4,3,2,9,8,7,6,5,4,3,2]];
+        for (var j = 0; j < 2; j++) {
+          var soma2 = 0;
+          for (var m = 0; m < pesos[j].length; m++) soma2 += Number(d[m]) * pesos[j][m];
+          var resto2 = soma2 % 11;
+          var digito = resto2 < 2 ? 0 : 11 - resto2;
+          if (digito !== Number(d[12 + j])) return false;
+        }
+        return true;
+      }
+      return false;
+    }
+
     /* --- Enviar assinatura --- */
     async function assinarContrato() {
       var msg = document.getElementById('msg-assinatura');
@@ -434,7 +466,7 @@
       var aceite = document.getElementById('aceite-lgpd').checked;
 
       if (nome.length < 2) { msg.textContent = 'Informe seu nome completo.'; msg.className = 'msg err'; return; }
-      if (documento.length < 11) { msg.textContent = 'Informe seu CPF ou CNPJ.'; msg.className = 'msg err'; return; }
+      if (!documentoValido(documento)) { msg.textContent = 'Informe um CPF ou CNPJ válido para assinar o contrato.'; msg.className = 'msg err'; document.getElementById('campo-documento').focus(); return; }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg.textContent = 'Informe um e-mail válido.'; msg.className = 'msg err'; return; }
       if (!aceite) { msg.textContent = 'É obrigatório aceitar o termo LGPD para assinar.'; msg.className = 'msg err'; return; }
       var assinatura = assinaturaAtual();
@@ -504,6 +536,9 @@
 
         if (d.conta_criada === true) {
           document.getElementById('conta-criada').style.display = 'block';
+        } else if (d.conta_motivo) {
+          document.getElementById('conta-motivo-texto').textContent = d.conta_motivo;
+          document.getElementById('conta-motivo').style.display = 'block';
         }
 
         document.getElementById('formulario').style.display = 'none';
