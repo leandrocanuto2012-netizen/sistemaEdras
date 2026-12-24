@@ -735,12 +735,12 @@ def sanitizar_acessos(bruto):
 
     Contrato do ERP: acessos = {sem_dados, total_30d,
     fora_horario_30d, liberados_por_codigo_30d,
-    liberados_por_excecao_30d, recusados_30d, ultimos[{nome,
-    matricula, em, fora_horario, liberado_por_codigo,
-    liberado_por_excecao, resultado}]}. Sem fonte ou tipo errado =
-    bloco sem dados (contagem nunca inventada). IP nunca entra:
-    campo fora do contrato é descartado. Não mexe em score nem
-    em nível de confiança.
+    liberados_por_excecao_30d, recusados_30d, ultimos[{em,
+    fora_horario, liberado_por_codigo, liberado_por_excecao,
+    resultado}]}. Espelho e agregado: nome/matricula de usuario
+    NAO entram (LGPD), mesmo se o ERP mandar. Sem fonte ou tipo
+    errado = bloco sem dados (contagem nunca inventada). IP nunca
+    entra. Não mexe em score nem em nível de confiança.
     """
     if not isinstance(bruto, dict) or bruto.get("sem_dados") is not False:
         return dict(ACESSOS_SEM_DADOS)
@@ -763,10 +763,6 @@ def sanitizar_acessos(bruto):
         if not isinstance(em, str) or not em:
             continue
         ultimos.append({
-            "nome": evento.get("nome") if isinstance(
-                evento.get("nome"), str) else None,
-            "matricula": evento.get("matricula") if isinstance(
-                evento.get("matricula"), str) else None,
             "em": em[:40],
             "fora_horario": evento.get("fora_horario") is True,
             "liberado_por_codigo":
@@ -796,8 +792,8 @@ def achado_acessos(acessos):
                          f"{fora} fora do horário comercial, "
                          f"{liberados} liberado(s) por código, "
                          f"{excecoes} por exceção do ADM e "
-                         f"{recusados} recusado(s). Conferir quem "
-                         f"acessou longe do posto na seção de "
+                         f"{recusados} recusado(s). Conferir os eventos "
+                         f"agregados na seção de "
                          f"acessos do relatório."}
     return {"nivel": "positivo", "desconto": 0,
             "texto": "Acessos fora do posto/horário (30 dias): "
@@ -884,6 +880,54 @@ def achado_eventos(eventos):
     return {"nivel": "observacao", "desconto": 0,
             "texto": "Eventos: nenhum evento nos próximos 30 dias "
                      f"({orcamentos} orçamento(s) em aberto)."}
+
+
+DELIVERY_SEM_DADOS = {"sem_dados": True}
+
+
+def sanitizar_delivery(bruto):
+    """Espelho delivery/iFood do ERP: so agregados, sem cliente.
+
+    Contrato: {pedidos_hoje_qtd, pedidos_30d_qtd, vendas_hoje,
+    vendas_30d, cancelados_30d_qtd, ticket_medio_30d,
+    conectado: bool}. Campo fora do contrato e descartado.
+    """
+    if not isinstance(bruto, dict):
+        return dict(DELIVERY_SEM_DADOS)
+    saida = {"sem_dados": False,
+             "conectado": bruto.get("conectado") is True}
+    for campo in ("pedidos_hoje_qtd", "pedidos_30d_qtd",
+                  "cancelados_30d_qtd"):
+        valor = _qtd(bruto.get(campo))
+        if valor is None:
+            return dict(DELIVERY_SEM_DADOS)
+        saida[campo] = valor
+    for campo in ("vendas_hoje", "vendas_30d"):
+        valor = _valor_espelho(bruto.get(campo))
+        if valor is None:
+            return dict(DELIVERY_SEM_DADOS)
+        saida[campo] = valor
+    ticket = bruto.get("ticket_medio_30d")
+    if ticket is not None:
+        ticket = _valor_espelho(ticket)
+        if ticket is None:
+            return dict(DELIVERY_SEM_DADOS)
+    saida["ticket_medio_30d"] = ticket
+    return saida
+
+
+def achado_delivery(delivery):
+    if not delivery or delivery.get("sem_dados"):
+        return []
+    return [{"nivel": "observacao", "desconto": 0,
+             "texto": (
+                 "Delivery/iFood espelhado do LcA-ERP: "
+                 f"{delivery['pedidos_hoje_qtd']} pedido(s) hoje "
+                 f"({_brl_achado(delivery['vendas_hoje'])}), "
+                 f"{delivery['pedidos_30d_qtd']} em 30 dias "
+                 f"({_brl_achado(delivery['vendas_30d'])}), "
+                 f"{delivery['cancelados_30d_qtd']} cancelado(s) "
+                 "— só agregados, sem dado de cliente.")}]
 
 
 LOGISTICA_SEM_DADOS = {"sem_dados": True}
@@ -1079,6 +1123,7 @@ def confianca_ponte(dados, sinais):
           "administrador; sem isso nao ha selo automatico.")
 
 
+
 def qr_relatorio_data_uri(conteudo):
     """QR Code do relatorio como SVG data URI (segno, sem servico
     externo: o conteudo nao sai do servidor). Sem a biblioteca,
@@ -1165,6 +1210,8 @@ def montar_diagnostico(dados):
     tesouraria_espelho = sanitizar_tesouraria(dados.get("tesouraria"))
     logistica_achados = achados_logistica_tesouraria(
         logistica_espelho, tesouraria_espelho)
+    delivery_espelho = sanitizar_delivery(dados.get("delivery"))
+    delivery_achados = achado_delivery(delivery_espelho)
     faturamento = dados.get("faturamento") or {}
     resultado = dados.get("resultado") or {}
     contas = dados.get("contas") or {}
@@ -1199,6 +1246,11 @@ def montar_diagnostico(dados):
         if atual is not None and anterior:
             variacao_pct = round((atual - anterior) / abs(anterior) * 100, 1)
 
+    # Margem sem nenhuma despesa lancada (100% ou perto) nao e
+    # sinal: e ausencia de lancamento, nao folga comprovada.
+    despesas_90 = _buscar(resultado, "despesas")
+    if margem_pct is not None and margem_pct > 0 and not despesas_90:
+        margem_pct = None
     vencidas_qtd = _primeiro(_buscar(contas, "vencid", "qtd"),
                              _buscar(contas, "vencid", "quantidade"),
                              _buscar(contas, "vencid", "titulos"))
@@ -1233,7 +1285,7 @@ def montar_diagnostico(dados):
             "score": None,
             "achados": [{"nivel": "observacao", "desconto": 0,
                          "texto": "Sem dados suficientes para o diagnóstico: a empresa ainda não tem vendas, contas ou estoque no período."}]
-                       + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados,
+                       + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados + delivery_achados,
             "tributos_reforma": tributos,
             "sinais_avaliados": 0,
             "nivel_confianca": confianca_ponte(dados, 0)[0],
@@ -1275,7 +1327,11 @@ def montar_diagnostico(dados):
 
     if (vencidas_qtd is not None and vencidas_qtd < 0) or (vencidas_valor is not None and vencidas_valor < 0):
         vencidas_qtd = vencidas_valor = None
-    if vencidas_qtd is not None or vencidas_valor is not None:
+    contas_atividade = sum(
+        v for v in (_buscar(contas, "receber"), _buscar(contas, "pagar"),
+                    vencidas_valor) if v)
+    if (vencidas_qtd is not None or vencidas_valor is not None) and \
+            (contas_atividade > 0 or (vencidas_qtd or 0) > 0):
         sinais += 1
         qtd = int(vencidas_qtd or 0)
         valor = vencidas_valor or 0.0
@@ -1292,7 +1348,9 @@ def montar_diagnostico(dados):
             achados.append({"nivel": "positivo", "desconto": 0,
                             "texto": "Nenhuma conta vencida no período: financeiro em dia."})
 
-    if abaixo_minimo is not None and abaixo_minimo >= 0:
+    estoque_atividade = (_buscar(estoque, "itens") or 0) > 0 or \
+        (_buscar(estoque, "valor") or 0) > 0 or (abaixo_minimo or 0) > 0
+    if abaixo_minimo is not None and abaixo_minimo >= 0 and estoque_atividade:
         sinais += 1
         itens = int(abaixo_minimo)
         if itens > 0:
@@ -1323,7 +1381,7 @@ def montar_diagnostico(dados):
             "score": None,
             "achados": [{"nivel": "observacao", "desconto": 0,
                          "texto": "Sem dados suficientes para o diagnóstico: o resumo do ERP veio vazio ou sem os indicadores esperados."}]
-                       + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados,
+                       + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados + delivery_achados,
             "tributos_reforma": tributos,
             "sinais_avaliados": 0,
             "nivel_confianca": confianca_ponte(dados, 0)[0],
@@ -1332,9 +1390,18 @@ def montar_diagnostico(dados):
         }
 
     nivel, calculado, motivo = confianca_ponte(dados, sinais)
+    # Score 100 exige base real (>=3 sinais validos, sem
+    # penalidade); pouco sinal positivo nao vira 100 inventado.
+    score = round(max(0.0, min(100.0, 100.0 - penalidade)), 1)
+    if penalidade == 0 and sinais < 3:
+        score = None
+        achados.append({"nivel": "observacao", "desconto": 0,
+                        "texto": "Sinais insuficientes para score: "
+                                 f"{sinais} sinal(is) valido(s); "
+                                 "score nao inventado."})
     return {
-        "score": round(max(0.0, min(100.0, 100.0 - penalidade)), 1),
-        "achados": achados + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados,
+        "score": score,
+        "achados": achados + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados + delivery_achados,
         "tributos_reforma": tributos,
         "sinais_avaliados": sinais,
         "nivel_confianca": nivel,
@@ -1560,6 +1627,7 @@ def diagnostico_ponte_erp():
             # Logistica e Armazens + tesouraria espelhados (so
             # agregados validados; sem dados = bloco sem_dados).
             "logistica": sanitizar_logistica(dados.get("logistica")),
+            "delivery": sanitizar_delivery(dados.get("delivery")),
             "tesouraria": sanitizar_tesouraria(dados.get("tesouraria")),
         },
         "score": diagnostico["score"],

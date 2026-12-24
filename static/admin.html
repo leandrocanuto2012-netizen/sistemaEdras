@@ -656,6 +656,7 @@
         carteiraConsoleCache = empresas;
         pessoasFisicasConsoleCache = pessoas;
         window.__carteiraTotalEmpresas = Array.isArray(d) ? d.length : (d.total_empresas ?? empresas.length);
+          window.__carteiraConectadasPonte = Array.isArray(d) ? null : (d.total_conectadas_ponte ?? null);
         window.__carteiraTotalPessoasFisicas = Array.isArray(d) ? 0 : (d.total_pessoas_fisicas ?? pessoas.length);
         window.__carteiraTemMais = !Array.isArray(d) && d.tem_mais === true;
         window.__carteiraTemMaisPessoas = !Array.isArray(d) && d.tem_mais_pessoas_fisicas === true;
@@ -725,6 +726,10 @@
           ? '—'
           : window.__carteiraTotalPessoasFisicas + ((window.__carteiraTemMaisPessoas) ? ' (mostrando ' + pessoas.length + ')' : '');
       }
+      const conectadasEl2 = document.getElementById('total-empresas-conectadas');
+      if (conectadasEl2 && window.__carteiraConectadasPonte != null) {
+        conectadasEl2.textContent = window.__carteiraConectadasPonte;
+      }
       const empresasDiagnosticadas = empresas.filter(e => !e.diagnostico_pendente && !e.erro_diagnostico);
       document.getElementById('total-oportunidades').textContent = empresasDiagnosticadas.length
         ? empresas.filter(e => e.oportunidade_grande).length
@@ -778,9 +783,9 @@
           <td>${escHtml(c.setor || '—')}</td>
           <td>${c.score_360 == null ? (c.espelhada_erp ? 'Diagnóstico ao abrir o 360°' : '— sem dados') : escHtml(c.score_360) + ' / 100'}</td>
           <td>${c.nivel_confianca ? seloNivel(c.nivel_confianca) : '—'}</td>
-          <td>${formatarBRL(c.faturamento_mensal)}</td>
+          <td>${c.faturamento_mensal == null && c.espelhada_erp ? '— no 360°' : formatarBRL(c.faturamento_mensal)}</td>
           <td>${c.margem_liquida === null || c.margem_liquida === undefined ? '—' : Number(c.margem_liquida).toFixed(1) + '%'}</td>
-          <td>${formatarBRL(c.saldo_caixa)}</td>
+          <td>${c.saldo_caixa == null && c.espelhada_erp ? '— no 360°' : formatarBRL(c.saldo_caixa)}</td>
           <td>${c.cet_medio === null || c.cet_medio === undefined ? '—' : Number(c.cet_medio).toFixed(2) + '% a.m.'}</td>
           <td>${escHtml(c.status_cnd || '—')}</td>
           <td>
@@ -1122,14 +1127,19 @@
       return String(chave).replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase());
     }
 
-    function valorIndicador(v) {
+    function valorIndicador(v, chave) {
       if (v === null || v === undefined || v === '') return '—';
       if (typeof v === 'number') {
+        // Dinheiro sempre em R$ com centavos: 1460 vira R$ 1.460,00,
+        // nunca numero solto que parece outra escala.
+        if (/valor|total|saldo|faturamento|ticket|receita|despesa|resultado|movimentacao|transporte|armazenamento|vendas_hoje|vendas_30d|potencial/.test(String(chave || ''))) {
+          return formatarBRL(v);
+        }
         return Number.isInteger(v) ? v.toLocaleString('pt-BR')
           : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       }
       if (typeof v === 'object') {
-        return Object.entries(v).map(([k, val]) => `${rotuloIndicador(k)}: ${valorIndicador(val)}`).join(' · ') || '—';
+        return Object.entries(v).map(([k, val]) => `${rotuloIndicador(k)}: ${valorIndicador(val, k)}`).join(' · ') || '—';
       }
       return String(v);
     }
@@ -1411,7 +1421,7 @@
             if (a.liberado_por_codigo) marcas.push('liberado por código');
             if (a.liberado_por_excecao) marcas.push('liberado por exceção');
             return linha(
-              escHtml((a.nome || a.matricula || '—') + (a.matricula && a.nome ? ' (' + a.matricula + ')' : '')
+              escHtml('Evento de acesso agregado'
                 + (marcas.length ? ' · ' + marcas.join(' · ') : '')),
               '<strong>' + (a.resultado === 'recusado' ? 'recusado' : 'entrou') + '</strong> · '
                 + escHtml(formatarDataHora(a.em)));
@@ -1521,7 +1531,8 @@
         const coresNivel = { critico: '#b91c1c', atencao: '#b45309', observacao: '#64748b', positivo: '#15803d' };
         const secoes = [['Faturamento', 'faturamento'], ['Resultado', 'resultado'], ['Contas', 'contas'],
                         ['Estoque', 'estoque'], ['Vendas', 'vendas'], ['Clientes', 'clientes'],
-                        ['Logística e Armazéns', 'logistica'], ['Tesouraria', 'tesouraria']]
+                        ['Logística e Armazéns', 'logistica'], ['Tesouraria', 'tesouraria'],
+                        ['Delivery / iFood', 'delivery']]
           .filter(([, chave]) => d.indicadores && d.indicadores[chave] && !d.indicadores[chave].sem_dados)
           .map(([titulo, chave]) => `
             <div style="border:1px solid var(--border); border-radius:10px; padding:12px 14px;">
@@ -1533,7 +1544,7 @@
             <div style="display:grid; gap:6px;">
               <span style="font-size:1.1rem;"><strong>Relatório EDRAS 360° — ${escHtml(empresa.nome || ('Empresa ' + (empresa.id ?? empresaId)))}</strong></span>
               <span>Número do relatório: <strong>${escHtml(d.numero_relatorio || '—')}</strong></span>
-              <span>Nível de confiança: ${seloNivel(d.nivel_confianca)} <span style="color:var(--muted); font-size:0.85rem;">${escHtml(d.confianca_motivo || '')}</span></span>
+              <span>Nível de confiança (efetivo): ${seloNivel(d.nivel_confianca)}${d.nivel_calculado_ponte && d.nivel_calculado_ponte !== d.nivel_confianca ? ` <span style="color:var(--muted); font-size:0.85rem;">completude calculada ${escHtml(d.nivel_calculado_ponte)} — pendente de termo LGPD + validação do ADM</span>` : ''} <span style="color:var(--muted); font-size:0.85rem;">${escHtml(d.confianca_motivo || '')}</span></span>
               <span>Período: <strong>${escHtml(periodo)}</strong> · Score da ponte: <strong>${d.score === null || d.score === undefined ? 'sem dados' : Number(d.score).toFixed(1)}</strong></span>
               <span style="color:var(--muted); font-size:0.85rem;">Autorizado em ${escHtml(formatarDataHora(d.autorizado_em))} · gerado em ${escHtml(formatarDataHora(d.gerado_em))}</span>
             </div>

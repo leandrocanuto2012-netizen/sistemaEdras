@@ -937,7 +937,7 @@ def _linhas_espelhadas_erp(cur, empresas_por_id):
         autorizadas = None
     if autorizadas is None:
         return None, ("Empresas espelhadas do LcA-ERP indisponíveis "
-                      "agora — a lista do EDRAS segue sem inventar.")
+                      "agora — a lista do EDRAS segue sem inventar."), None
     vinculadas = set()
     try:
         if _tabela_existe(cur, "ponte_erp_vinculos"):
@@ -952,6 +952,9 @@ def _linhas_espelhadas_erp(cur, empresas_por_id):
             pass
         vinculadas = set()
     linhas = []
+    # Conectadas a ponte = todas as autorizadas (verde), inclusive
+    # a vinculada que nao duplica linha no radar.
+    total_conectadas = len(autorizadas)
     for emp in autorizadas:
         if emp["erp_empresa_id"] in vinculadas:
             continue
@@ -973,7 +976,8 @@ def _linhas_espelhadas_erp(cur, empresas_por_id):
             "cadastrada_em": emp.get("autorizado_em"),
             "criado_em": emp.get("autorizado_em"),
             "status": "ESPELHADA_ERP",
-            "status_conexao": "Verde ligado",
+            "online_agora": True,
+            "status_conexao": "Conectado · verde ligado",
             # Selo efetivo sem validacao registrada: Bronze. O
             # calculado da ponte so aparece dentro do 360.
             "nivel_confianca": "BRONZE",
@@ -988,10 +992,11 @@ def _linhas_espelhadas_erp(cur, empresas_por_id):
             "potencial_receita_edras": None,
             "dados_disponiveis": True,
             "erro_diagnostico": ("Espelhada do LcA-ERP (verde ligado) — "
-                                 "agregados do segmento ao abrir o 360°."),
+                                 "abrir 360° para diagnóstico e agregados "
+                                 "do segmento."),
             "diagnostico_pendente": True,
         })
-    return linhas, None
+    return linhas, None, total_conectadas
 
 
 @consultoria_bp.route("/api/admin/carteira-360", methods=["GET", "OPTIONS"])
@@ -1014,6 +1019,7 @@ def admin_carteira_360():
         in ("1", "true", "sim", "detalhado")
     inicio_carteira = time.monotonic()
     diagnosticos_pendentes = 0
+    total_conectadas_ponte = None
     empresas_resultado = []
     pessoas_fisicas = []
     total_empresas = 0
@@ -1076,7 +1082,8 @@ def admin_carteira_360():
             # Verde ligado no ERP = espelhada no radar, sem vinculo
             # manual; desligou, some. Falha aqui nao derruba a lista.
             try:
-                espelhadas, aviso_espelho = _linhas_espelhadas_erp(
+                (espelhadas, aviso_espelho,
+                 total_conectadas_ponte) = _linhas_espelhadas_erp(
                     cur, empresas_por_id)
                 if espelhadas is None:
                     if aviso_espelho:
@@ -1102,6 +1109,7 @@ def admin_carteira_360():
     return jsonify({
         "ok": True,
         "total_empresas": total_empresas,
+        "total_conectadas_ponte": total_conectadas_ponte,
         "exibidas": len(empresas_resultado),
         "total_pessoas_fisicas": total_pessoas,
         "exibidas_pessoas_fisicas": len(pessoas_fisicas),
