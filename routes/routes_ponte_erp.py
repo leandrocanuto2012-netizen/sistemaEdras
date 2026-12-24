@@ -886,6 +886,146 @@ def achado_eventos(eventos):
                      f"({orcamentos} orçamento(s) em aberto)."}
 
 
+LOGISTICA_SEM_DADOS = {"sem_dados": True}
+TESOURARIA_SEM_DADOS = {"sem_dados": True}
+
+
+def _qtd_espelho(valor):
+    """Contagem do espelho logistica/tesouraria: inteiro >= 0 ou None."""
+    return _qtd(valor)
+
+
+def _valor_espelho(valor):
+    numero = _num(valor)
+    if numero is None or numero < 0 or abs(numero) > 1_000_000_000_000:
+        return None
+    return round(numero, 2)
+
+
+def _cargas_espelho(bruto):
+    if not isinstance(bruto, dict):
+        return None
+    registros = _qtd_espelho(bruto.get("registros"))
+    armazenadas = _qtd_espelho(bruto.get("armazenadas"))
+    expedidas = _qtd_espelho(bruto.get("expedidas"))
+    quantidade = _valor_espelho(bruto.get("quantidade_armazenada"))
+    if None in (registros, armazenadas, expedidas, quantidade):
+        return None
+    return {"registros": registros, "armazenadas": armazenadas,
+            "quantidade_armazenada": quantidade, "expedidas": expedidas}
+
+
+def sanitizar_logistica(bruto):
+    """Espelho Logistica e Armazens do ERP, validado e sem dado pessoal.
+
+    Contrato do ERP (ponte-edras.js montarLogistica): agregados de
+    cargas seco/frio, contagens de etiquetas/notas/conferencias/
+    inventarios, cobrancas confirmadas e faturamento do cliente do
+    mes separado em movimentacao/transporte/armazenamento. Nome de
+    cliente, lote, pallet e endereco nao vem no contrato e campo
+    fora dele e descartado. Bloco ausente (outro segmento) ou
+    invalido = sem dados, nunca zero inventado.
+    """
+    if not isinstance(bruto, dict):
+        return dict(LOGISTICA_SEM_DADOS)
+    seco = _cargas_espelho(bruto.get("armazem_seco"))
+    frio = _cargas_espelho(bruto.get("frio_sensivel"))
+    if seco is None or frio is None:
+        return dict(LOGISTICA_SEM_DADOS)
+    contagens = {}
+    for campo in ("etiquetas_entrada_qtd", "notas_movimentacao_qtd",
+                  "conferencias_estoque_qtd", "conferencias_saida_qtd",
+                  "inventarios_qtd"):
+        valor = _qtd_espelho(bruto.get(campo))
+        if valor is None:
+            return dict(LOGISTICA_SEM_DADOS)
+        contagens[campo] = valor
+    cobrancas = bruto.get("cobrancas_confirmadas")
+    faturamento = bruto.get("faturamento_cliente")
+    if not isinstance(cobrancas, dict) or not isinstance(faturamento, dict):
+        return dict(LOGISTICA_SEM_DADOS)
+    cob_qtd = _qtd_espelho(cobrancas.get("qtd"))
+    cob_valor = _valor_espelho(cobrancas.get("valor"))
+    fat = {}
+    for campo in ("qtd", "mes_atual_qtd"):
+        valor = _qtd_espelho(faturamento.get(campo))
+        if valor is None:
+            return dict(LOGISTICA_SEM_DADOS)
+        fat[campo] = valor
+    for campo in ("total", "mes_atual_total", "mes_atual_movimentacao",
+                  "mes_atual_transporte", "mes_atual_armazenamento"):
+        valor = _valor_espelho(faturamento.get(campo))
+        if valor is None:
+            return dict(LOGISTICA_SEM_DADOS)
+        fat[campo] = valor
+    if cob_qtd is None or cob_valor is None:
+        return dict(LOGISTICA_SEM_DADOS)
+    return {"sem_dados": False, "segmento": "logistica_armazens",
+            "armazem_seco": seco, "frio_sensivel": frio, **contagens,
+            "cobrancas_confirmadas": {"qtd": cob_qtd, "valor": cob_valor},
+            "faturamento_cliente": fat}
+
+
+def sanitizar_tesouraria(bruto):
+    """Espelho da tesouraria do ERP: status de hoje, saldo e caixas."""
+    if not isinstance(bruto, dict):
+        return dict(TESOURARIA_SEM_DADOS)
+    status = bruto.get("hoje_status")
+    if status not in ("aberta", "fechada", "sem_registro_hoje"):
+        return dict(TESOURARIA_SEM_DADOS)
+    saldo = bruto.get("saldo_atual")
+    if saldo is not None:
+        saldo = _num(saldo)
+        if saldo is None or abs(saldo) > 1_000_000_000_000:
+            return dict(TESOURARIA_SEM_DADOS)
+        saldo = round(saldo, 2)
+    ok, referencia = _data_iso(bruto.get("saldo_referencia_data"))
+    caixas_qtd = _qtd_espelho(bruto.get("caixas_abertos_qtd"))
+    caixas_saldo = _num(bruto.get("caixas_abertos_saldo"))
+    if not ok or caixas_qtd is None or caixas_saldo is None:
+        return dict(TESOURARIA_SEM_DADOS)
+    return {"sem_dados": False, "hoje_status": status,
+            "saldo_atual": saldo, "saldo_referencia_data": referencia,
+            "caixas_abertos_qtd": caixas_qtd,
+            "caixas_abertos_saldo": round(caixas_saldo, 2)}
+
+
+def achados_logistica_tesouraria(logistica, tesouraria):
+    """Achados do espelho logistica/tesouraria, sempre desconto 0."""
+    achados = []
+    if logistica and not logistica.get("sem_dados"):
+        seco = logistica["armazem_seco"]
+        frio = logistica["frio_sensivel"]
+        fat = logistica["faturamento_cliente"]
+        achados.append({
+            "nivel": "observacao", "desconto": 0,
+            "texto": (
+                "Logística e Armazéns espelhada do LcA-ERP: "
+                f"{seco['armazenadas']} carga(s) no seco e "
+                f"{frio['armazenadas']} no frio sensível armazenadas, "
+                f"{logistica['conferencias_saida_qtd']} conferência(s) "
+                f"de saída, {logistica['inventarios_qtd']} inventário(s) "
+                f"e faturamento do cliente no mês de "
+                f"{_brl_achado(fat['mes_atual_total'])} "
+                f"(movimentação {_brl_achado(fat['mes_atual_movimentacao'])}, "
+                f"transporte {_brl_achado(fat['mes_atual_transporte'])}, "
+                f"armazenamento {_brl_achado(fat['mes_atual_armazenamento'])}) "
+                "— só agregados, sem nome de cliente, lote, pallet "
+                "ou endereço.")})
+    if tesouraria and not tesouraria.get("sem_dados"):
+        saldo = tesouraria.get("saldo_atual")
+        saldo_txt = ("sem saldo registrado" if saldo is None
+                     else _brl_achado(saldo))
+        achados.append({
+            "nivel": "observacao", "desconto": 0,
+            "texto": (
+                f"Tesouraria espelhada do LcA-ERP: hoje "
+                f"{tesouraria['hoje_status']}, saldo {saldo_txt}, "
+                f"{tesouraria['caixas_abertos_qtd']} caixa(s) aberto(s).")})
+    return achados
+
+
+
 def nivel_confianca_diagnostico(dados, sinais):
     """Nivel de confianca do cabecalho (Bronze/Prata/Ouro).
 
@@ -1004,6 +1144,10 @@ def montar_diagnostico(dados):
     tributos_achados = achado_tributos(tributos)
     acessos_achados = [achado_acessos(sanitizar_acessos(dados.get("acessos")))]
     eventos_achados = [achado_eventos(sanitizar_eventos(dados.get("eventos")))]
+    logistica_espelho = sanitizar_logistica(dados.get("logistica"))
+    tesouraria_espelho = sanitizar_tesouraria(dados.get("tesouraria"))
+    logistica_achados = achados_logistica_tesouraria(
+        logistica_espelho, tesouraria_espelho)
     faturamento = dados.get("faturamento") or {}
     resultado = dados.get("resultado") or {}
     contas = dados.get("contas") or {}
@@ -1060,13 +1204,19 @@ def montar_diagnostico(dados):
         vencidas_valor, _buscar(estoque, "valor"),
         _buscar(vendas, "qtd"), vencidas_qtd,
         _buscar(estoque, "itens"), abaixo_minimo,
+        (logistica_espelho.get("faturamento_cliente") or {}).get("mes_atual_total")
+        if not logistica_espelho.get("sem_dados") else None,
+        (logistica_espelho.get("armazem_seco") or {}).get("armazenadas")
+        if not logistica_espelho.get("sem_dados") else None,
+        (logistica_espelho.get("frio_sensivel") or {}).get("armazenadas")
+        if not logistica_espelho.get("sem_dados") else None,
     ]
     if not any(v is not None and v != 0 for v in atividade):
         return {
             "score": None,
             "achados": [{"nivel": "observacao", "desconto": 0,
                          "texto": "Sem dados suficientes para o diagnóstico: a empresa ainda não tem vendas, contas ou estoque no período."}]
-                       + pessoas_achados + acessos_achados + eventos_achados + tributos_achados,
+                       + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados,
             "tributos_reforma": tributos,
             "sinais_avaliados": 0,
             "nivel_confianca": nivel_confianca_diagnostico(dados, 0)[0],
@@ -1155,7 +1305,7 @@ def montar_diagnostico(dados):
             "score": None,
             "achados": [{"nivel": "observacao", "desconto": 0,
                          "texto": "Sem dados suficientes para o diagnóstico: o resumo do ERP veio vazio ou sem os indicadores esperados."}]
-                       + pessoas_achados + acessos_achados + eventos_achados + tributos_achados,
+                       + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados,
             "tributos_reforma": tributos,
             "sinais_avaliados": 0,
             "nivel_confianca": nivel_confianca_diagnostico(dados, 0)[0],
@@ -1165,12 +1315,78 @@ def montar_diagnostico(dados):
     nivel, motivo = nivel_confianca_diagnostico(dados, sinais)
     return {
         "score": round(max(0.0, min(100.0, 100.0 - penalidade)), 1),
-        "achados": achados + pessoas_achados + acessos_achados + eventos_achados + tributos_achados,
+        "achados": achados + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados,
         "tributos_reforma": tributos,
         "sinais_avaliados": sinais,
         "nivel_confianca": nivel,
         "confianca_motivo": motivo,
     }
+
+
+def sanitizar_autorizadas_erp(bruto):
+    """Lista de empresas do ERP com ponte autorizada (verde ligado).
+
+    Contrato do ERP: {ok, empresas:[{empresa_id, nome, segmento,
+    autorizado_em}]} — so quem autorizou entra; revogou, sai da
+    lista e para de mostrar no EDRAS. Item invalido e descartado,
+    duplicado por empresa_id conta uma vez.
+    """
+    if not isinstance(bruto, dict) or not isinstance(bruto.get("empresas"), list):
+        return None
+    saida = []
+    vistos = set()
+    for item in bruto["empresas"][:1000]:
+        if not isinstance(item, dict):
+            continue
+        empresa_id = _inteiro_estrito(item.get("empresa_id"))
+        if empresa_id is None or empresa_id <= 0 or empresa_id in vistos:
+            continue
+        vistos.add(empresa_id)
+        nome = item.get("nome")
+        segmento = item.get("segmento")
+        autorizado_em = item.get("autorizado_em")
+        saida.append({
+            "erp_empresa_id": empresa_id,
+            "nome": nome[:160] if isinstance(nome, str) and nome.strip()
+                    else f"Empresa {empresa_id} (LcA-ERP)",
+            "segmento": segmento[:60] if isinstance(segmento, str)
+                        and segmento.strip() else None,
+            "autorizado_em": autorizado_em[:40]
+                             if isinstance(autorizado_em, str) else None,
+        })
+    return saida
+
+
+def buscar_autorizadas_erp():
+    """Empresas autorizadas no ERP agora, ou None se ponte inacessivel.
+
+    Regra Leandro 23/12/2026: deu verde no ERP, mostra no EDRAS sem
+    vinculo manual; desligou, para de mostrar. A fonte e o ERP
+    servidor-a-servidor com o segredo da ponte; sem segredo ou ERP
+    fora, None honesto (radar avisa, nao inventa lista).
+    """
+    segredo = os.getenv("PONTE_EDRAS_SECRET", "").strip()
+    if not segredo:
+        return None
+    base = (os.getenv("ERP_BASE_URL") or ERP_BASE_URL_PADRAO).strip().rstrip("/")
+    try:
+        resp = requests.get(
+            f"{base}/api/ponte-edras/autorizadas",
+            headers={"X-Ponte-Secret": segredo},
+            timeout=TIMEOUT_SEGUNDOS,
+        )
+    except requests.RequestException as e:
+        current_app.logger.warning(
+            f"ponte-erp autorizadas: falha ao falar com o ERP: {e}")
+        return None
+    if resp.status_code != 200:
+        current_app.logger.warning(
+            f"ponte-erp autorizadas: ERP respondeu {resp.status_code}")
+        return None
+    try:
+        return sanitizar_autorizadas_erp(resp.json())
+    except ValueError:
+        return None
 
 
 @ponte_erp_bp.route("/api/ponte-erp/diagnostico", methods=["GET", "OPTIONS"])
@@ -1321,6 +1537,10 @@ def diagnostico_ponte_erp():
             # Suporte master espelhado (só com ponte autorizada):
             # liberação, solicitação e último relatório/log.
             "suporte_master": sanitizar_suporte_master(dados.get("suporte_master")),
+            # Logistica e Armazens + tesouraria espelhados (so
+            # agregados validados; sem dados = bloco sem_dados).
+            "logistica": sanitizar_logistica(dados.get("logistica")),
+            "tesouraria": sanitizar_tesouraria(dados.get("tesouraria")),
         },
         "score": diagnostico["score"],
         "achados": diagnostico["achados"],

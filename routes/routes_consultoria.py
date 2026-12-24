@@ -921,6 +921,76 @@ def _empresas_por_id(cur):
             for r in cur.fetchall()}
 
 
+def _linhas_espelhadas_erp(cur, empresas_por_id):
+    """Empresas do ERP com verde ligado entram no radar sozinhas.
+
+    Sem vinculo manual: autorizou no ERP, aparece aqui como
+    espelhada (Abrir 360 abre o diagnostico da ponte pelo codigo
+    ERP); revogou, some da lista. Empresa ja vinculada a um
+    cadastro EDRAS nao duplica: o cadastro dela ja esta no radar.
+    ERP inacessivel = (None, aviso honesto), lista do EDRAS segue.
+    """
+    try:
+        from routes.routes_ponte_erp import buscar_autorizadas_erp
+        autorizadas = buscar_autorizadas_erp()
+    except Exception:
+        autorizadas = None
+    if autorizadas is None:
+        return None, ("Empresas espelhadas do LcA-ERP indisponíveis "
+                      "agora — a lista do EDRAS segue sem inventar.")
+    vinculadas = set()
+    try:
+        if _tabela_existe(cur, "ponte_erp_vinculos"):
+            cur.execute("SELECT erp_empresa_id, empresa_id::text AS empresa_id "
+                        "FROM public.ponte_erp_vinculos")
+            vinculadas = {int(r["erp_empresa_id"]) for r in cur.fetchall()
+                          if str(r.get("empresa_id")) in empresas_por_id}
+    except Exception:
+        try:
+            cur.connection.rollback()
+        except Exception:
+            pass
+        vinculadas = set()
+    linhas = []
+    for emp in autorizadas:
+        if emp["erp_empresa_id"] in vinculadas:
+            continue
+        linhas.append({
+            "id": f"erp-{emp['erp_empresa_id']}",
+            "tipo": "EMPRESA",
+            "tipo_pessoa": "PJ",
+            "nome": emp["nome"],
+            "cnpj": None,
+            "documento_mascarado": "Espelhada do LcA-ERP",
+            "setor": emp.get("segmento") or "—",
+            "setor_definido": bool(emp.get("segmento")),
+            "benchmark_disponivel": False,
+            "aviso_setor": None,
+            "numero_conta": emp["erp_empresa_id"],
+            "erp_empresa_id": emp["erp_empresa_id"],
+            "espelhada_erp": True,
+            "ponte_ligada": True,
+            "cadastrada_em": emp.get("autorizado_em"),
+            "criado_em": emp.get("autorizado_em"),
+            "status": "ESPELHADA_ERP",
+            "nivel_confianca": None,
+            "score_360": None,
+            "faturamento_mensal": None,
+            "margem_liquida": None,
+            "saldo_caixa": None,
+            "cet_medio": None,
+            "status_cnd": None,
+            "oportunidade_grande": False,
+            "oportunidades_lista": [],
+            "potencial_receita_edras": None,
+            "dados_disponiveis": True,
+            "erro_diagnostico": ("Espelhada do LcA-ERP (verde ligado) — "
+                                 "agregados do segmento ao abrir o 360°."),
+            "diagnostico_pendente": True,
+        })
+    return linhas, None
+
+
 @consultoria_bp.route("/api/admin/carteira-360", methods=["GET", "OPTIONS"])
 @admin_required_api
 def admin_carteira_360():
@@ -1000,6 +1070,25 @@ def admin_carteira_360():
                 conn.rollback()
                 avisos.append(
                     "Não foi possível carregar as pessoas físicas agora.")
+            # Verde ligado no ERP = espelhada no radar, sem vinculo
+            # manual; desligou, some. Falha aqui nao derruba a lista.
+            try:
+                espelhadas, aviso_espelho = _linhas_espelhadas_erp(
+                    cur, empresas_por_id)
+                if espelhadas is None:
+                    if aviso_espelho:
+                        avisos.append(aviso_espelho)
+                else:
+                    empresas_resultado.extend(espelhadas)
+                    total_empresas += len(espelhadas)
+                    diagnosticos_pendentes += len(espelhadas)
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                avisos.append(
+                    "Empresas espelhadas do LcA-ERP indisponíveis agora.")
     except Exception:
         return jsonify({
             "erro": "Não foi possível carregar a carteira agora. "

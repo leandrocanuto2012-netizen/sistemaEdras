@@ -669,7 +669,7 @@
           if (!sel) return;
           const atual = sel.value;
           sel.innerHTML = empresas.length
-            ? empresas.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.nome || c.id)}</option>`).join('')
+            ? empresas.filter(c => !c.espelhada_erp).map(c => `<option value="${escHtml(c.id)}">${escHtml(c.nome || c.id)}</option>`).join('')
             : `<option value="">${opcaoVazia}</option>`;
           if (atual) sel.value = atual;
         };
@@ -764,9 +764,11 @@
         const idValido = /^[A-Za-z0-9-]{1,64}$/.test(id);
         return `
         <tr>
-          <td>${idValido
+          <td>${c.espelhada_erp
+            ? `<a class="nome-360" href="#" onclick="abrirEspelhadaErp(${Number(c.erp_empresa_id) || 0}); return false;">${escHtml(c.nome || '—')}</a>`
+            : (idValido
             ? `<a class="nome-360" href="/entrar?inspecionar_empresa_id=${encodeURIComponent(id)}">${escHtml(c.nome || '—')}</a>`
-            : `<strong>${escHtml(c.nome || '—')}</strong>`}<br><span style="font-size:12px; color:var(--muted);">Empresa · ${escHtml(c.documento_mascarado || c.cnpj || 'Não informado')}</span></td>
+            : `<strong>${escHtml(c.nome || '—')}</strong>`)}<br><span style="font-size:12px; color:var(--muted);">${c.espelhada_erp ? 'Espelhada do LcA-ERP · verde ligado' : 'Empresa · ' + escHtml(c.documento_mascarado || c.cnpj || 'Não informado')}</span></td>
           <td>${formatarDataHora(c.cadastrada_em || c.criado_em)}</td>
           <td>${c.online_agora === undefined
             ? '—'
@@ -784,9 +786,11 @@
             <span style="font-size:12px;">${escHtml((c.oportunidades_lista || []).join('; ') || c.erro_diagnostico || '—')}</span>
           </td>
           <td>${formatarBRL(c.potencial_receita_edras)}</td>
-          <td>${idValido
+          <td>${c.espelhada_erp
+            ? `<button type="button" onclick="abrirEspelhadaErp(${Number(c.erp_empresa_id) || 0})">Abrir 360°</button>`
+            : (idValido
             ? `<a href="/entrar?inspecionar_empresa_id=${encodeURIComponent(id)}" style="text-decoration:none;"><button type="button">Abrir 360°</button></a>`
-            : '—'}</td>
+            : '—')}</td>
         </tr>`;
       }).join('');
       const linhasPessoas = pessoasLista.map(p => {
@@ -1482,6 +1486,15 @@
       </div>`;
     }
 
+    function abrirEspelhadaErp(erpEmpresaId) {
+      const campo = document.getElementById('ponte-empresa-id');
+      if (campo) {
+        campo.value = erpEmpresaId;
+        campo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      gerarDiagnosticoPonte();
+    }
+
     async function gerarDiagnosticoPonte() {
       const erroEl = document.getElementById('erro-ponte');
       const resultadoEl = document.getElementById('resultado-ponte');
@@ -1509,8 +1522,9 @@
           : '—';
         const coresNivel = { critico: '#b91c1c', atencao: '#b45309', observacao: '#64748b', positivo: '#15803d' };
         const secoes = [['Faturamento', 'faturamento'], ['Resultado', 'resultado'], ['Contas', 'contas'],
-                        ['Estoque', 'estoque'], ['Vendas', 'vendas'], ['Clientes', 'clientes']]
-          .filter(([, chave]) => d.indicadores && d.indicadores[chave])
+                        ['Estoque', 'estoque'], ['Vendas', 'vendas'], ['Clientes', 'clientes'],
+                        ['Logística e Armazéns', 'logistica'], ['Tesouraria', 'tesouraria']]
+          .filter(([, chave]) => d.indicadores && d.indicadores[chave] && !d.indicadores[chave].sem_dados)
           .map(([titulo, chave]) => `
             <div style="border:1px solid var(--border); border-radius:10px; padding:12px 14px;">
               <strong>${titulo}</strong>
