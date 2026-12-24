@@ -158,9 +158,15 @@ def _injetar_botao_voltar(response):
             mudou = True
         if (request.path not in _CAMINHOS_SITE_PUBLICO
                 and "voltar.js" not in corpo and "</body>" in corpo):
-            corpo = corpo.replace(
-                "</body>",
-                '<script src="/static/voltar.js" defer></script></body>', 1)
+            # ÚLTIMO </body>, nunca o primeiro: o JS da tela monta
+            # documentos de impressão (relatório/APIE) com "</body>"
+            # dentro de string. Injetar ali fecha o <script> inline
+            # no meio e o resto do código vaza como texto na tela,
+            # derrubando o login (defeito de 24/12/2026).
+            antes, sep, depois = corpo.rpartition("</body>")
+            corpo = (antes
+                     + '<script src="/static/voltar.js" defer></script>'
+                     + sep + depois)
             mudou = True
         if mudou:
             response.set_data(corpo)

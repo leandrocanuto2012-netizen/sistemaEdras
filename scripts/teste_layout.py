@@ -21,6 +21,12 @@ checa('"/static/layout.css"' in app or "/static/layout.css" in app,
       "app.py injeta layout.css")
 checa("_CAMINHOS_SITE_PUBLICO" in app and "voltar.js" in app,
       "voltar continua só nas telas do sistema")
+# Defeito 24/12/2026: injetar voltar.js no PRIMEIRO </body> caía
+# dentro da string JS do documento de impressão da APIE, fechava o
+# <script> inline e vazava o resto do código como texto no login.
+checa('corpo.rpartition("</body>")' in app
+      and 'corpo.replace(\n                "</body>"' not in app,
+      "voltar.js injeta no ultimo </body>, nunca dentro de string JS")
 
 sw = open(os.path.join(RAIZ, "static", "sw.js"), encoding="utf-8").read()
 checa("edras360-v4" in sw and "/static/layout.css" in sw
