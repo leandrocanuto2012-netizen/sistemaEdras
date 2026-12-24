@@ -1522,23 +1522,22 @@ def buscar_autorizadas_erp():
         return None
 
 
-@ponte_erp_bp.route("/api/ponte-erp/diagnostico", methods=["GET", "OPTIONS"])
-@admin_required_api
-def diagnostico_ponte_erp():
-    empresa_id = (request.args.get("empresa_id") or "").strip()
-    if not re.fullmatch(r"[0-9]+", empresa_id) or int(empresa_id) <= 0:
-        return jsonify({
-            "erro": "Informe o código (número) da empresa no LcA-ERP.",
-            "codigo": "empresa_id_invalido",
-        }), 400
+def _buscar_diagnostico_erp(empresa_id):
+    """Diagnostico da ponte pelo codigo ERP.
+
+    Devolve (dados, None) ou (None, (resposta, status)). Compartilhado
+    entre o administrador (Console ADM, puxa o relatorio de qualquer
+    espelhada) e o cliente (meu-360, so a propria empresa vinculada).
+    Verde desligado no ERP = 403 sem_autorizacao, sem dado velho.
+    """
 
     segredo = os.getenv("PONTE_EDRAS_SECRET", "").strip()
     if not segredo:
-        return jsonify({
+        return None, (jsonify({
             "erro": "A ponte com o LcA-ERP está desligada: falta configurar "
                     "PONTE_EDRAS_SECRET no EDRAS 360° (mesmo segredo nos dois sistemas).",
             "codigo": "ponte_desligada",
-        }), 503
+        }), 503)
 
     base = (os.getenv("ERP_BASE_URL") or ERP_BASE_URL_PADRAO).strip().rstrip("/")
     try:
@@ -1550,58 +1549,62 @@ def diagnostico_ponte_erp():
         )
     except requests.RequestException as e:
         current_app.logger.warning(f"ponte-erp: falha ao falar com o ERP: {e}")
-        return jsonify({
+        return None, (jsonify({
             "erro": "Não foi possível falar com o LcA-ERP agora. "
                     "Confira se o ERP está no ar e tente novamente.",
             "codigo": "erp_inacessivel",
-        }), 502
+        }), 502)
 
     if resp.status_code == 403:
-        return jsonify({
+        return None, (jsonify({
             "erro": "Esta empresa ainda não autorizou o EDRAS 360°. "
                     "A empresa precisa autorizar no painel do LcA-ERP "
                     "(autorização registrada e revogável) para o diagnóstico ser gerado.",
             "codigo": "sem_autorizacao",
-        }), 403
+        }), 403)
     if resp.status_code == 401:
-        return jsonify({
+        return None, (jsonify({
             "erro": "O LcA-ERP recusou o segredo da ponte. Confira se "
                     "PONTE_EDRAS_SECRET é o mesmo nos dois sistemas.",
             "codigo": "segredo_invalido",
-        }), 502
+        }), 502)
     if resp.status_code == 503:
-        return jsonify({
+        return None, (jsonify({
             "erro": "A ponte não está configurada no LcA-ERP "
                     "(falta o segredo do lado do ERP).",
             "codigo": "ponte_nao_configurada_erp",
-        }), 503
+        }), 503)
     if resp.status_code == 404:
-        return jsonify({
+        return None, (jsonify({
             "erro": "Empresa não encontrada no LcA-ERP. Confira o código da empresa.",
             "codigo": "empresa_nao_encontrada",
-        }), 404
+        }), 404)
     if resp.status_code != 200:
         current_app.logger.warning(
             f"ponte-erp: ERP respondeu {resp.status_code} para empresa {empresa_id}")
-        return jsonify({
+        return None, (jsonify({
             "erro": "O LcA-ERP respondeu com erro ao gerar o resumo. "
                     "Tente novamente mais tarde.",
             "codigo": "erro_erp",
-        }), 502
+        }), 502)
 
     try:
         dados = resp.json()
     except ValueError:
-        return jsonify({
+        return None, (jsonify({
             "erro": "O LcA-ERP devolveu uma resposta que não é um resumo válido.",
             "codigo": "resposta_invalida",
-        }), 502
+        }), 502)
     if not isinstance(dados, dict):
-        return jsonify({
+        return None, (jsonify({
             "erro": "O LcA-ERP devolveu uma resposta que não é um resumo válido.",
             "codigo": "resposta_invalida",
-        }), 502
+        }), 502)
 
+    return dados, None
+
+
+def _payload_diagnostico_ponte(dados, empresa_id, fonte_registro):
     diagnostico = montar_diagnostico(dados)
     # Cabecalho do relatorio: numero unico de conferencia, nivel de
     # confianca e QR Code com os dados de conferencia (sem resumo
@@ -1636,7 +1639,7 @@ def diagnostico_ponte_erp():
             montar_registro_diagnostico, registrar_diagnostico)
         empresa_payload = dados.get("empresa") or {}
         registrar_diagnostico(_get_db, montar_registro_diagnostico(
-            "ponte_erp", diagnostico.get("score"),
+            fonte_registro, diagnostico.get("score"),
             erp_empresa_id=int(empresa_id),
             numero_relatorio=numero_relatorio,
             nivel_confianca=diagnostico.get("nivel_confianca"),
@@ -1646,7 +1649,7 @@ def diagnostico_ponte_erp():
     except Exception as e:
         current_app.logger.warning(
             f"ponte-erp: registro do diagnóstico falhou: {e}")
-    return jsonify({
+    return {
         "ok": True,
         "empresa": dados.get("empresa") or {"id": int(empresa_id)},
         "autorizado_em": dados.get("autorizado_em"),
@@ -1687,7 +1690,99 @@ def diagnostico_ponte_erp():
         "confianca_motivo": diagnostico.get("confianca_motivo"),
         "qr_code": qr_code,
         "qr_conteudo": qr_conteudo,
-    }), 200
+    }
+
+
+
+@ponte_erp_bp.route("/api/ponte-erp/diagnostico", methods=["GET", "OPTIONS"])
+@admin_required_api
+def diagnostico_ponte_erp():
+    """Administrador puxa o relatorio 360 de uma espelhada (Console)."""
+    empresa_id = (request.args.get("empresa_id") or "").strip()
+    if not re.fullmatch(r"[0-9]+", empresa_id) or int(empresa_id) <= 0:
+        return jsonify({
+            "erro": "Informe o código (número) da empresa no LcA-ERP.",
+            "codigo": "empresa_id_invalido",
+        }), 400
+    dados, erro = _buscar_diagnostico_erp(int(empresa_id))
+    if erro:
+        return erro
+    return jsonify(_payload_diagnostico_ponte(
+        dados, int(empresa_id), "ponte_erp")), 200
+
+
+@ponte_erp_bp.route("/api/ponte-erp/meu-360", methods=["GET", "OPTIONS"])
+@login_required_api
+def meu_360_ponte_erp():
+    """Visao 360 do proprio cliente espelhado (regra Leandro 23/12).
+
+    Administrador so puxa o relatorio pelo Console ADM; quem tem a
+    visao 360 e o cliente, e so a dele: a empresa vem da sessao e do
+    vinculo gravado, nunca de parametro -- pedir outra empresa nao
+    existe nesta rota. Sem vinculo ou verde desligado no ERP, a
+    resposta e honesta (ligado=False) e nenhum dado velho e mostrado
+    como atual. CEO/grupo nao tem papel proprio no EDRAS: grupo so
+    pelo Console ADM; aqui cada conta ve a propria empresa.
+    """
+    ctx = _ctx_usuario()
+    if _eh_admin(ctx):
+        return jsonify({
+            "erro": "Administrador puxa o relatório 360° pelo Console ADM. "
+                    "A visão 360° desta rota é a do próprio cliente.",
+            "codigo": "admin_use_console",
+        }), 403
+    empresa_id = str(ctx.get("empresa_id") or "").strip()
+    if not empresa_id:
+        return jsonify({
+            "ok": True, "ligado": False, "motivo": "sem_vinculo",
+            "mensagem": "Sua conta ainda não está vinculada a uma empresa "
+                        "do LcA-ERP. Cadastre-se no EDRAS 360° com a sua "
+                        "própria senha e peça o vínculo da sua empresa; "
+                        "ninguém cria senha por você.",
+        }), 200
+    try:
+        with _get_db() as conn, conn.cursor() as cur:
+            cancelada = _assinatura_cancelada(cur, empresa_id)
+            erp_empresa_id = _vinculo_da_empresa(cur, empresa_id)
+            conn.commit()
+    except Exception as e:
+        current_app.logger.warning(f"ponte-erp meu-360: banco: {e}")
+        return jsonify({
+            "ok": True, "ligado": False, "motivo": "estado_indisponivel",
+            "mensagem": MENSAGENS_ESTADO["estado_indisponivel"],
+        }), 200
+    if cancelada:
+        return jsonify({
+            "ok": True, "ligado": False, "motivo": "assinatura_cancelada",
+            "mensagem": MENSAGENS_ESTADO["assinatura_cancelada"],
+        }), 200
+    if not erp_empresa_id:
+        return jsonify({
+            "ok": True, "ligado": False, "motivo": "sem_vinculo",
+            "mensagem": "Sua empresa ainda não está vinculada a uma empresa "
+                        "do LcA-ERP. Com o verde ligado no ERP e o vínculo "
+                        "feito, sua visão 360° espelhada aparece aqui.",
+        }), 200
+    dados, erro = _buscar_diagnostico_erp(int(erp_empresa_id))
+    if erro:
+        resposta, status = erro
+        if status == 403:
+            # Verde desligado/revogado no ERP: corta na hora.
+            return jsonify({
+                "ok": True, "ligado": False, "motivo": "nao_autorizado",
+                "mensagem": "O espelho está desconectado: o verde foi "
+                            "desligado no LcA-ERP e nenhum dado atualizado "
+                            "é mostrado. Ligue o interruptor EDRAS no menu "
+                            "do ERP e aceite o LGPD para voltar a ver.",
+            }), 200
+        return erro
+    payload = _payload_diagnostico_ponte(
+        dados, int(erp_empresa_id), "ponte_erp_cliente")
+    payload.update({
+        "ligado": True, "visao": "cliente",
+        "erp_empresa_id": int(erp_empresa_id),
+    })
+    return jsonify(payload), 200
 
 
 # ============================================================================

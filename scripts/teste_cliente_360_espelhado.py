@@ -1,0 +1,170 @@
+"""Visao 360 do proprio cliente espelhado (Leandro 23/12/2026).
+
+Administrador so puxa o relatorio pelo Console ADM; quem tem a
+visao 360 e o cliente, e so a dele. Prova: meu-360 resolve a
+empresa da sessao/vinculo (parametro de outra empresa e ignorado),
+admin e recusado nesta rota, sem vinculo e verde desligado
+respondem honesto sem dado velho, e o front tem o botao do cliente
+reaproveitando a pagina do relatorio espelhado.
+
+python scripts/teste_cliente_360_espelhado.py
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from flask import Flask  # noqa: E402
+
+import routes.routes_ponte_erp as ponte  # noqa: E402
+
+FALHAS = []
+TOTAL = [0]
+
+
+def confere(nome, cond, detalhe=""):
+    TOTAL[0] += 1
+    print(("PASS " if cond else "FAIL ") + nome
+          + ("" if cond else f" :: {detalhe}"))
+    if not cond:
+        FALHAS.append(nome)
+
+
+app = Flask(__name__)
+app.secret_key = "teste"
+app.config["LOGIN_REQUIRED_API"] = lambda fn: fn
+app.config["ADMIN_REQUIRED_API"] = lambda fn: fn
+app.register_blueprint(ponte.ponte_erp_bp)
+os.environ["PONTE_EDRAS_SECRET"] = "segredo-teste"
+
+DADOS_ERP = {
+    "empresa": {"id": 4, "nome": "Teste Logistica 2214 Ltda"},
+    "autorizado_em": "2026-12-23T21:51:00-03:00",
+    "gerado_em": "2026-12-23T22:00:00-03:00",
+    "periodo": {"inicio": "2026-09-25", "fim": "2026-12-23"},
+    "faturamento": {"mes_atual": 1460, "mes_anterior": 0,
+                    "total_90d": 1460},
+    "resultado": {"receitas_90d": 1460, "despesas_90d": 400,
+                  "resultado_90d": 1060, "margem_pct": 72.6},
+    "contas": {"a_receber_aberto": 1260, "a_pagar_aberto": 0,
+               "vencidas_qtd": 0, "vencidas_valor": 0},
+    "estoque": {"itens": 3, "valor_estoque": 100,
+                "abaixo_minimo_qtd": 0},
+    "vendas": {"qtd_90d": 6, "ticket_medio": 243.33},
+    "clientes": {"ativos_qtd": 1},
+}
+
+
+class RespFake:
+    def __init__(self, status, dados):
+        self.status_code = status
+        self._dados = dados
+
+    def json(self):
+        return self._dados
+
+
+chamadas = []
+estado = {"status": 200, "vinculo": 4}
+
+
+def get_fake(url, params=None, headers=None, timeout=None):
+    chamadas.append((url, params))
+    return RespFake(estado["status"], DADOS_ERP)
+
+
+ponte.requests.get = get_fake
+ponte._assinatura_cancelada = lambda cur, empresa_id: False
+ponte._vinculo_da_empresa = lambda cur, empresa_id: estado["vinculo"]
+
+
+class CurFake:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class ConnFake:
+    def cursor(self):
+        return CurFake()
+
+    def commit(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+ponte._get_db = lambda: ConnFake()
+
+
+def chamar(role, empresa_id, query=""):
+    with app.test_client() as c:
+        with c.session_transaction() as sess:
+            sess["usuario_id"] = "u1"
+            sess["empresa_id"] = empresa_id
+            sess["email"] = "cliente@teste.local"
+            sess["role"] = role
+        r = c.get("/api/ponte-erp/meu-360" + query)
+        return r.status_code, r.get_json()
+
+
+# Cliente vinculado verde: ve a propria visao, parametro ignorado.
+chamadas.clear()
+status, corpo = chamar("ADMIN_CLIENTE", "empresa-cliente-1",
+                       "?empresa_id=5&erp_empresa_id=5")
+confere("cliente ve a propria visao 360 espelhada",
+        status == 200 and corpo.get("ligado") is True
+        and corpo.get("visao") == "cliente"
+        and corpo.get("erp_empresa_id") == 4
+        and corpo["empresa"]["nome"].startswith("Teste Logistica"),
+        corpo)
+confere("parametro de outra empresa e ignorado (so a do vinculo)",
+        chamadas and chamadas[0][1] == {"empresa_id": 4}, chamadas)
+
+# Administrador nesta rota: recusado, puxa pelo Console ADM.
+status, corpo = chamar("SUPERADMIN", "")
+confere("admin recusado no meu-360 (relatorio e pelo console)",
+        status == 403 and corpo.get("codigo") == "admin_use_console",
+        corpo)
+
+# Sem vinculo: honesto, sem chamar o ERP, sem dado velho.
+estado["vinculo"] = None
+chamadas.clear()
+status, corpo = chamar("ADMIN_CLIENTE", "empresa-cliente-1")
+confere("sem vinculo responde honesto sem chamar o ERP",
+        status == 200 and corpo.get("ligado") is False
+        and corpo.get("motivo") == "sem_vinculo" and not chamadas,
+        corpo)
+
+# Verde desligado no ERP (403): corta na hora, desconectado honesto.
+estado["vinculo"] = 4
+estado["status"] = 403
+status, corpo = chamar("ADMIN_CLIENTE", "empresa-cliente-1")
+confere("verde desligado corta e diz desconectado",
+        status == 200 and corpo.get("ligado") is False
+        and corpo.get("motivo") == "nao_autorizado"
+        and "indicadores" not in corpo, corpo)
+estado["status"] = 200
+
+# Front: botao do cliente + reaproveita pagina do relatorio.
+raiz = os.path.join(os.path.dirname(__file__), "..")
+with open(os.path.join(raiz, "static", "index.html"),
+          encoding="utf-8") as f:
+    html = f.read()
+confere("front tem Minha visao 360 do cliente",
+        "btn-minha-visao-360" in html
+        and "abrirMinhaVisao360" in html
+        and "/api/ponte-erp/meu-360" in html
+        and "meu_360" in html)
+confere("cliente reaproveita relatorio espelhado sem console ADM",
+        "clienteProprio" in html
+        and "Voltar ao meu painel" in html)
+
+print(f"\n{TOTAL[0] - len(FALHAS)}/{TOTAL[0]} checks")
+sys.exit(1 if FALHAS else 0)

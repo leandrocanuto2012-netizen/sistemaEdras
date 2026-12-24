@@ -665,6 +665,7 @@
         </div>
         <button class="btn" id="btn-recalcular-topo" onclick="recalcularConsultoria()">Recalcular 360°</button>
         <button class="btn-outline" id="btn-atalho-config" onclick="abrirFichario(5)">Configurações & BACEN</button>
+        <button type="button" class="btn" id="btn-minha-visao-360" style="display:none;" onclick="abrirMinhaVisao360()">Minha visão 360°</button>
         <span id="badge-lgpd-topo" class="badge badge-green" title="Conformidade Lei 13.709/2018">LGPD Ativo</span>
         <span id="badge-ecossistema" class="badge badge-red" title="Ecossistema não confirmado: LcA-ERP e EDRAS 360° ainda não estão ligados para esta empresa.">LcA EDRAS 360</span>
         <span id="badge-plano" class="badge badge-blue" title="Plano do EDRAS 360°">Sem plano</span>
@@ -2074,12 +2075,16 @@
         document.getElementById('box-periodo-topo').style.display = 'flex';
         document.getElementById('btn-recalcular-topo').style.display = 'inline-block';
         document.getElementById('btn-atalho-config').style.display = 'inline-block';
+        const btnMinhaVisao = document.getElementById('btn-minha-visao-360');
+        if (btnMinhaVisao) btnMinhaVisao.style.display = 'inline-block';
         const exemplosPedidoCliente = relatoriosExemplosDaUrl();
         if (exemplosPedidoCliente !== null) {
           abrirRelatoriosExemplos(
             exemplosPedidoCliente === 'COMUNICADO'
               ? 'OURO' : exemplosPedidoCliente,
             exemplosPedidoCliente === 'COMUNICADO');
+        } else if (new URLSearchParams(window.location.search).get('meu_360') === '1') {
+          abrirMinhaVisao360();
         } else {
           abrirFichario(1);
           carregarResumo360();
@@ -4157,13 +4162,16 @@
         || 'Não foi possível carregar agora. Nada foi aberto.';
     }
 
-    function prepararTelaInspecao(nomeBadge) {
+    function prepararTelaInspecao(nomeBadge, clienteProprio) {
       document.getElementById('app-shell').style.display = 'block';
       document.getElementById('visao-parceiro').style.display = 'none';
       document.getElementById('visao-cliente').style.display = 'block';
-      document.getElementById('btn-console-adm').style.display = 'inline-block';
+      document.getElementById('btn-console-adm').style.display =
+        clienteProprio ? 'none' : 'inline-block';
       document.getElementById('badge-perfil-logado').innerHTML =
-        `ADM inspecionando: <strong>${escParc(nomeBadge)}</strong> <a href="/static/admin.html" style="margin-left:6px; color:var(--accent);">[Voltar ao Console ADM]</a>`;
+        clienteProprio
+          ? `Minha visão 360°: <strong>${escParc(nomeBadge)}</strong> <a href="/entrar" style="margin-left:6px; color:var(--accent);">[Voltar ao meu painel]</a>`
+          : `ADM inspecionando: <strong>${escParc(nomeBadge)}</strong> <a href="/static/admin.html" style="margin-left:6px; color:var(--accent);">[Voltar ao Console ADM]</a>`;
     }
 
     function esconderFichariosInspecao() {
@@ -4397,7 +4405,48 @@
       }
     }
 
-    function inspecionarEspelhadaComoAdmin(d, codigoErp) {
+
+    // Visao 360 do proprio cliente espelhado (regra Leandro 23/12):
+    // administrador so puxa o relatorio pelo Console ADM; quem tem a
+    // visao 360 e o cliente, e so a dele -- o servidor resolve a
+    // empresa da sessao/vinculo, nenhum codigo vai no pedido.
+    async function abrirMinhaVisao360() {
+      const seq = ++inspecaoCargaSeq;
+      limparTituloEmpresaAtual();
+      neutralizar360Real('Carregando…');
+      document.getElementById('visao-cliente').style.display = 'none';
+      mostrarAvisoInspecao('Carregando a sua visão 360° espelhada do LcA-ERP…');
+      try {
+        const { res, dados } = await buscarInspecao('/api/ponte-erp/meu-360');
+        if (seq !== inspecaoCargaSeq) return;
+        if (!res.ok || !dados || dados.ok !== true) {
+          mostrarAvisoInspecao(escParc(
+            (dados && (dados.erro || dados.mensagem)) ||
+            'Não foi possível carregar a sua visão 360° agora.') +
+            ' <a href="/entrar" style="font-weight:700;">Voltar ao meu painel</a>');
+          return;
+        }
+        if (dados.ligado !== true) {
+          // Sem vinculo ou verde desligado: honesto, sem dado velho.
+          mostrarAvisoInspecao(escParc(dados.mensagem ||
+            'Espelho desconectado.') +
+            ' <a href="/entrar" style="font-weight:700;">Voltar ao meu painel</a>');
+          return;
+        }
+        mostrarAvisoInspecao('');
+        inspecionarEspelhadaComoAdmin(
+          dados, dados.erp_empresa_id, true);
+      } catch (e) {
+        if (seq !== inspecaoCargaSeq) return;
+        mostrarAvisoInspecao(
+          ((e && e.name === 'AbortError')
+            ? 'A sua visão 360° demorou demais para responder (timeout).'
+            : 'Falha de rede ao carregar a sua visão 360°.') +
+          ' <a href="/entrar" style="font-weight:700;">Voltar ao meu painel</a>');
+      }
+    }
+
+    function inspecionarEspelhadaComoAdmin(d, codigoErp, clienteProprio) {
       // Espelhada e relatorio REAL da ponte: nenhum valor de
       // modelo/demonstracao/exemplo pode sobrar na pagina. Desliga
       // o motor de estrategia (recalcularEstrategiaEdras vira
@@ -4417,9 +4466,12 @@
         nome, cnpj: 'Espelhada do LcA-ERP', setor: segmento,
         cadastrada_em: d.autorizado_em || null,
       };
-      atualizarTituloEmpresaAtual(nome, 'Empresa espelhada',
-        'Relatório 360° da empresa espelhada do LcA-ERP');
-      prepararTelaInspecao(nome);
+      atualizarTituloEmpresaAtual(nome,
+        clienteProprio ? 'Minha visão 360°' : 'Empresa espelhada',
+        clienteProprio
+          ? 'Minha visão 360° — espelho autorizado do LcA-ERP'
+          : 'Relatório 360° da empresa espelhada do LcA-ERP');
+      prepararTelaInspecao(nome, clienteProprio);
       const cardPf = document.getElementById('card-pessoa-fisica-360');
       if (cardPf) cardPf.style.display = 'none';
       lgpdEmpresaInspecionadaId = null;
