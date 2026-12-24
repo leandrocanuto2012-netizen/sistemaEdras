@@ -118,15 +118,15 @@ confere("console mostra cards logistica/tesouraria",
 # Verde ligado mostra sozinho: lista de autorizadas sanitizada,
 # duplicado conta uma vez, invalido fora, revogado nao vem na lista.
 aut = sanitizar_autorizadas_erp({"ok": True, "empresas": [
-    {"empresa_id": 4, "nome": "Teste Logística 2214 Ltda",
+    {"empresa_id": 987, "nome": "Empresa Generica 987 Ltda",
      "segmento": "logistica_armazens",
      "autorizado_em": "2026-12-23T21:35:00"},
-    {"empresa_id": 4, "nome": "duplicada"},
-    {"empresa_id": "5", "nome": "id string invalido"},
+    {"empresa_id": 987, "nome": "duplicada"},
+    {"empresa_id": "654", "nome": "id string invalido"},
     {"empresa_id": -1}, "lixo"]})
 confere("autorizadas: so valida uma vez",
         aut is not None and len(aut) == 1
-        and aut[0]["erp_empresa_id"] == 4
+        and aut[0]["erp_empresa_id"] == 987
         and aut[0]["segmento"] == "logistica_armazens", aut)
 confere("autorizadas malformada = None honesto",
         sanitizar_autorizadas_erp({"empresas": "x"}) is None
@@ -153,7 +153,7 @@ from routes.routes_ponte_erp import confianca_ponte
 efetivo, calculado, motivo = confianca_ponte(
     {"faturamento": {"mes_atual": 100}, "resultado": {"receitas_90d": 100},
      "contas": {"a_receber_aberto": 10}, "estoque": {"itens": 1},
-     "vendas": {"qtd_90d": 1}, "clientes": {"ativos": 1}}, 4)
+     "vendas": {"qtd_90d": 1}, "clientes": {"ativos": 1}}, 987)
 confere("espelhada sem validacao = Bronze efetivo",
         efetivo == "BRONZE" and calculado in ("PRATA", "OURO")
         and "termo LGPD" in motivo, (efetivo, calculado, motivo))
@@ -164,9 +164,9 @@ confere("diagnostico nivel efetivo Bronze",
 from routes.routes_admin_geral import montar_visao
 visao = montar_visao(
     [{"id": "a", "nome": "Cadastrada"}], 0, {}, [], None,
-    {4: {"ligado": True, "motivo": "ligado"}}, {}, {},
+    {987: {"ligado": True, "motivo": "ligado"}}, {}, {},
     {"empresas": True}, total_empresas=1,
-    espelhadas=[{"erp_empresa_id": 4, "nome": "Teste Logística 2214 Ltda",
+    espelhadas=[{"erp_empresa_id": 987, "nome": "Empresa Generica 987 Ltda",
                  "autorizado_em": "2026-12-23T21:35:00"}])
 confere("contadores contam espelhada verde",
         visao["resumo"]["ponte_ligadas"] == 1

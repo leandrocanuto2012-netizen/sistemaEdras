@@ -1,6 +1,6 @@
 """Espelhada sem valor de modelo + marca d'agua visivel (23/12/2026).
 
-Conferencia visual da Teste Logistica 2214 mostrou milhoes de
+Conferencia visual de empresa espelhada mostrou milhoes de
 modelo (capital de giro/vendas por funcionario), liquidez e score
 100 no relatorio real da espelhada, e marca d'agua nao discernivel.
 Regra: numero do 360 da espelhada vem so do diagnostico real da

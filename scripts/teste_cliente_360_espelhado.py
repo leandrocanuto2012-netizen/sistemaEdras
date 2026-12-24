@@ -38,7 +38,7 @@ app.register_blueprint(ponte.ponte_erp_bp)
 os.environ["PONTE_EDRAS_SECRET"] = "segredo-teste"
 
 DADOS_ERP = {
-    "empresa": {"id": 4, "nome": "Teste Logistica 2214 Ltda"},
+    "empresa": {"id": 987, "nome": "Empresa Generica 987 Ltda"},
     "autorizado_em": "2026-12-23T21:51:00-03:00",
     "gerado_em": "2026-12-23T22:00:00-03:00",
     "periodo": {"inicio": "2026-09-25", "fim": "2026-12-23"},
@@ -65,7 +65,7 @@ class RespFake:
 
 
 chamadas = []
-estado = {"status": 200, "vinculo": 4}
+estado = {"status": 200, "vinculo": 987}
 
 
 def get_fake(url, params=None, headers=None, timeout=None):
@@ -117,15 +117,15 @@ def chamar(role, empresa_id, query=""):
 # Cliente vinculado verde: ve a propria visao, parametro ignorado.
 chamadas.clear()
 status, corpo = chamar("ADMIN_CLIENTE", "empresa-cliente-1",
-                       "?empresa_id=5&erp_empresa_id=5")
+                       "?empresa_id=654&erp_empresa_id=654")
 confere("cliente ve a propria visao 360 espelhada",
         status == 200 and corpo.get("ligado") is True
         and corpo.get("visao") == "cliente"
-        and corpo.get("erp_empresa_id") == 4
-        and corpo["empresa"]["nome"].startswith("Teste Logistica"),
+        and corpo.get("erp_empresa_id") == 987
+        and corpo["empresa"]["nome"].startswith("Empresa Generica"),
         corpo)
 confere("parametro de outra empresa e ignorado (so a do vinculo)",
-        chamadas and chamadas[0][1] == {"empresa_id": 4}, chamadas)
+        chamadas and chamadas[0][1] == {"empresa_id": 987}, chamadas)
 
 # Administrador nesta rota: recusado, puxa pelo Console ADM.
 status, corpo = chamar("SUPERADMIN", "")
@@ -143,7 +143,7 @@ confere("sem vinculo responde honesto sem chamar o ERP",
         corpo)
 
 # Verde desligado no ERP (403): corta na hora, desconectado honesto.
-estado["vinculo"] = 4
+estado["vinculo"] = 987
 estado["status"] = 403
 status, corpo = chamar("ADMIN_CLIENTE", "empresa-cliente-1")
 confere("verde desligado corta e diz desconectado",
@@ -182,7 +182,7 @@ ponte._provisionar_usuario_espelhado = (
     lambda cur, erp_id, matricula, nome=None, empresa_nome=None,
     segmento=None, ativo=True: provisionados.append(
         (erp_id, matricula, ativo)) or {
-            "usuario_id": "u-espelhado", "empresa_id": "emp-edras-4",
+            "usuario_id": "u-espelhado", "empresa_id": "emp-edras-987",
             "criado": ativo, "ativo": ativo})
 estado_login = {"status": 200}
 
@@ -198,52 +198,52 @@ class RespPostFake:
 
 def post_fake(url, json=None, headers=None, timeout=None):
     assert headers.get("X-Ponte-Secret") == "segredo-teste"
-    assert json["empresa_id"] == 4 and json["matricula"] == "ADM-TESTE"
+    assert json["empresa_id"] == 987 and json["matricula"] == "ADM-GENERICO-987"
     if estado_login["status"] == 403:
         return RespPostFake(403, {"ok": False,
                                   "codigo": "verde_desligado"})
-    if json["senha"] != "teste1234":
+    if json["senha"] != "senha-generica":
         return RespPostFake(401, {"ok": False})
     return RespPostFake(200, {"ok": True, "nome": "ADM Teste",
-                              "empresa_nome": "Teste Logistica",
+                              "empresa_nome": "Empresa Generica 987",
                               "segmento": "logistica_armazens"})
 
 
 ponte.requests.post = post_fake
 with app.test_client() as c:
     r = c.post("/api/ponte-erp/login-matricula", json={
-        "empresa_codigo": 4, "matricula": "ADM-TESTE",
-        "senha": "teste1234"})
+        "empresa_codigo": 987, "matricula": "ADM-GENERICO-987",
+        "senha": "senha-generica"})
     corpo = r.get_json()
     confere("login matricula ERP abre so a propria empresa",
             r.status_code == 200 and corpo.get("ok") is True
-            and corpo["usuario"]["empresa_id"] == "emp-edras-4"
+            and corpo["usuario"]["empresa_id"] == "emp-edras-987"
             and corpo.get("redirect") == "/entrar?meu_360=1", corpo)
     r = c.post("/api/ponte-erp/login-matricula", json={
-        "empresa_codigo": 4, "matricula": "ADM-TESTE",
+        "empresa_codigo": 987, "matricula": "ADM-GENERICO-987",
         "senha": "errada"})
     confere("senha errada do ERP e recusada",
             r.status_code == 401, r.get_json())
     estado_login["status"] = 403
     r = c.post("/api/ponte-erp/login-matricula", json={
-        "empresa_codigo": 4, "matricula": "ADM-TESTE",
-        "senha": "teste1234"})
+        "empresa_codigo": 987, "matricula": "ADM-GENERICO-987",
+        "senha": "senha-generica"})
     corpo = r.get_json()
     confere("verde desligado desabilita e recusa com motivo",
             r.status_code == 403
             and corpo.get("codigo") == "verde_desligado"
-            and provisionados[-1] == (4, "ADM-TESTE", False), corpo)
+            and provisionados[-1] == (987, "ADM-GENERICO-987", False), corpo)
     estado_login["status"] = 200
     r = c.post("/api/ponte-erp/usuario-espelhado/estado",
-               json={"erp_empresa_id": 4, "matricula": "ADM-TESTE",
+               json={"erp_empresa_id": 987, "matricula": "ADM-GENERICO-987",
                      "autorizado": True},
                headers={"X-Ponte-Secret": "segredo-teste"})
     confere("religar reabilita o mesmo usuario sem duplicar",
             r.status_code == 200
-            and provisionados[-1] == (4, "ADM-TESTE", True),
+            and provisionados[-1] == (987, "ADM-GENERICO-987", True),
             r.get_json())
     r = c.post("/api/ponte-erp/usuario-espelhado/estado",
-               json={"erp_empresa_id": 4, "matricula": "ADM-TESTE",
+               json={"erp_empresa_id": 987, "matricula": "ADM-GENERICO-987",
                      "autorizado": False},
                headers={"X-Ponte-Secret": "errado"})
     confere("estado sem segredo da ponte e recusado",
@@ -256,10 +256,10 @@ class RespGetFake:
 
     def json(self):
         return {"ok": True, "empresas": [
-            {"empresa_id": 5, "nome": "Teste iFood Sandbox 2312",
+            {"empresa_id": 654, "nome": "Empresa Generica 654",
              "segmento": "restaurante", "autorizado_em": "2026-12-24",
-             "adm_matricula": "ADM-TESTE-IFOOD2312",
-             "adm_nome": "ADM iFood"},
+             "adm_matricula": "ADM-GENERICO-654",
+             "adm_nome": "ADM Generico"},
             {"empresa_id": 9, "nome": "Sem ADM registrado",
              "segmento": None, "autorizado_em": None}]}
 
@@ -268,10 +268,22 @@ ponte.requests.get = lambda url, headers=None, timeout=None: RespGetFake()
 antes = len(provisionados)
 with app.app_context():
     lista = ponte.buscar_autorizadas_erp()
-confere("backfill provisiona ADM de empresa ja verde (5) uma vez",
+confere("backfill provisiona ADM de empresa ja verde generica uma vez",
         lista is not None and len(lista) == 2
-        and provisionados[antes:] == [(5, "ADM-TESTE-IFOOD2312", True)],
+        and provisionados[antes:] == [(654, "ADM-GENERICO-654", True)],
         provisionados[antes:])
+
+# Producao sem entrada forcada: tela do usuario, console e ponte nao
+# podem conter empresa/matracula/senha de teste; tudo vem do banco/API.
+producao = ""
+for rel in ("static/index.html", "static/admin.html",
+            "routes/routes_ponte_erp.py"):
+    with open(os.path.join(raiz, rel), encoding="utf-8") as f:
+        producao += f.read()
+confere("producao sem administrador/empresa forcados",
+        not any(x in producao for x in (
+            "2214", "2312", "ADM-TESTE", "teste1234", "Teste@",
+            'placeholder="Ex.: 4"')))
 
 print(f"\n{TOTAL[0] - len(FALHAS)}/{TOTAL[0]} checks")
 sys.exit(1 if FALHAS else 0)
