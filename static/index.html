@@ -345,11 +345,15 @@
       /* Carimbo do Leandro (EDRAS 360 — AUTENTICIDADE, LC), fundo
          claro removido: só o selo dourado com transparência,
          560x560 WebP otimizado em data URI (48 KB; original 611 KB). */
+      /* Repete na vertical: um carimbo so no meio de um relatorio
+         altissimo ficava escondido atras das caixas opacas e ninguem
+         via na tela (conferencias 22/12 e 23/12). Atras do texto,
+         translucido, sem atrapalhar a leitura. */
       content: ""; position: absolute; inset: 0;
       background-image: var(--carimbo-edras);
-      background-repeat: no-repeat; background-position: center 42%;
-      background-size: min(78vw, 640px) auto;
-      opacity: .15; pointer-events: none; z-index: 0;
+      background-repeat: repeat-y; background-position: center 150px;
+      background-size: min(66vw, 500px) auto;
+      opacity: .21; pointer-events: none; z-index: 0;
       -webkit-print-color-adjust: exact; print-color-adjust: exact;
     }
     .rel-selo-autenticidade {
@@ -360,7 +364,17 @@
       -webkit-print-color-adjust: exact; print-color-adjust: exact;
     }
     #area-relatorio-executivo > * { position: relative; z-index: 1; }
-    .rel-cabecalho-moldura { border: 2px solid #c7a66a; border-radius: 10px; padding: 16px 18px; margin-bottom: 20px; background: rgba(255,255,255,.82); }
+    /* Superficies translucidas: caixa opaca escondia a marca
+       d'agua atras dela na tela e na impressao. */
+    #area-relatorio-executivo .box,
+    #area-relatorio-executivo .parecer-credito-box,
+    #area-relatorio-executivo .rel-anexo-copia,
+    #area-relatorio-executivo [style*="background:#ffffff"],
+    #area-relatorio-executivo [style*="background: #ffffff"] {
+      background: rgba(255,255,255,.68) !important;
+    }
+    #area-relatorio-executivo th { background: rgba(248,250,252,.78); }
+    .rel-cabecalho-moldura { border: 2px solid #c7a66a; border-radius: 10px; padding: 16px 18px; margin-bottom: 20px; background: rgba(255,255,255,.74); }
     .rel-medalha { display: inline-flex; align-items: center; gap: 8px; border: 2px solid #c7a66a; border-radius: 999px; padding: 7px 14px; font-weight: 800; background: #fffbeb; }
     .rel-ultima-pagina { border-top: 3px double #c7a66a; margin-top: 26px; padding-top: 18px; }
     .rel-barra-linha { display: grid; grid-template-columns: minmax(130px, 1fr) 2fr auto; gap: 10px; align-items: center; margin: 6px 0; font-size: 12px; }
@@ -486,7 +500,7 @@
         display: block !important; position: fixed; inset: 0; z-index: 0;
         background-image: var(--carimbo-edras);
         background-repeat: no-repeat; background-position: center;
-        background-size: 125mm auto; opacity: .14; pointer-events: none;
+        background-size: 130mm auto; opacity: .19; pointer-events: none;
         -webkit-print-color-adjust: exact; print-color-adjust: exact;
       }
     }
@@ -4384,6 +4398,16 @@
     }
 
     function inspecionarEspelhadaComoAdmin(d, codigoErp) {
+      // Espelhada e relatorio REAL da ponte: nenhum valor de
+      // modelo/demonstracao/exemplo pode sobrar na pagina. Desliga
+      // o motor de estrategia (recalcularEstrategiaEdras vira
+      // neutralizar), limpa exemplo anterior e o aviso de demo.
+      dados360ReaisCarregados = false;
+      scoreBaseApi = null;
+      relatorioExemploAtual = null;
+      const avisoDemoEsp = document.getElementById(
+        'aviso-dados-demonstracao');
+      if (avisoDemoEsp) avisoDemoEsp.style.display = 'none';
       const emp = d.empresa || {};
       const nome = emp.nome || emp.razao_social ||
         ('Empresa ' + codigoErp + ' do LcA-ERP');
@@ -4498,6 +4522,7 @@
           secaoEspelhada('Vendas', ind.vendas) +
           secaoEspelhada('Clientes (agregado)', ind.clientes) +
           secaoEspelhada('Logística e Armazéns', ind.logistica) +
+          secaoEspelhada('Delivery / iFood (agregado)', ind.delivery) +
           secaoEspelhada('Tesouraria', ind.tesouraria) +
           secaoEspelhada('Reforma Tributária', d.tributos_reforma) +
           secaoEspelhada('Pessoas (agregado)', ind.pessoas);

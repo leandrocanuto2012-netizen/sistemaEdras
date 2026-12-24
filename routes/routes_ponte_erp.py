@@ -930,6 +930,52 @@ def achado_delivery(delivery):
                  "— só agregados, sem dado de cliente.")}]
 
 
+# Indicadores base do espelho: contrato fechado com o montarDiagnostico
+# do LcA-ERP (ponte-edras.js). Campo fora do contrato e DESCARTADO —
+# a pagina do 360 da espelhada renderiza as secoes genericamente, e
+# chave estranha (valor de modelo/demonstracao ou calculo com
+# denominador errado, ex.: capital de giro/vendas por funcionario de
+# milhoes) nao pode vazar para o relatorio real (Leandro 23/12).
+CONTRATO_INDICADORES_BASE = {
+    "faturamento": ("mes_atual", "mes_anterior", "total_90d"),
+    "resultado": ("receitas_90d", "despesas_90d", "resultado_90d",
+                  "margem_pct"),
+    "contas": ("a_receber_aberto", "a_pagar_aberto", "vencidas_qtd",
+               "vencidas_valor"),
+    "estoque": ("itens", "valor_estoque", "abaixo_minimo_qtd"),
+    "vendas": ("qtd_90d", "ticket_medio"),
+    "clientes": ("ativos_qtd",),
+}
+CAMPOS_QTD_BASE = {"vencidas_qtd", "itens", "abaixo_minimo_qtd",
+                   "qtd_90d", "ativos_qtd"}
+
+
+def sanitizar_indicadores_base(dados):
+    """So os campos do contrato, numericos validados; resto fora.
+
+    Secao ausente/tipo errado = sem_dados honesto (nunca zero nem
+    valor de modelo). Campo do contrato ausente/invalido = None
+    (a tela mostra sem dados naquele campo).
+    """
+    dados = dados if isinstance(dados, dict) else {}
+    saida = {}
+    for secao, campos in CONTRATO_INDICADORES_BASE.items():
+        bruto = dados.get(secao)
+        if not isinstance(bruto, dict):
+            saida[secao] = {"sem_dados": True}
+            continue
+        limpo = {}
+        for campo in campos:
+            if campo in CAMPOS_QTD_BASE:
+                limpo[campo] = _qtd(bruto.get(campo))
+            else:
+                numero = _num(bruto.get(campo))
+                limpo[campo] = (round(numero, 2)
+                                if numero is not None else None)
+        saida[secao] = limpo
+    return saida
+
+
 LOGISTICA_SEM_DADOS = {"sem_dados": True}
 TESOURARIA_SEM_DADOS = {"sem_dados": True}
 
@@ -1607,12 +1653,9 @@ def diagnostico_ponte_erp():
         "gerado_em": dados.get("gerado_em"),
         "periodo": dados.get("periodo"),
         "indicadores": {
-            "faturamento": dados.get("faturamento"),
-            "resultado": dados.get("resultado"),
-            "contas": dados.get("contas"),
-            "estoque": dados.get("estoque"),
-            "vendas": dados.get("vendas"),
-            "clientes": dados.get("clientes"),
+            # Base em contrato fechado: campo fora dele (modelo/
+            # demonstracao) e descartado antes da pagina do 360.
+            **sanitizar_indicadores_base(dados),
             # Pessoas: só os campos do contrato, números validados
             # (null quando o ERP não tem fonte de pessoas).
             "pessoas": sanitizar_pessoas(dados.get("pessoas")),

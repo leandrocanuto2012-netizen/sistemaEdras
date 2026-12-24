@@ -689,7 +689,8 @@ cadastro = ler("static/cadastro-cliente.html")
 for trecho in [
         "rel-cabecalho-moldura", "rel-medalha-confianca",
         "rel-selo-autenticidade", "--carimbo-edras: url(\"data:image/webp;base64,",
-        "opacity: .15", "rel-marca-pagina",
+        "background-repeat: repeat-y", "opacity: .21",
+        "rel-marca-pagina",
         "aplicarAjusteImpressao", "@page { size: A4;",
         "Itens levados em consideração para a "
         "confiabilidade do relatório",
