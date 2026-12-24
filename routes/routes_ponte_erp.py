@@ -1653,8 +1653,58 @@ def _buscar_diagnostico_erp(empresa_id):
     return dados, None
 
 
+def _apie_da_espelhada(empresa_id):
+    """Ultima APIE da empresa espelhada, pelo vinculo/usuario no
+    banco. Sem registro ou banco fora: aguardando APIE honesto --
+    perfil nunca e inventado do espelho."""
+    from services import apie_perfil as apie
+    try:
+        with _get_db() as conn, conn.cursor() as cur:
+            empresa_edras = None
+            for tabela in ("ponte_erp_vinculos", "ponte_erp_usuarios"):
+                try:
+                    cur.execute(
+                        f"/*apie:ponte-{tabela}*/ SELECT empresa_id "
+                        f"FROM public.{tabela} "
+                        "WHERE erp_empresa_id=%s LIMIT 1",
+                        (int(empresa_id),))
+                    row = cur.fetchone()
+                except Exception:
+                    row = None
+                if row:
+                    empresa_edras = str(dict(row)["empresa_id"])
+                    break
+            if not empresa_edras:
+                conn.commit()
+                return apie._publico(None)
+            perfil = apie.perfil_atual(cur, "EMPRESA", empresa_edras)
+            conn.commit()
+            return perfil
+    except Exception as e:
+        current_app.logger.warning(f"ponte-erp apie: {e}")
+        return apie._publico(None)
+
+
 def _payload_diagnostico_ponte(dados, empresa_id, fonte_registro):
     diagnostico = montar_diagnostico(dados)
+    # APIE: sem perfil vigente o diagnostico fica incompleto --
+    # score/rating suprimidos e nenhuma recomendacao de
+    # investimento; os agregados espelhados continuam visiveis.
+    from services import apie_perfil as apie
+    perfil_apie = _apie_da_espelhada(empresa_id)
+    diagnostico_completo = bool(perfil_apie.get("vigente"))
+    if not diagnostico_completo:
+        diagnostico = dict(diagnostico)
+        diagnostico["score"] = None
+        diagnostico["achados"] = [{
+            "nivel": "atencao", "desconto": 0,
+            "texto": ("Diagnóstico incompleto — aguardando APIE "
+                      "(Análise do Perfil do Investidor "
+                      "Empresário): sem o perfil vigente não há "
+                      "score, rating nem recomendação de "
+                      "investimento. "
+                      + (perfil_apie.get("mensagem") or "")),
+        }] + list(diagnostico.get("achados") or [])
     # Cabecalho do relatorio: numero unico de conferencia, nivel de
     # confianca e QR Code com os dados de conferencia (sem resumo
     # financeiro no QR: so numero, empresa, score, nivel e data).
@@ -1727,6 +1777,9 @@ def _payload_diagnostico_ponte(dados, empresa_id, fonte_registro):
         },
         "score": diagnostico["score"],
         "achados": diagnostico["achados"],
+        "apie": perfil_apie,
+        "diagnostico_completo": diagnostico_completo,
+        "rating_itens_considerados": [apie.item_considerado(perfil_apie)],
         # Tributos antiga x nova espelhados (plano + aninhado
         # sanitizados; null honesto quando o ERP não enviou valores).
         "tributos_reforma": diagnostico.get("tributos_reforma"),

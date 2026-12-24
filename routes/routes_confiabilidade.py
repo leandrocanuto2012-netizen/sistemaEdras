@@ -312,6 +312,9 @@ def relatorio_confiabilidade():
             if erro:
                 return erro
             status = _status(cur, sujeito)
+            from services import apie_perfil as apie
+            perfil_apie = apie.perfil_atual(
+                cur, sujeito["escopo_tipo"], sujeito["escopo_id"])
             conn.commit()
         # Cópias dos documentos só no Ouro EFETIVO (validado), para o
         # próprio titular/empresa ou o ADM. Terceiro não tem rota aqui:
@@ -329,7 +332,7 @@ def relatorio_confiabilidade():
                 "escopo_id": sujeito["escopo_id"],
                 "pode_aceitar_termo": sujeito["pode_aceitar_termo"],
             },
-            incluir_anexos=incluir)
+            incluir_anexos=incluir, apie=perfil_apie)
         relatorio["anexos_solicitados"] = quer_anexos
         if quer_anexos and not incluir:
             relatorio["anexos_motivo"] = (

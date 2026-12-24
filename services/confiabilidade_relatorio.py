@@ -757,7 +757,7 @@ def registrar_aviso(cur, elevacao_id, aviso):
         (json.dumps(aviso, ensure_ascii=False, default=str), elevacao_id))
 
 
-def montar_relatorio(status, sujeito, incluir_anexos=False):
+def montar_relatorio(status, sujeito, incluir_anexos=False, apie=None):
     """Seções reais do relatório a partir das fontes coletadas.
 
     Sem fonte real, a seção diz "sem dados suficientes" — rating,
@@ -788,7 +788,8 @@ def montar_relatorio(status, sujeito, incluir_anexos=False):
     debitos = num((f["ecac"] or {}).get("total_debitos_abertos"))
     rating = None
     capacidade = None
-    if receita_mes > 0 or renda > 0:
+    apie_vigente = bool(apie and apie.get("vigente"))
+    if apie_vigente and (receita_mes > 0 or renda > 0):
         base = receita_mes or renda
         margem = (lucro / receita_mes) if (lucro is not None and
                                            receita_mes > 0) else None
@@ -826,8 +827,8 @@ def montar_relatorio(status, sujeito, incluir_anexos=False):
     # não tem/sem dados — rating nenhum é inventado.
     margem_rating = (lucro / receita_mes) if (
         lucro is not None and receita_mes > 0) else None
-    rating_itens = [
-        {
+    from services import apie_perfil as _apie
+    rating_itens = [_apie.item_considerado(apie), {
             "item": "Receita mensal média / renda mensal informada",
             "considerado": bool(receita_mes > 0 or renda > 0),
             "fonte": ("Lançamentos contábeis" if receita_mes > 0 else
@@ -934,6 +935,8 @@ def montar_relatorio(status, sujeito, incluir_anexos=False):
         "sujeito": sujeito,
         "confiabilidade": status_publico(status),
         "sem_dados_suficientes": sem_dados,
+        "apie": apie,
+        "diagnostico_completo": apie_vigente,
         "rating_estimado": rating,
         "rating_itens_considerados": rating_itens,
         "capacidade_pagamento": capacidade,
@@ -1182,7 +1185,14 @@ def relatorios_exemplos():
             "pode_aceitar_termo": False,
         }
         relatorio = montar_relatorio(
-            status, sujeito, incluir_anexos=(nivel == "OURO"))
+            status, sujeito, incluir_anexos=(nivel == "OURO"),
+            apie={"nome": "APIE — Análise do Perfil do Investidor "
+                          "Empresário (exemplo fictício)",
+                  "respondido": True, "vigente": True,
+                  "status": "vigente", "perfil": "MODERADO",
+                  "rotulo": "Moderado", "pontuacao": 55.0,
+                  "leitura_empresario": "Perfil moderado de exemplo.",
+                  "respondido_em": None, "valido_ate": None})
         relatorio.update({
             "exemplo": True,
             "ficticio": True,
@@ -1202,7 +1212,7 @@ def relatorios_exemplos():
     return exemplos
 
 
-COMUNICADO_VERSAO = "2026-12-22.1"
+COMUNICADO_VERSAO = "2026-12-24.1"
 COMUNICADO_PRIMEIRO_ACESSO = {
     "versao": COMUNICADO_VERSAO,
     "titulo": "Bem-vindo ao EDRAS 360°",
@@ -1229,6 +1239,14 @@ COMUNICADO_PRIMEIRO_ACESSO = {
         "PRATA": "Fontes parciais comprovadas, como extrato bancário e investimentos.",
         "OURO": "Comprovações completas: extrato, Imposto de Renda, investimentos, patrimônio (imóvel/veículo), recebíveis e relatórios/planejamento, com cópias anexadas no relatório.",
     },
+    "apie": (
+        "APIE — Análise do Perfil do Investidor Empresário: ao "
+        "habilitar o EDRAS 360° você responde o questionário do "
+        "seu perfil (objetivo, horizonte, risco, liquidez, "
+        "conhecimento, endividamento, dependência do negócio, "
+        "crescimento/alavancagem e sucessão). Sem a APIE vigente "
+        "(validade de 2 anos), o diagnóstico fica incompleto, "
+        "sem recomendação de investimento e sem rating."),
     "validacao": (
         "Prata e Ouro só valem depois do termo LGPD da elevação e da "
         "validação do administrador. Veja os Relatórios exemplos "

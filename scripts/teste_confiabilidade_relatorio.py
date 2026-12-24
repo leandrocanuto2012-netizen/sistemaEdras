@@ -299,6 +299,18 @@ class CurFake:
                 if e["id"] == params[1]:
                     e["aviso_json"] = params[0]
             return
+        if "/*apie:ddl*/" in s:
+            self._rows = []
+            return
+        if "/*apie:atual*/" in s:
+            # APIE vigente generica: rating so existe com perfil.
+            self._rows = [{
+                "perfil": "MODERADO", "pontuacao": 55,
+                "leitura_empresario": "leitura generica",
+                "respostas": {}, "versao": "teste",
+                "respondido_em": "2026-12-24T00:00:00+00:00",
+                "valido_ate": "2028-12-24T00:00:00+00:00"}]
+            return
         if "/*conf:comunicado*/" in s:
             fechado = ESTADO["comunicados"].get(params[0])
             self._rows = ([{"fechado_em": fechado}] if fechado else [])
@@ -430,7 +442,7 @@ check("relatorio empresa7 200", st == 200, f"{st} {d}")
 check("rating estimado real", bool(d.get("rating_estimado"))
       and d["rating_estimado"]["letra"] in ("AA", "A", "B", "C", "D"))
 check("itens de rating considerados listados",
-      len(d.get("rating_itens_considerados") or []) == 5
+      len(d.get("rating_itens_considerados") or []) == 6
       and all(i["considerado"] for i in d["rating_itens_considerados"]))
 check("lucro/capacidade reais", d["estimativa_lucro_mensal"]["valor"] == 32500
       and d["capacidade_pagamento"]["parcela_mensal_segura"] == 9750)
@@ -585,11 +597,12 @@ check("sem dados suficientes explicito", st == 200
       and d["capacidade_pagamento"] is None
       and d["estimativa_lucro_mensal"] is None)
 check("itens de rating sem dados dizem que nao tem",
-      len(d["rating_itens_considerados"]) == 5
+      len(d["rating_itens_considerados"]) == 6
+      and d["rating_itens_considerados"][0]["considerado"]
       and not any(i["considerado"]
-                  for i in d["rating_itens_considerados"])
+                  for i in d["rating_itens_considerados"][1:])
       and all("Não tem" in i["efeito"]
-              for i in d["rating_itens_considerados"]))
+              for i in d["rating_itens_considerados"][1:]))
 check("graficos/anexos sem invençao", d["graficos"] == []
       and d["anexos"] == [] and "Ouro" in d["anexos_motivo"])
 
@@ -614,7 +627,7 @@ check("exemplo Ouro completo com copias",
       ex["OURO"]["anexos_incluidos"]
       and any(a.get("conteudo_base64") for a in ex["OURO"]["anexos"])
       and ex["OURO"]["rating_estimado"]
-      and len(ex["OURO"]["rating_itens_considerados"]) == 5
+      and len(ex["OURO"]["rating_itens_considerados"]) == 6
       and ex["OURO"]["graficos"] and ex["OURO"]["planejamento_fiscal"]
       and ex["OURO"]["sucessao_patrimonial"])
 check("exemplo Prata sem copias, com rating",
@@ -624,8 +637,8 @@ check("exemplo Prata sem copias, com rating",
 check("exemplo Bronze sem dados inventados",
       ex["BRONZE"]["sem_dados_suficientes"]
       and ex["BRONZE"]["rating_estimado"] is None
-      and not any(i["considerado"]
-                  for i in ex["BRONZE"]["rating_itens_considerados"]))
+      and not any(i["considerado"] for i in
+                  ex["BRONZE"]["rating_itens_considerados"][1:]))
 antes = (len(ESTADO["elevacoes"]), dict(ESTADO["niveis"]))
 ESTADO["falhar"] = True
 st, d = chamar("GET", "/api/confiabilidade/exemplos", PF)

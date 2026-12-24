@@ -801,6 +801,16 @@ except Exception as e:
     app.logger.error(f"Falha ao registrar routes_confiabilidade: {e}")
 
 try:
+    # APIE — Análise do Perfil do Investidor Empresário: ao habilitar
+    # o EDRAS 360°, o cliente responde o perfil (todos os segmentos);
+    # sem APIE vigente o diagnóstico fica incompleto, sem
+    # recomendação de investimento e sem rating.
+    from routes.routes_apie import apie_bp
+    app.register_blueprint(apie_bp)
+except Exception as e:
+    app.logger.error(f"Falha ao registrar routes_apie: {e}")
+
+try:
     # Configurações da LcAdvisory (CNPJ e links): o admin preenche no
     # painel e o sistema salva; o site e o contrato leem em público.
     from routes.routes_configuracoes import configuracoes_bp

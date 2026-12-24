@@ -746,6 +746,16 @@
             </div>
           </div>
           <div id="visao360-cards" class="grid-4" style="margin-bottom:16px;"></div>
+          <div class="card" id="card-apie" style="margin-bottom:16px;">
+            <h3 style="margin:0 0 8px 0; font-size:17px;">APIE — Análise do Perfil do Investidor Empresário</h3>
+            <div id="apie-resumo" style="font-size:14px; line-height:1.7;">Carregando a APIE…</div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
+              <button type="button" class="btn" id="btn-apie-responder" onclick="abrirQuestionarioApie()">Responder APIE</button>
+              <button type="button" class="btn-outline" onclick="imprimirApieAbnt()">Imprimir APIE (ABNT)</button>
+              <span class="ajuste-impressao" role="group" aria-label="Ajuste de impressão da APIE"><span class="ajuste-rotulo">Impressão:</span><button type="button" data-apie-ajuste="compacto" onclick="aplicarAjusteApie('compacto')">Compacto</button><button type="button" data-apie-ajuste="normal" aria-pressed="true" onclick="aplicarAjusteApie('normal')">Normal</button><button type="button" data-apie-ajuste="grande" onclick="aplicarAjusteApie('grande')">Grande</button></span>
+            </div>
+            <div id="apie-questionario" style="display:none; margin-top:16px;"></div>
+          </div>
           <div class="card" style="margin-bottom:16px;">
             <h3 style="margin:0 0 12px 0; font-size:17px;">Gráficos das contas</h3>
             <div id="visao360-graficos" style="font-size:13px; line-height:1.7;"></div>
@@ -1768,6 +1778,7 @@
             <li>🥈 <strong>Prata:</strong> fontes parciais comprovadas, como extrato bancário e investimentos.</li>
             <li>🥇 <strong>Ouro:</strong> comprovações completas — extrato, Imposto de Renda, investimentos, patrimônio (imóvel/veículo), recebíveis e relatórios/planejamento, com cópias anexadas no relatório.</li>
           </ul>
+          <p><strong>APIE — Análise do Perfil do Investidor Empresário:</strong> ao habilitar o EDRAS 360° você responde o questionário do seu perfil junto da autorização. Sem a APIE vigente (validade de 2 anos), o diagnóstico fica incompleto, sem recomendação de investimento e sem rating.</p>
           <p>Prata e Ouro só valem depois do termo LGPD da elevação e da validação do administrador. No menu <strong>Relatórios exemplos</strong> você vê os relatórios Ouro, Prata e Bronze completos, com dados fictícios.</p>
           <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:16px;">
             <button type="button" class="btn" onclick="fecharComunicadoPrimeiroAcesso()">Entendi, fechar</button>
@@ -4550,7 +4561,7 @@
         cardVisao360('Score 360°',
           score === null ? '— sem dados' : score.toFixed(1) + ' / 100',
           score === null
-            ? 'Sinais insuficientes — nenhum rating inventado'
+            ? (d.diagnostico_completo === false ? 'Diagnóstico incompleto — aguardando APIE vigente' : 'Sinais insuficientes — nenhum rating inventado')
             : (d.sinais_avaliados || 0) + ' sinal(is) avaliado(s)'),
         cardVisao360('Faturamento do mês', brl(fat.mes_atual),
           'Mês anterior: ' + brl(fat.mes_anterior)),
@@ -4584,6 +4595,7 @@
           'Ticket médio: ' + brl(vendas.ticket_medio)));
       }
       document.getElementById('visao360-cards').innerHTML = cards.join('');
+      renderizarCardApie(d.apie);
       const grupos = [
         ['Faturamento', [
           { rotulo: 'Mês anterior', valor: numEspelhada(fat.mes_anterior) },
@@ -4627,6 +4639,108 @@
         .style.display = 'block';
       const pane = document.getElementById('ficha-6');
       if (pane) pane.style.display = 'none';
+    }
+
+
+    // APIE — Análise do Perfil do Investidor Empresário: card na
+    // Minha visão 360°, questionário alinhado e impressão ABNT.
+    let apieAtual = null, apieQuestionario = null, apieAjuste = 'normal';
+    function dataApie(v){ return v ? String(v).slice(0,10).split('-').reverse().join('/') : '—'; }
+    function textoApieResumo(a){
+      if(!a || !a.respondido) return 'ainda não respondida — diagnóstico incompleto, sem recomendação de investimento e sem rating. Responda a APIE para completar.';
+      return 'perfil ' + (a.rotulo || '—') + ' (' + (a.pontuacao ?? '—') + '/100), respondida em ' +
+        dataApie(a.respondido_em) + ', válida até ' + dataApie(a.valido_ate) +
+        (a.vigente ? ' (vigente). ' : ' (VENCIDA — refaça a APIE; o último resultado fica como histórico). ') +
+        (a.leitura_empresario || '');
+    }
+    function renderizarCardApie(a){
+      apieAtual = a || null;
+      const el = document.getElementById('apie-resumo');
+      if(el) el.innerHTML = '<p style="margin:0;">' + escRel(textoApieResumo(a)) + '</p>';
+      const btn = document.getElementById('btn-apie-responder');
+      if(btn) btn.textContent = (!a || !a.respondido) ? 'Responder APIE'
+        : (a.vigente ? 'Revisar APIE' : 'Refazer APIE (vencida)');
+    }
+    function aplicarAjusteApie(modo){
+      apieAjuste = ['compacto','normal','grande'].includes(modo) ? modo : 'normal';
+      document.querySelectorAll('[data-apie-ajuste]').forEach(b =>
+        b.setAttribute('aria-pressed', b.dataset.apieAjuste === apieAjuste ? 'true' : 'false'));
+    }
+    async function abrirQuestionarioApie(){
+      const box = document.getElementById('apie-questionario');
+      if(!box) return;
+      box.style.display = 'block';
+      box.innerHTML = '<p>Carregando questionário da APIE…</p>';
+      try {
+        const res = await apiFetch('/api/apie/perfil');
+        const d = await res.json();
+        if(!res.ok || !d.ok) throw new Error(d.erro || 'Falha ao carregar a APIE.');
+        apieQuestionario = d.questionario; apieAtual = d.perfil;
+        renderizarCardApie(d.perfil);
+        const anteriores = (d.perfil && d.perfil.respostas) || {};
+        box.innerHTML = '<p style="font-size:13px; color:var(--text-muted);">Responda todas as perguntas. A nova resposta substitui a última e reinicia a validade de 2 anos; o histórico anterior é preservado.</p>' +
+          d.questionario.perguntas.map((q, i) =>
+            '<div style="margin:0 0 14px 0;"><label style="display:block; font-weight:700; margin-bottom:6px;">' +
+            (i+1) + '. ' + escRel(q.texto) + '</label>' +
+            '<select data-apie-pergunta="' + escRel(q.id) + '" style="width:100%; min-height:46px; padding:10px; border:1px solid var(--border); border-radius:10px;">' +
+            '<option value="">Selecione…</option>' +
+            q.opcoes.map(o => '<option value="' + escRel(o.valor) + '"' +
+              (anteriores[q.id] === o.valor ? ' selected' : '') + '>' + escRel(o.rotulo) + '</option>').join('') +
+            '</select></div>').join('') +
+          '<div style="display:flex; gap:8px; flex-wrap:wrap;"><button type="button" class="btn" onclick="salvarQuestionarioApie()">Salvar APIE e ver resultado</button>' +
+          '<button type="button" class="btn-outline" onclick="document.getElementById(\'apie-questionario\').style.display=\'none\'">Cancelar</button></div>' +
+          '<p id="apie-erro" style="color:var(--danger);"></p>';
+      } catch(e) {
+        box.innerHTML = '<p style="color:var(--danger);">' + escRel(e.message || 'Falha ao carregar a APIE.') + '</p>';
+      }
+    }
+    async function salvarQuestionarioApie(){
+      const respostas = {};
+      document.querySelectorAll('[data-apie-pergunta]').forEach(sel => {
+        if(sel.value) respostas[sel.dataset.apiePergunta] = sel.value;
+      });
+      const erro = document.getElementById('apie-erro');
+      try {
+        const res = await apiFetch('/api/apie/perfil', {method:'POST', body: JSON.stringify({respostas})});
+        const d = await res.json();
+        if(!res.ok || !d.ok) throw new Error(d.erro || 'Não foi possível salvar a APIE.');
+        apieAtual = d.perfil;
+        renderizarCardApie(d.perfil);
+        document.getElementById('apie-questionario').style.display = 'none';
+        abrirMinhaVisao360();
+      } catch(e) { if(erro) erro.textContent = e.message; }
+    }
+    function imprimirApieAbnt(){
+      const a = apieAtual || {};
+      const nome = (document.getElementById('visao360-titulo') || {}).textContent || 'Cliente EDRAS 360°';
+      const fonte = apieAjuste === 'compacto' ? '10.5pt' : apieAjuste === 'grande' ? '13.5pt' : '12pt';
+      const respostas = a.respostas || {};
+      const linhas = apieQuestionario ? apieQuestionario.perguntas.map((q,i) => {
+        const op = q.opcoes.find(o => o.valor === respostas[q.id]);
+        return '<tr><td>' + (i+1) + '. ' + escRel(q.texto) + '</td><td>' + escRel(op ? op.rotulo : 'Sem resposta') + '</td></tr>';
+      }).join('') : '<tr><td colspan="2">Questionário ainda não respondido.</td></tr>';
+      const html = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>APIE — ' + escRel(nome) + '</title>' +
+        '<style>@page{size:A4;margin:3cm 2cm 2cm 3cm;@bottom-center{content:"APIE — EDRAS 360° · página " counter(page);font-size:10pt;color:#666}}' +
+        'body{font-family:Arial,sans-serif;font-size:' + fonte + ';line-height:1.5;color:#111;position:relative}' +
+        '.marca{position:fixed;inset:38% 0 auto 0;text-align:center;font-size:54pt;font-weight:800;color:rgba(183,141,64,.14);transform:rotate(-18deg);z-index:0}' +
+        'main{position:relative;z-index:1}h1{text-align:center;font-size:16pt;text-transform:uppercase}' +
+        '.selo{display:inline-block;border:2px solid #b78d40;border-radius:50%;padding:10px 14px;color:#8a6420;font-weight:800}' +
+        'table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:8px;text-align:left;vertical-align:top}' +
+        '.assinatura{margin-top:56px;border-top:1px solid #111;width:65%;padding-top:6px}</style></head><body>' +
+        '<div class="marca">EDRAS 360°</div><main><p style="text-align:right"><span class="selo">EDRAS 360°<br>AUTENTICIDADE</span></p>' +
+        '<h1>APIE — Análise do Perfil do Investidor Empresário</h1>' +
+        '<p><strong>Empresa/pessoa:</strong> ' + escRel(nome) + '<br><strong>Data da resposta:</strong> ' + dataApie(a.respondido_em) +
+        '<br><strong>Validade:</strong> 2 anos — até ' + dataApie(a.valido_ate) + (a.vigente ? ' (vigente)' : ' (vencida/aguardando)') +
+        '<br><strong>Emitido em:</strong> ' + new Date().toLocaleString('pt-BR') + '</p>' +
+        '<h2>Resultado do perfil</h2><p>' + escRel(textoApieResumo(a)) + '</p>' +
+        '<h2>Perguntas e respostas</h2><table><thead><tr><th>Pergunta</th><th>Resposta</th></tr></thead><tbody>' + linhas + '</tbody></table>' +
+        '<h2>Itens levados em consideração</h2><p>Objetivo, horizonte, tolerância a perda, liquidez, conhecimento/experiência, renda/patrimônio comprometido, endividamento, dependência do negócio, apetite a crescimento/alavancagem e sucessão/planejamento, respondidos pelo próprio cliente. Sem APIE vigente, o diagnóstico fica incompleto, sem recomendação de investimento e sem rating.</p>' +
+        '<p style="font-size:10pt;color:#555">Leiaute inspirado na ABNT NBR 14724 (margens superior/esquerda de 3 cm e inferior/direita de 2 cm), sem certificação ABNT.</p>' +
+        '<div class="assinatura">Assinatura do respondente</div></main></body></html>';
+      const janela = window.open('', '_blank');
+      if(!janela) return;
+      janela.document.write(html); janela.document.close();
+      setTimeout(() => janela.print(), 250);
     }
 
     // Visao 360 do proprio cliente espelhado (regra Leandro 23/12):
@@ -4785,7 +4899,9 @@
             ? '<ul>' + achados.map(a =>
               `<li>${escRel(a.texto)}${a.desconto ? ' (−' + escRel(a.desconto) + ' no score)' : ''}</li>`
             ).join('') + '</ul>'
-            : '<p>Sem achados — sem dados suficientes.</p>');
+            : '<p>Sem achados — sem dados suficientes.</p>') +
+          '<p><strong>APIE — Análise do Perfil do Investidor ' +
+          'Empresário:</strong> ' + escRel(textoApieResumo(d.apie)) + '</p>';
       }
       const conteudo = document.getElementById('conteudo-relatorio');
       if (conteudo) {

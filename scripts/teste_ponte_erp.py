@@ -600,6 +600,14 @@ confere("sem opt-in: 403 sem_autorizacao, sem numero espelhado",
         and r.get_json()["codigo"] == "sem_autorizacao"
         and "media" not in corpo and "enps" not in corpo, corpo)
 
+# APIE vigente generica: diagnostico completo (sem ela, incompleto).
+from services import apie_perfil as _apie
+ponte._apie_da_espelhada = lambda empresa_id: {
+    "nome": _apie.NOME, "respondido": True, "vigente": True,
+    "status": "vigente", "perfil": "MODERADO", "rotulo": "Moderado",
+    "pontuacao": 55.0, "leitura_empresario": "leitura generica",
+    "respondido_em": "2026-12-24T00:00:00+00:00",
+    "valido_ate": "2028-12-24T00:00:00+00:00"}
 # Autorizado: espelho exato, autor extra descartado.
 dados_erp = resumo(pessoas=dict(
     PESSOAS_COMPLETO, autor=SEGREDO,
