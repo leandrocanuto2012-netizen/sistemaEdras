@@ -240,5 +240,29 @@ with app.test_client() as c:
     confere("estado sem segredo da ponte e recusado",
             r.status_code == 401, r.get_json())
 
+# Backfill: empresa ja verde antes do usuario automatico ganha o
+# usuario do ADM ao ler as autorizadas, sem desligar/religar.
+class RespGetFake:
+    status_code = 200
+
+    def json(self):
+        return {"ok": True, "empresas": [
+            {"empresa_id": 5, "nome": "Teste iFood Sandbox 2312",
+             "segmento": "restaurante", "autorizado_em": "2026-12-24",
+             "adm_matricula": "ADM-TESTE-IFOOD2312",
+             "adm_nome": "ADM iFood"},
+            {"empresa_id": 9, "nome": "Sem ADM registrado",
+             "segmento": None, "autorizado_em": None}]}
+
+
+ponte.requests.get = lambda url, headers=None, timeout=None: RespGetFake()
+antes = len(provisionados)
+with app.app_context():
+    lista = ponte.buscar_autorizadas_erp()
+confere("backfill provisiona ADM de empresa ja verde (5) uma vez",
+        lista is not None and len(lista) == 2
+        and provisionados[antes:] == [(5, "ADM-TESTE-IFOOD2312", True)],
+        provisionados[antes:])
+
 print(f"\n{TOTAL[0] - len(FALHAS)}/{TOTAL[0]} checks")
 sys.exit(1 if FALHAS else 0)

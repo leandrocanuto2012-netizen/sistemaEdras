@@ -1498,6 +1498,8 @@ def sanitizar_autorizadas_erp(bruto):
         nome = item.get("nome")
         segmento = item.get("segmento")
         autorizado_em = item.get("autorizado_em")
+        adm_matricula = item.get("adm_matricula")
+        adm_nome = item.get("adm_nome")
         saida.append({
             "erp_empresa_id": empresa_id,
             "nome": nome[:160] if isinstance(nome, str) and nome.strip()
@@ -1506,6 +1508,12 @@ def sanitizar_autorizadas_erp(bruto):
                         and segmento.strip() else None,
             "autorizado_em": autorizado_em[:40]
                              if isinstance(autorizado_em, str) else None,
+            "adm_matricula": adm_matricula[:80]
+                             if isinstance(adm_matricula, str)
+                             and adm_matricula.strip() else None,
+            "adm_nome": adm_nome[:160]
+                        if isinstance(adm_nome, str)
+                        and adm_nome.strip() else None,
         })
     return saida
 
@@ -1537,9 +1545,30 @@ def buscar_autorizadas_erp():
             f"ponte-erp autorizadas: ERP respondeu {resp.status_code}")
         return None
     try:
-        return sanitizar_autorizadas_erp(resp.json())
+        autorizadas = sanitizar_autorizadas_erp(resp.json())
     except ValueError:
         return None
+    if autorizadas:
+        # Backfill: empresa que ja estava verde antes do usuario
+        # automatico existir ganha o usuario EDRAS do ADM sem
+        # precisar desligar/religar. Idempotente; quem esta fora da
+        # lista (desligado/revogado) nunca e habilitado aqui.
+        try:
+            with _get_db() as conn, conn.cursor() as cur:
+                for item in autorizadas:
+                    if item.get("adm_matricula"):
+                        _provisionar_usuario_espelhado(
+                            cur, item["erp_empresa_id"],
+                            item["adm_matricula"],
+                            nome=item.get("adm_nome"),
+                            empresa_nome=item.get("nome"),
+                            segmento=item.get("segmento"),
+                            ativo=True)
+                conn.commit()
+        except Exception as e:
+            current_app.logger.warning(
+                f"ponte-erp autorizadas backfill usuario: {e}")
+    return autorizadas
 
 
 def _buscar_diagnostico_erp(empresa_id):
