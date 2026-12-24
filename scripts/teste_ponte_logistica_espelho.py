@@ -137,8 +137,43 @@ consultoria = open(os.path.join(os.path.dirname(__file__), "..", "routes",
 confere("radar funde espelhadas sem vinculo manual",
         "_linhas_espelhadas_erp" in consultoria
         and "espelhada_erp" in consultoria)
-confere("console abre espelhada no diagnostico da ponte",
-        "abrirEspelhadaErp" in admin)
+confere("console abre espelhada na pagina do relatorio 360",
+        "inspecionar_espelhada_erp_id" in admin
+        and "abrirEspelhadaErp" not in admin)
+indice = open(os.path.join(os.path.dirname(__file__), "..", "static",
+                           "index.html"), encoding="utf-8").read()
+confere("pagina 360 da espelhada com graficos e impressao",
+        "abrirInspecaoEspelhadaErpPorId" in indice
+        and "inspecionarEspelhadaComoAdmin" in indice
+        and "rel-graficos-confiabilidade" in indice
+        and "rel-marca-pagina" in indice
+        and "Compacto" in indice)
+# Selo efetivo Bronze mesmo com completude calculada maior.
+from routes.routes_ponte_erp import confianca_ponte
+efetivo, calculado, motivo = confianca_ponte(
+    {"faturamento": {"mes_atual": 100}, "resultado": {"receitas_90d": 100},
+     "contas": {"a_receber_aberto": 10}, "estoque": {"itens": 1},
+     "vendas": {"qtd_90d": 1}, "clientes": {"ativos": 1}}, 4)
+confere("espelhada sem validacao = Bronze efetivo",
+        efetivo == "BRONZE" and calculado in ("PRATA", "OURO")
+        and "termo LGPD" in motivo, (efetivo, calculado, motivo))
+confere("diagnostico nivel efetivo Bronze",
+        d["nivel_confianca"] == "BRONZE"
+        and "nivel_calculado_ponte" in d, d)
+# Contadores: espelhada conta ponte ligada sem duplicar vinculada.
+from routes.routes_admin_geral import montar_visao
+visao = montar_visao(
+    [{"id": "a", "nome": "Cadastrada"}], 0, {}, [], None,
+    {4: {"ligado": True, "motivo": "ligado"}}, {}, {},
+    {"empresas": True}, total_empresas=1,
+    espelhadas=[{"erp_empresa_id": 4, "nome": "Teste Logística 2214 Ltda",
+                 "autorizado_em": "2026-12-23T21:35:00"}])
+confere("contadores contam espelhada verde",
+        visao["resumo"]["ponte_ligadas"] == 1
+        and visao["resumo"]["empresas"] == 2
+        and visao["resumo"]["espelhadas_erp"] == 1
+        and any(e.get("espelhada_erp")
+                for e in visao["empresas"]["lista"]), visao["resumo"])
 
 print(f"\n{TOTAL[0] - len(FALHAS)}/{TOTAL[0]} checks")
 sys.exit(1 if FALHAS else 0)

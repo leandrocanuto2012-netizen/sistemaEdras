@@ -1897,6 +1897,14 @@
       } catch (e) { return null; }
     }
 
+    function idInspecaoEspelhadaDaUrl() {
+      try {
+        const v = new URLSearchParams(window.location.search)
+          .get('inspecionar_espelhada_erp_id');
+        return v === null ? null : String(v).trim();
+      } catch (e) { return null; }
+    }
+
     function idInspecaoClienteDaUrl() {
       try {
         const v = new URLSearchParams(window.location.search).get('inspecionar_cliente_id');
@@ -1918,6 +1926,10 @@
     }
 
     function inspecaoDaUrl() {
+      const espelhadaId = idInspecaoEspelhadaDaUrl();
+      if (espelhadaId !== null) {
+        return { tipo: 'ESPELHADA_ERP', id: espelhadaId };
+      }
       const clienteId = idInspecaoClienteDaUrl();
       if (clienteId !== null) return { tipo: 'PESSOA_FISICA', id: clienteId };
       const empresaId = idInspecaoDaUrl();
@@ -2002,7 +2014,9 @@
         const chaveInspecao = inspecao.tipo + ':' + inspecao.id;
         if (inspecaoSolicitadaChave !== chaveInspecao) {
           inspecaoSolicitadaChave = chaveInspecao;
-          if (inspecao.tipo === 'PESSOA_FISICA') {
+          if (inspecao.tipo === 'ESPELHADA_ERP') {
+            abrirInspecaoEspelhadaErpPorId(inspecao.id);
+          } else if (inspecao.tipo === 'PESSOA_FISICA') {
             abrirInspecaoPessoaFisicaPorId(inspecao.id);
           } else {
             abrirInspecaoPorId(inspecao.id);
@@ -4068,7 +4082,8 @@
 
     function repetirInspecao(tipo, id) {
       inspecaoSolicitadaChave = tipo + ':' + id;
-      if (tipo === 'PESSOA_FISICA') abrirInspecaoPessoaFisicaPorId(id);
+      if (tipo === 'ESPELHADA_ERP') abrirInspecaoEspelhadaErpPorId(id);
+      else if (tipo === 'PESSOA_FISICA') abrirInspecaoPessoaFisicaPorId(id);
       else abrirInspecaoPorId(id);
     }
 
@@ -4259,6 +4274,339 @@
             : 'Falha de rede ao carregar a pessoa física. Nenhuma pessoa foi aberta.',
           'PESSOA_FISICA', id);
       }
+    }
+
+    // =========================================================================
+    // 6b. INSPECAO DE EMPRESA ESPELHADA DO LcA-ERP (verde ligado)
+    // Abrir 360 no radar abre ESTA pagina do relatorio (mesma aba,
+    // graficos, opcoes no topo, imprimir com marca dagua), alimentada
+    // pelo diagnostico da ponte pelo codigo ERP. Nao gera diagnostico
+    // embaixo no console: a secao Ponte de la e so consulta tecnica.
+    // =========================================================================
+    function numEspelhada(v) {
+      const n = Number(v);
+      return (v === null || v === undefined || v === '' ||
+        !Number.isFinite(n)) ? null : n;
+    }
+
+    function rotuloEspelhada(chave) {
+      return String(chave || '').replaceAll('_', ' ')
+        .replace(/\b\w/g, c => c.toUpperCase());
+    }
+
+    function linhasIndicadorEspelhada(obj, prefixo, linhas) {
+      linhas = linhas || [];
+      if (!obj || typeof obj !== 'object') return linhas;
+      Object.entries(obj).forEach(([chave, valor]) => {
+        if (chave === 'sem_dados') return;
+        const rotulo = (prefixo ? prefixo + ' · ' : '') +
+          rotuloEspelhada(chave);
+        if (valor && typeof valor === 'object' && !Array.isArray(valor)) {
+          if (valor.sem_dados === true) {
+            linhas.push([rotulo, 'sem dados']);
+          } else {
+            linhasIndicadorEspelhada(valor, rotulo, linhas);
+          }
+        } else if (typeof valor === 'number' && Number.isFinite(valor)) {
+          const dinheiro = /(valor|total|saldo|faturamento|receita|despesa|resultado|ticket|lucro|margem)/i
+            .test(chave);
+          linhas.push([rotulo, dinheiro && !/pct|percentual|margem/i.test(chave)
+            ? formatBRL(valor) : String(valor)]);
+        } else if (typeof valor === 'string' && valor.trim()) {
+          linhas.push([rotulo, valor]);
+        } else if (typeof valor === 'boolean') {
+          linhas.push([rotulo, valor ? 'sim' : 'não']);
+        }
+      });
+      return linhas;
+    }
+
+    function secaoEspelhada(titulo, obj) {
+      if (!obj || obj.sem_dados === true) {
+        return `<h4 style="font-size:15px; margin:16px 0 8px 0;">${escRel(titulo)}</h4>` +
+          '<p>Sem dados espelhados nesta seção — nenhum valor foi inventado.</p>';
+      }
+      const linhas = linhasIndicadorEspelhada(obj);
+      if (!linhas.length) {
+        return `<h4 style="font-size:15px; margin:16px 0 8px 0;">${escRel(titulo)}</h4>` +
+          '<p>Sem dados espelhados nesta seção — nenhum valor foi inventado.</p>';
+      }
+      return `<h4 style="font-size:15px; margin:16px 0 8px 0;">${escRel(titulo)}</h4>` +
+        '<div style="overflow-x:auto;"><table><tbody>' +
+        linhas.map(([r, v]) =>
+          `<tr><td><strong>${escRel(r)}</strong></td><td>${escRel(v)}</td></tr>`
+        ).join('') + '</tbody></table></div>';
+    }
+
+    async function abrirInspecaoEspelhadaErpPorId(idBruto) {
+      const id = String(idBruto || '').trim();
+      if (!/^[0-9]{1,19}$/.test(id) || Number(id) <= 0) {
+        mostrarErroInspecao(
+          'Empresa espelhada não identificada no link. Nada foi aberto.',
+          null, null);
+        return;
+      }
+      const seq = ++inspecaoCargaSeq;
+      limparTituloEmpresaAtual();
+      neutralizar360Real('Carregando…');
+      document.getElementById('visao-cliente').style.display = 'none';
+      mostrarAvisoInspecao(
+        'Carregando o 360° da empresa espelhada do LcA-ERP…' +
+        VOLTAR_CONSOLE_HTML);
+      try {
+        const { res, dados } = await buscarInspecao(
+          '/api/ponte-erp/diagnostico?empresa_id=' +
+          encodeURIComponent(id));
+        if (seq !== inspecaoCargaSeq) return;
+        if (!res.ok) {
+          mostrarErroInspecao(
+            (dados && dados.erro) ||
+            erroInspecaoDeStatus(res, dados, 'uma empresa espelhada'),
+            'ESPELHADA_ERP', id);
+          return;
+        }
+        if (!dados || dados.ok !== true || !dados.indicadores) {
+          mostrarErroInspecao(
+            'Resposta vazia ou inválida do servidor. Nada foi aberto.',
+            'ESPELHADA_ERP', id);
+          return;
+        }
+        mostrarAvisoInspecao('');
+        inspecionarEspelhadaComoAdmin(dados, id);
+      } catch (e) {
+        if (seq !== inspecaoCargaSeq) return;
+        mostrarErroInspecao(
+          (e && e.name === 'AbortError')
+            ? 'A empresa espelhada demorou demais para responder (timeout). Nada foi aberto.'
+            : 'Falha de rede ao carregar a empresa espelhada. Nada foi aberto.',
+          'ESPELHADA_ERP', id);
+      }
+    }
+
+    function inspecionarEspelhadaComoAdmin(d, codigoErp) {
+      const emp = d.empresa || {};
+      const nome = emp.nome || emp.razao_social ||
+        ('Empresa ' + codigoErp + ' do LcA-ERP');
+      const segmento = emp.segmento || emp.setor || '—';
+      inspecionandoEmpresaComoAdmin = true;
+      clienteAtualInfo = {
+        nome, cnpj: 'Espelhada do LcA-ERP', setor: segmento,
+        cadastrada_em: d.autorizado_em || null,
+      };
+      atualizarTituloEmpresaAtual(nome, 'Empresa espelhada',
+        'Relatório 360° da empresa espelhada do LcA-ERP');
+      prepararTelaInspecao(nome);
+      const cardPf = document.getElementById('card-pessoa-fisica-360');
+      if (cardPf) cardPf.style.display = 'none';
+      lgpdEmpresaInspecionadaId = null;
+      nivelConfiancaAtual = { nivel: 'BRONZE', rotulo: 'Bronze',
+        o_que_falta: [] };
+      numeroContaAtual = 'ERP-' + codigoErp;
+      mostrarSomenteRelatorioInspecao();
+
+      const ind = d.indicadores || {};
+      const score = numEspelhada(d.score);
+      const calculado = String(d.nivel_calculado_ponte || 'BRONZE')
+        .toUpperCase();
+      const rotuloCalc = calculado.charAt(0) +
+        calculado.slice(1).toLowerCase();
+      const medalha = document.getElementById('rel-medalha-confianca');
+      if (medalha) {
+        medalha.textContent = '🥉 Nível de Confiança: Bronze';
+      }
+      const situacao = document.getElementById('rel-situacao-confianca');
+      if (situacao) {
+        situacao.textContent = calculado === 'BRONZE'
+          ? 'Empresa espelhada do LcA-ERP (verde ligado).'
+          : `Completude da ponte calcula ${rotuloCalc}; selo efetivo ` +
+            'Bronze até termo LGPD da elevação e validação do ' +
+            'administrador.';
+      }
+      const dataEl = document.getElementById('data-relatorio');
+      if (dataEl) {
+        const periodo = d.periodo && typeof d.periodo === 'object'
+          ? [d.periodo.inicio || d.periodo.data_inicio,
+             d.periodo.fim || d.periodo.data_fim].filter(Boolean).join(' a ')
+          : (d.periodo || '');
+        dataEl.innerText =
+          (periodo ? 'Período: ' + periodo + ' • ' : '') +
+          'Emitido em ' + new Date().toLocaleString('pt-BR') +
+          (d.numero_relatorio
+            ? ' • Relatório ' + d.numero_relatorio : '');
+      }
+      const ident = document.getElementById('rel-identificacao-cliente');
+      if (ident) {
+        ident.innerHTML =
+          `<div><strong>Empresa / Proponente:</strong> ${escRel(nome)}` +
+          ` • <strong>Código no LcA-ERP:</strong> ${escRel(codigoErp)}` +
+          ` • <strong>Segmento:</strong> ${escRel(segmento)}</div>` +
+          '<div><strong>Fonte:</strong> espelho autorizado do LcA-ERP ' +
+          '(verde ligado) — somente agregados do segmento, sem dado ' +
+          'pessoal.</div>' +
+          (d.autorizado_em
+            ? `<div><strong>Autorizado em:</strong> ${escRel(String(d.autorizado_em).slice(0, 19).replace('T', ' '))}</div>`
+            : '') +
+          (d.qr_code
+            ? `<div style="margin-top:8px;"><img src="${d.qr_code}" alt="QR Code de conferência do relatório" width="110" height="110" /></div>`
+            : '');
+      }
+      const setTxt = (id, valor) => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = valor;
+      };
+      setTxt('rel-kpi-score',
+        score === null ? '— sem dados' : score.toFixed(1) + ' / 100');
+      setTxt('rel-kpi-rating', score === null
+        ? 'Rating estimado: sem dados suficientes'
+        : 'Score da ponte: ' + score.toFixed(1) + '/100 · ' +
+          (d.sinais_avaliados || 0) + ' sinal(is) avaliado(s)');
+      setTxt('rel-kpi-risco', '—');
+      const resultado90 = numEspelhada(
+        (ind.resultado || {}).resultado_90d ??
+        (ind.resultado || {}).resultado);
+      setTxt('rel-kpi-lucro', resultado90 === null
+        ? '— sem dados' : formatBRL(resultado90));
+      setTxt('rel-kpi-dscr',
+        'Capacidade de pagamento: sem dados suficientes');
+      setTxt('rel-kpi-patrimonio', '— sem dados');
+
+      const achados = d.achados || [];
+      const parecer = document.getElementById('rel-parecer-credito');
+      if (parecer) {
+        parecer.innerHTML =
+          '<p><strong>Itens levados em consideração para a análise ' +
+          'de rating:</strong> ' +
+          (score === null
+            ? 'não tem — sem dados suficientes, nenhum rating foi inventado.'
+            : `${d.sinais_avaliados || 0} sinal(is) dos agregados ` +
+              'espelhados do LcA-ERP (faturamento, resultado, contas, ' +
+              'estoque, vendas e seção do segmento quando houver).') +
+          '</p>' +
+          (achados.length
+            ? '<ul>' + achados.map(a =>
+              `<li>${escRel(a.texto)}${a.desconto ? ' (−' + escRel(a.desconto) + ' no score)' : ''}</li>`
+            ).join('') + '</ul>'
+            : '<p>Sem achados — sem dados suficientes.</p>');
+      }
+      const conteudo = document.getElementById('conteudo-relatorio');
+      if (conteudo) {
+        conteudo.innerHTML =
+          secaoEspelhada('Faturamento', ind.faturamento) +
+          secaoEspelhada('Resultado', ind.resultado) +
+          secaoEspelhada('Contas', ind.contas) +
+          secaoEspelhada('Estoque', ind.estoque) +
+          secaoEspelhada('Vendas', ind.vendas) +
+          secaoEspelhada('Clientes (agregado)', ind.clientes) +
+          secaoEspelhada('Logística e Armazéns', ind.logistica) +
+          secaoEspelhada('Tesouraria', ind.tesouraria) +
+          secaoEspelhada('Reforma Tributária', d.tributos_reforma) +
+          secaoEspelhada('Pessoas (agregado)', ind.pessoas);
+      }
+      const aloc = document.getElementById('rel-tabela-alocacao');
+      if (aloc) {
+        aloc.innerHTML = '<tr><td colspan="5">Sem plano de alocação ' +
+          'cadastrado para empresa espelhada — nenhum valor foi ' +
+          'inventado.</td></tr>';
+      }
+      const crono = document.getElementById('rel-lista-cronograma');
+      if (crono) {
+        crono.innerHTML = '<p>Sem cronograma cadastrado para empresa ' +
+          'espelhada.</p>';
+      }
+      const plan = document.getElementById('rel-planejamento-confiabilidade');
+      if (plan) {
+        plan.innerHTML =
+          '<p><strong>Planejamento financeiro, fiscal, sucessão e ' +
+          'meta profissional:</strong> sem cadastro no EDRAS para ' +
+          'empresa espelhada — o espelho traz os agregados ' +
+          'operacionais do LcA-ERP, sem inventar planejamento.</p>' +
+          (d.tributos_reforma
+            ? '<p>Planejamento fiscal espelhado: ver seção Reforma ' +
+              'Tributária acima.</p>' : '');
+      }
+      const graf = document.getElementById('rel-graficos-confiabilidade');
+      if (graf) {
+        const fat = ind.faturamento || {};
+        const contas = ind.contas || {};
+        const res = ind.resultado || {};
+        const logFat = ((ind.logistica || {}).faturamento_cliente) || {};
+        const grupos = [
+          ['Faturamento', [
+            { rotulo: 'Mês anterior', valor: numEspelhada(fat.mes_anterior) },
+            { rotulo: 'Mês atual', valor: numEspelhada(fat.mes_atual) },
+          ]],
+          ['Resultado 90 dias', [
+            { rotulo: 'Receitas', valor: numEspelhada(res.receitas_90d) },
+            { rotulo: 'Despesas', valor: numEspelhada(res.despesas_90d) },
+          ]],
+          ['Contas em aberto', [
+            { rotulo: 'A receber', valor: numEspelhada(contas.a_receber_aberto) },
+            { rotulo: 'A pagar', valor: numEspelhada(contas.a_pagar_aberto) },
+          ]],
+          ['Logística — faturamento do cliente no mês', [
+            { rotulo: 'Movimentação', valor: numEspelhada(logFat.mes_atual_movimentacao) },
+            { rotulo: 'Transporte', valor: numEspelhada(logFat.mes_atual_transporte) },
+            { rotulo: 'Armazenamento', valor: numEspelhada(logFat.mes_atual_armazenamento) },
+          ]],
+        ].map(([titulo, barras]) => [titulo,
+          barras.filter(b => b.valor !== null)])
+          .filter(([, barras]) => barras.length);
+        graf.innerHTML = grupos.length
+          ? grupos.map(([titulo, barras]) =>
+              barrasRelatorio(titulo, barras)).join('')
+          : '<p>Sem dados suficientes para gráficos das contas.</p>';
+      }
+      const anexos = document.getElementById('rel-anexos-confiabilidade');
+      if (anexos) {
+        anexos.innerHTML = '<p>Nenhum documento anexado. No nível ' +
+          'Ouro validado, as cópias dos documentos anexados entram ' +
+          'aqui.</p>';
+      }
+      const termoBox = document.getElementById('rel-termo-confiabilidade');
+      if (termoBox) termoBox.style.display = 'none';
+      const finalEl = document.getElementById('rel-confiabilidade-final');
+      if (finalEl) {
+        const secoes = [
+          ['Faturamento', ind.faturamento], ['Resultado', ind.resultado],
+          ['Contas', ind.contas], ['Estoque', ind.estoque],
+          ['Vendas', ind.vendas], ['Clientes', ind.clientes],
+          ['Logística e Armazéns', ind.logistica],
+          ['Tesouraria', ind.tesouraria],
+          ['Pessoas (agregado)', ind.pessoas],
+        ];
+        const linhas = secoes.map(([rotulo, obj]) => {
+          const tem = !!obj && obj.sem_dados !== true &&
+            Object.keys(obj).length > 0;
+          return `<tr><td>${escRel(rotulo)}</td>` +
+            `<td>${tem ? 'Espelhado do LcA-ERP' : 'Sem dados'}</td>` +
+            `<td>${tem ? 'Sim' : 'Não'}</td>` +
+            '<td>Ponte LcA-ERP autorizada</td><td>—</td><td>—</td></tr>';
+        }).join('');
+        finalEl.innerHTML =
+          '<p><span class="rel-medalha">🥉 Nível de Confiança: ' +
+          'Bronze</span></p>' +
+          `<p><strong>Critério do nível calculado (${escRel(rotuloCalc)}):</strong> ` +
+          `${escRel(d.confianca_motivo || 'completude dos agregados espelhados.')}</p>` +
+          '<p><strong>Validação:</strong> sem validação de Prata/Ouro ' +
+          'registrada; o selo acima é o nível efetivo. Elevação exige ' +
+          'termo LGPD novo e OK do administrador.</p>' +
+          '<div style="overflow-x:auto;"><table><thead><tr><th>Item</th>' +
+          '<th>Estado</th><th>Considerado</th><th>Fonte</th><th>Data</th>' +
+          `<th>Valor</th></tr></thead><tbody>${linhas}</tbody></table></div>` +
+          '<h4 style="font-size:15px; margin:18px 0 8px 0;">Itens ' +
+          'considerados para análise de rating</h4>' +
+          (score === null
+            ? '<p>Não tem — sem dados suficientes, nenhum rating foi inventado.</p>'
+            : `<p>${d.sinais_avaliados || 0} sinal(is) dos agregados ` +
+              'espelhados acima.</p>');
+      }
+      const rodape = document.getElementById('rel-rodape-lgpd');
+      if (rodape) {
+        rodape.innerText = 'Empresa espelhada com autorização ativa ' +
+          'no LcA-ERP (verde ligado), revogável a qualquer momento; ' +
+          'desligou, o espelho para de mostrar.';
+      }
+      restaurarAjusteImpressao();
     }
 
     function inspecionarPessoaFisicaComoAdmin(pessoa) {

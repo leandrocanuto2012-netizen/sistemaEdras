@@ -179,7 +179,7 @@ def _resumo_diagnostico(registro, nomes_por_empresa):
 def montar_visao(empresas, clientes_total, leads_por_status,
                  diagnosticos, visitas, estados_por_erp,
                  vinculos, planos, disponivel, total_empresas=None,
-                 limite=None, offset=0):
+                 limite=None, offset=0, espelhadas=None):
     """Monta o corpo da visão a partir de dados já lidos/confirmados.
 
     empresas: linhas dict (id, nome/razao_social, created_at?)
@@ -264,12 +264,43 @@ def montar_visao(empresas, clientes_total, leads_por_status,
         if _diagnostico_exponivel(reg, estados_por_erp)
     ][:LIMITE_ULTIMOS_DIAGNOSTICOS]
 
+    # Espelhadas do ERP (verde ligado, sem cadastro/vinculo no
+    # EDRAS) contam como ponte ligada e entram na lista, sem
+    # duplicar vinculada. Mesma fonte do radar.
+    espelhadas = list(espelhadas or [])
+    for emp in espelhadas:
+        erp_id = emp.get("erp_empresa_id")
+        ultimo = None
+        for reg in ordenados:
+            if reg.get("erp_empresa_id") == erp_id and \
+                    _diagnostico_exponivel(reg, estados_por_erp):
+                ultimo = _resumo_diagnostico(reg, nomes)
+                break
+        lista.append({
+            "id": f"erp-{erp_id}",
+            "nome": emp.get("nome"),
+            "criada_em": emp.get("autorizado_em"),
+            "cadastrada_em": emp.get("autorizado_em"),
+            "erp_empresa_id": erp_id,
+            "espelhada_erp": True,
+            "ponte": {"ligado": True, "motivo": "ligado",
+                      "mensagem": "Espelhada do LcA-ERP · verde ligado"},
+            "plano": None,
+            "ultimo_diagnostico": ultimo,
+        })
+    ligadas += len(espelhadas)
+    total_geral = (total_empresas if total_empresas is not None
+                   else len(empresas)) + len(espelhadas)
+
     return {
         "ok": True,
         "gerado_em": datetime.now(timezone.utc).isoformat(),
         "resumo": {
-            "empresas": (total_empresas if total_empresas is not None
-                         else len(lista)),
+            "empresas": total_geral,
+            "empresas_cadastradas_edras": (
+                total_empresas if total_empresas is not None
+                else len(empresas)),
+            "espelhadas_erp": len(espelhadas),
             "empresas_exibidas": len(lista),
             "clientes_consultoria": clientes_total,
             "leads": sum(por_status.values()),
@@ -282,8 +313,7 @@ def montar_visao(empresas, clientes_total, leads_por_status,
         },
         "empresas": {
             "disponivel": disponivel.get("empresas", False),
-            "total": (total_empresas if total_empresas is not None
-                      else len(lista)),
+            "total": total_geral,
             "exibidas": len(lista),
             "limite": limite,
             "offset": offset,
@@ -341,7 +371,7 @@ def admin_ecossistema():
 
     from routes.routes_ponte_erp import (
         _assinatura_cancelada, _estado, _plano_da_empresa,
-        consultar_estado_erp)
+        buscar_autorizadas_erp, consultar_estado_erp)
     from routes.routes_visitas import DDL_CONFIGURACOES, agregar
     from routes.routes_visitas import _ler_registros as ler_visitas
 
@@ -432,11 +462,21 @@ def admin_ecossistema():
                 and erp_id not in estados):
             estados[erp_id] = consultar_estado_erp(erp_id)
 
+    try:
+        autorizadas = buscar_autorizadas_erp() or []
+    except Exception:
+        autorizadas = []
+    vinculadas_erp = set(vinculos.values())
+    espelhadas = [e for e in autorizadas
+                  if e.get("erp_empresa_id") not in vinculadas_erp]
+    for emp in espelhadas:
+        estados.setdefault(emp["erp_empresa_id"],
+                           _estado(True, "ligado"))
     return jsonify(montar_visao(
         empresas, clientes_total, leads_por_status, diagnosticos,
         visitas, estados, vinculos, planos, disponivel,
         total_empresas=total_empresas, limite=limite,
-        offset=offset)), 200
+        offset=offset, espelhadas=espelhadas)), 200
 
 
 # ============================================================================

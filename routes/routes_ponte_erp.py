@@ -1026,13 +1026,13 @@ def achados_logistica_tesouraria(logistica, tesouraria):
 
 
 
-def nivel_confianca_diagnostico(dados, sinais):
-    """Nivel de confianca do cabecalho (Bronze/Prata/Ouro).
+def nivel_calculado_ponte(dados, sinais):
+    """Completude calculada dos dados da ponte (Bronze/Prata/Ouro).
 
-    Mede completude dos dados, nao o score: quantos sinais foram
-    avaliados, quantas secoes do resumo vieram e se pessoas tem
-    dado real (clima/AGP/lideranca). Sem dado, Bronze — nunca
-    confianca inventada.
+    Mede completude, nao o score nem o selo efetivo: Prata/Ouro
+    calculados aqui NAO viram selo sem termo LGPD da elevacao e
+    validacao do administrador (regra de confiabilidade). Sem
+    dado, Bronze — nunca confianca inventada.
     """
     if not isinstance(dados, dict):
         dados = {}
@@ -1060,6 +1060,23 @@ def nivel_confianca_diagnostico(dados, sinais):
                           "para subir a confianca."
                           % (sinais, len(secoes)))
     return "BRONZE", "Sem dados suficientes: confianca minima, nenhum indice inventado."
+
+
+def confianca_ponte(dados, sinais):
+    """(nivel_efetivo, nivel_calculado, motivo) do espelho ERP.
+
+    Empresa espelhada sem validacao registrada e Bronze efetivo,
+    mesmo que a completude da ponte calcule Prata/Ouro: o calculado
+    vai como pendencia, nunca como selo automatico.
+    """
+    calculado, motivo = nivel_calculado_ponte(dados, sinais)
+    if calculado == "BRONZE":
+        return "BRONZE", calculado, motivo
+    return "BRONZE", calculado, (
+        motivo + " Selo efetivo Bronze: a elevacao para "
+        + calculado.capitalize()
+        + " exige termo LGPD novo da elevacao e validacao do "
+          "administrador; sem isso nao ha selo automatico.")
 
 
 def qr_relatorio_data_uri(conteudo):
@@ -1219,8 +1236,9 @@ def montar_diagnostico(dados):
                        + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados,
             "tributos_reforma": tributos,
             "sinais_avaliados": 0,
-            "nivel_confianca": nivel_confianca_diagnostico(dados, 0)[0],
-            "confianca_motivo": nivel_confianca_diagnostico(dados, 0)[1],
+            "nivel_confianca": confianca_ponte(dados, 0)[0],
+            "nivel_calculado_ponte": confianca_ponte(dados, 0)[1],
+            "confianca_motivo": confianca_ponte(dados, 0)[2],
         }
 
     achados = []
@@ -1308,17 +1326,19 @@ def montar_diagnostico(dados):
                        + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados,
             "tributos_reforma": tributos,
             "sinais_avaliados": 0,
-            "nivel_confianca": nivel_confianca_diagnostico(dados, 0)[0],
-            "confianca_motivo": nivel_confianca_diagnostico(dados, 0)[1],
+            "nivel_confianca": confianca_ponte(dados, 0)[0],
+            "nivel_calculado_ponte": confianca_ponte(dados, 0)[1],
+            "confianca_motivo": confianca_ponte(dados, 0)[2],
         }
 
-    nivel, motivo = nivel_confianca_diagnostico(dados, sinais)
+    nivel, calculado, motivo = confianca_ponte(dados, sinais)
     return {
         "score": round(max(0.0, min(100.0, 100.0 - penalidade)), 1),
         "achados": achados + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados,
         "tributos_reforma": tributos,
         "sinais_avaliados": sinais,
         "nivel_confianca": nivel,
+        "nivel_calculado_ponte": calculado,
         "confianca_motivo": motivo,
     }
 
@@ -1550,6 +1570,9 @@ def diagnostico_ponte_erp():
         "sinais_avaliados": diagnostico["sinais_avaliados"],
         "numero_relatorio": numero_relatorio,
         "nivel_confianca": diagnostico.get("nivel_confianca"),
+        "nivel_efetivo": diagnostico.get("nivel_confianca"),
+        "nivel_calculado_ponte": diagnostico.get(
+            "nivel_calculado_ponte"),
         "confianca_motivo": diagnostico.get("confianca_motivo"),
         "qr_code": qr_code,
         "qr_conteudo": qr_conteudo,

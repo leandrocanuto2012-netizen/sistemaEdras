@@ -539,7 +539,7 @@ check("cache: SW v4 rede-primeiro, API fora, offline mantido",
 check("cache: PWA atualiza SW sem cache HTTP",
       "updateViaCache: 'none'" in pwa)
 check("radar KPI cadastradas x conectadas a ponte, inicial carregando",
-      "Empresas cadastradas:" in admin
+      "Empresas (cadastradas + espelhadas):" in admin
       and "Conectadas à ponte LcA-ERP:" in admin
       and 'id="total-empresas">—<' in admin
       and "Carregando empresas e pessoas físicas" in admin)

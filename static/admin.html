@@ -98,7 +98,7 @@
       <p style="color:var(--muted); margin-top:0;">Visão única dos dois sistemas: empresas e clientes cadastrados, leads por status, diagnósticos gerados, estado da ponte LcA-ERP por empresa vinculada e visitas às páginas públicas. A ponte só fica ligada com a autorização (opt-in) ativa no LcA-ERP, confirmada servidor a servidor; sem vínculo ou sem autorização, fica desligada e nenhum dado ou score da empresa é exibido.</p>
       <p id="erro-admin-geral" style="display:none; color:#b91c1c;"></p>
       <div style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:14px; font-size:0.95rem;">
-        <span>Empresas cadastradas: <strong id="ag-empresas">—</strong></span>
+        <span>Empresas (cadastradas + espelhadas): <strong id="ag-empresas">—</strong></span>
         <span>Clientes da consultoria: <strong id="ag-clientes">—</strong></span>
         <span>Leads: <strong id="ag-leads">—</strong></span>
         <span>Diagnósticos gerados: <strong id="ag-diagnosticos">—</strong></span>
@@ -238,7 +238,7 @@
       <p style="color:var(--muted); margin-top:0;">Visão administrativa de empresas e pessoas físicas da carteira. “Abrir 360°” abre a empresa ou a pessoa no painel, com o nome dela no título; voltar é pelo Console ADM.</p>
       <p id="erro-carteira" style="display:none; color:#b91c1c;"></p>
       <div id="totais-carteira" style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:14px; font-size:0.95rem;">
-        <span>Empresas cadastradas: <strong id="total-empresas">—</strong></span>
+        <span>Empresas (cadastradas + espelhadas): <strong id="total-empresas">—</strong></span>
         <span>Conectadas à ponte LcA-ERP: <strong id="total-empresas-conectadas">—</strong></span>
         <span>Pessoas Físicas cadastradas: <strong id="total-pessoas-fisicas">—</strong></span>
         <span>Oportunidades Grandes (exibidas): <strong id="total-oportunidades">—</strong></span>
@@ -765,16 +765,18 @@
         return `
         <tr>
           <td>${c.espelhada_erp
-            ? `<a class="nome-360" href="#" onclick="abrirEspelhadaErp(${Number(c.erp_empresa_id) || 0}); return false;">${escHtml(c.nome || '—')}</a>`
+            ? `<a class="nome-360" href="/entrar?inspecionar_espelhada_erp_id=${encodeURIComponent(Number(c.erp_empresa_id) || 0)}">${escHtml(c.nome || '—')}</a>`
             : (idValido
             ? `<a class="nome-360" href="/entrar?inspecionar_empresa_id=${encodeURIComponent(id)}">${escHtml(c.nome || '—')}</a>`
             : `<strong>${escHtml(c.nome || '—')}</strong>`)}<br><span style="font-size:12px; color:var(--muted);">${c.espelhada_erp ? 'Espelhada do LcA-ERP · verde ligado' : 'Empresa · ' + escHtml(c.documento_mascarado || c.cnpj || 'Não informado')}</span></td>
           <td>${formatarDataHora(c.cadastrada_em || c.criado_em)}</td>
-          <td>${c.online_agora === undefined
+          <td>${c.espelhada_erp
+            ? '<span style="color:#15803d; font-weight:700;">● Verde ligado</span>'
+            : (c.online_agora === undefined
             ? '—'
-            : (c.online_agora ? '● Conectado Agora' : '○ Sincronizado Hoje')}</td>
+            : (c.online_agora ? '● Conectado Agora' : '○ Sincronizado Hoje'))}</td>
           <td>${escHtml(c.setor || '—')}</td>
-          <td>${c.score_360 == null ? '— sem dados' : escHtml(c.score_360) + ' / 100'}</td>
+          <td>${c.score_360 == null ? (c.espelhada_erp ? 'Diagnóstico ao abrir o 360°' : '— sem dados') : escHtml(c.score_360) + ' / 100'}</td>
           <td>${c.nivel_confianca ? seloNivel(c.nivel_confianca) : '—'}</td>
           <td>${formatarBRL(c.faturamento_mensal)}</td>
           <td>${c.margem_liquida === null || c.margem_liquida === undefined ? '—' : Number(c.margem_liquida).toFixed(1) + '%'}</td>
@@ -787,7 +789,7 @@
           </td>
           <td>${formatarBRL(c.potencial_receita_edras)}</td>
           <td>${c.espelhada_erp
-            ? `<button type="button" onclick="abrirEspelhadaErp(${Number(c.erp_empresa_id) || 0})">Abrir 360°</button>`
+            ? `<a href="/entrar?inspecionar_espelhada_erp_id=${encodeURIComponent(Number(c.erp_empresa_id) || 0)}" style="text-decoration:none;"><button type="button">Abrir 360°</button></a>`
             : (idValido
             ? `<a href="/entrar?inspecionar_empresa_id=${encodeURIComponent(id)}" style="text-decoration:none;"><button type="button">Abrir 360°</button></a>`
             : '—')}</td>
@@ -1486,14 +1488,10 @@
       </div>`;
     }
 
-    function abrirEspelhadaErp(erpEmpresaId) {
-      const campo = document.getElementById('ponte-empresa-id');
-      if (campo) {
-        campo.value = erpEmpresaId;
-        campo.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-      gerarDiagnosticoPonte();
-    }
+    // Abrir 360 da espelhada abre a pagina do relatorio 360
+    // (/entrar?inspecionar_espelhada_erp_id=<codigo>), mesma aba,
+    // como empresa normal. A secao Ponte abaixo e so diagnostico
+    // tecnico/consulta por codigo, nao destino do radar.
 
     async function gerarDiagnosticoPonte() {
       const erroEl = document.getElementById('erro-ponte');
@@ -1618,9 +1616,11 @@
               const rotuloPonte = ponte.motivo === 'sem_vinculo' ? 'Sem vínculo' : (ponte.ligado ? 'Ligada' : 'Desligada');
               const corPonte = ponte.ligado ? '#15803d' : '#b91c1c';
               return `<tr>
-                <td>${/^[A-Za-z0-9-]{1,64}$/.test(String(e.id || ''))
+                <td>${e.espelhada_erp
+                  ? `<a class="nome-360" href="/entrar?inspecionar_espelhada_erp_id=${encodeURIComponent(Number(e.erp_empresa_id) || 0)}">${escHtml(e.nome || '—')}</a><br><span style="font-size:12px; color:var(--muted);">Espelhada do LcA-ERP · verde ligado</span>`
+                  : (/^[A-Za-z0-9-]{1,64}$/.test(String(e.id || ''))
                   ? `<a class="nome-360" href="/entrar?inspecionar_empresa_id=${encodeURIComponent(String(e.id))}">${escHtml(e.nome || '—')}</a>`
-                  : `<strong>${escHtml(e.nome || '—')}</strong>`}</td>
+                  : `<strong>${escHtml(e.nome || '—')}</strong>`)}</td>
                 <td>${escHtml(formatarDataHora(e.cadastrada_em || e.criada_em))}</td>
                 <td>${e.erp_empresa_id ?? '—'}</td>
                 <td><span style="color:${corPonte}; font-weight:700;">${escHtml(rotuloPonte)}</span><br><span style="font-size:12px; color:var(--muted);">${escHtml(ponte.mensagem || '')}</span></td>

@@ -925,8 +925,8 @@ def _linhas_espelhadas_erp(cur, empresas_por_id):
     """Empresas do ERP com verde ligado entram no radar sozinhas.
 
     Sem vinculo manual: autorizou no ERP, aparece aqui como
-    espelhada (Abrir 360 abre o diagnostico da ponte pelo codigo
-    ERP); revogou, some da lista. Empresa ja vinculada a um
+    espelhada (Abrir 360 abre a pagina do relatorio 360 pelo
+    codigo ERP); revogou, some da lista. Empresa ja vinculada a um
     cadastro EDRAS nao duplica: o cadastro dela ja esta no radar.
     ERP inacessivel = (None, aviso honesto), lista do EDRAS segue.
     """
@@ -973,7 +973,10 @@ def _linhas_espelhadas_erp(cur, empresas_por_id):
             "cadastrada_em": emp.get("autorizado_em"),
             "criado_em": emp.get("autorizado_em"),
             "status": "ESPELHADA_ERP",
-            "nivel_confianca": None,
+            "status_conexao": "Verde ligado",
+            # Selo efetivo sem validacao registrada: Bronze. O
+            # calculado da ponte so aparece dentro do 360.
+            "nivel_confianca": "BRONZE",
             "score_360": None,
             "faturamento_mensal": None,
             "margem_liquida": None,
