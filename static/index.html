@@ -726,6 +726,37 @@
 
         <div id="aviso-dados-demonstracao" style="display:none; background:#fef3c7; border:1px solid #f59e0b; color:#92400e; border-radius:10px; padding:12px 16px; margin-bottom:16px; font-size:14px;">⚠ Dados de demonstração — nenhum lançamento contábil, posição fiscal (e-CAC) ou conta (Open Finance) foi encontrado para esta empresa. Os valores exibidos são exemplos. Cadastre os dados reais para ver o relatório da sua empresa.</div>
 
+        <!-- VISAO 360 DO CLIENTE ESPELHADO: painel/dashboard com
+             graficos e itens do segmento. NAO e o relatorio: o
+             relatorio para imprimir e uma opcao dentro desta visao. -->
+        <div id="visao-360-cliente-espelhado" style="display:none; margin-bottom:16px;">
+          <div class="card" style="margin-bottom:16px;">
+            <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;">
+              <div>
+                <span class="label" style="color:var(--accent);">Minha visão 360°</span>
+                <h2 id="visao360-titulo" style="margin:2px 0 4px 0; font-size:22px;"></h2>
+                <p id="visao360-subtitulo" style="margin:0; font-size:13px; color:var(--text-muted);"></p>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <span class="badge badge-green">● Verde ligado</span>
+                <span class="badge" id="visao360-medalha">🥉 Bronze</span>
+                <button type="button" class="btn" onclick="abrirRelatorioDaVisao360()">Relatório 360° / Imprimir</button>
+                <a class="btn-outline" href="/entrar" style="text-decoration:none;">Voltar ao meu painel</a>
+              </div>
+            </div>
+          </div>
+          <div id="visao360-cards" class="grid-4" style="margin-bottom:16px;"></div>
+          <div class="card" style="margin-bottom:16px;">
+            <h3 style="margin:0 0 12px 0; font-size:17px;">Gráficos das contas</h3>
+            <div id="visao360-graficos" style="font-size:13px; line-height:1.7;"></div>
+          </div>
+          <div id="visao360-itens"></div>
+          <div class="card">
+            <h3 style="margin:0 0 10px 0; font-size:17px;">Itens levados em consideração</h3>
+            <div id="visao360-achados" style="font-size:14px; line-height:1.7;"></div>
+          </div>
+        </div>
+
         <div class="fichario-bar" id="fichario-bar">
           <button class="ficha-tab active" id="tab-ficha-1" onclick="abrirFichario(1)">1. Visão Geral, Score Atual × Futuro</button>
           <button class="ficha-tab" id="tab-ficha-2" onclick="abrirFichario(2)">2. e-CAC, BACEN & Open Finance</button>
@@ -4465,6 +4496,139 @@
     }
 
 
+    // Painel/dashboard 360 do cliente espelhado: graficos, itens e
+    // opcoes. NAO e o relatorio -- o relatorio para imprimir e uma
+    // opcao dentro desta visao (botao no topo). Administrador no
+    // Console continua caindo direto no relatorio.
+    function abrirRelatorioDaVisao360() {
+      document.getElementById('visao-360-cliente-espelhado')
+        .style.display = 'none';
+      mostrarSomenteRelatorioInspecao();
+      const badge = document.getElementById('badge-perfil-logado');
+      if (badge && !badge.querySelector('[data-voltar-visao360]')) {
+        badge.innerHTML += ' <a href="#" data-voltar-visao360 ' +
+          'onclick="voltarVisao360Cliente(); return false;" ' +
+          'style="margin-left:6px; color:var(--accent);">' +
+          '[Voltar à minha visão 360°]</a>';
+      }
+      window.scrollTo(0, 0);
+    }
+
+    function voltarVisao360Cliente() {
+      const pane = document.getElementById('ficha-6');
+      if (pane) pane.style.display = 'none';
+      document.getElementById('visao-360-cliente-espelhado')
+        .style.display = 'block';
+      window.scrollTo(0, 0);
+    }
+
+    function cardVisao360(rotulo, valor, detalhe) {
+      return '<div class="card" style="margin-bottom:0;">' +
+        `<span class="label">${escRel(rotulo)}</span>` +
+        `<div class="kpi" style="color:var(--accent);">${escRel(valor)}</div>` +
+        `<span style="font-size:12px; color:var(--text-muted);">${escRel(detalhe || '')}</span></div>`;
+    }
+
+    function renderizarVisao360Cliente(d, nome, segmento) {
+      const ind = d.indicadores || {};
+      const fat = ind.faturamento || {};
+      const contas = ind.contas || {};
+      const vendas = ind.vendas || {};
+      const tes = ind.tesouraria || {};
+      const del = ind.delivery || {};
+      const log = ind.logistica || {};
+      const score = numEspelhada(d.score);
+      const brl = v => {
+        const n = numEspelhada(v);
+        return n === null ? '— sem dados' : formatBRL(n);
+      };
+      document.getElementById('visao360-titulo').textContent = nome;
+      document.getElementById('visao360-subtitulo').textContent =
+        'Espelho autorizado do LcA-ERP · segmento ' + segmento +
+        ' · somente agregados, sem dado pessoal.';
+      const cards = [
+        cardVisao360('Score 360°',
+          score === null ? '— sem dados' : score.toFixed(1) + ' / 100',
+          score === null
+            ? 'Sinais insuficientes — nenhum rating inventado'
+            : (d.sinais_avaliados || 0) + ' sinal(is) avaliado(s)'),
+        cardVisao360('Faturamento do mês', brl(fat.mes_atual),
+          'Mês anterior: ' + brl(fat.mes_anterior)),
+        cardVisao360('Contas a receber', brl(contas.a_receber_aberto),
+          'A pagar: ' + brl(contas.a_pagar_aberto)),
+        cardVisao360('Tesouraria',
+          brl(tes.saldo_atual ?? tes.saldo ?? tes.saldo_ultimo_fechamento),
+          tes.sem_dados ? 'Sem dados espelhados'
+            : 'Caixas abertos: ' + (tes.caixas_abertos_qtd ?? '—')),
+      ];
+      if (del && del.sem_dados !== true
+          && numEspelhada(del.vendas_hoje) !== null) {
+        cards.push(cardVisao360('Delivery / iFood hoje',
+          brl(del.vendas_hoje),
+          (del.pedidos_hoje_qtd ?? 0) + ' pedido(s) · ' +
+          (del.pedidos_30d_qtd ?? 0) + ' em 30 dias · ' +
+          (del.cancelados_30d_qtd ?? 0) + ' cancelado(s)'));
+      }
+      const logFat = log.faturamento_cliente || {};
+      if (log && log.sem_dados !== true
+          && numEspelhada(logFat.total_mes_atual ?? logFat.mes_atual_total) !== null) {
+        cards.push(cardVisao360('Logística — faturamento do mês',
+          brl(logFat.total_mes_atual ?? logFat.mes_atual_total),
+          'Movimentação ' + brl(logFat.mes_atual_movimentacao) +
+          ' · Transporte ' + brl(logFat.mes_atual_transporte) +
+          ' · Armazenamento ' + brl(logFat.mes_atual_armazenamento)));
+      }
+      if (numEspelhada(vendas.qtd_90d ?? vendas.quantidade_90d) !== null) {
+        cards.push(cardVisao360('Vendas 90 dias',
+          String(vendas.qtd_90d ?? vendas.quantidade_90d),
+          'Ticket médio: ' + brl(vendas.ticket_medio)));
+      }
+      document.getElementById('visao360-cards').innerHTML = cards.join('');
+      const grupos = [
+        ['Faturamento', [
+          { rotulo: 'Mês anterior', valor: numEspelhada(fat.mes_anterior) },
+          { rotulo: 'Mês atual', valor: numEspelhada(fat.mes_atual) }]],
+        ['Contas em aberto', [
+          { rotulo: 'A receber', valor: numEspelhada(contas.a_receber_aberto) },
+          { rotulo: 'A pagar', valor: numEspelhada(contas.a_pagar_aberto) }]],
+        ['Delivery / iFood', [
+          { rotulo: 'Hoje', valor: numEspelhada(del.vendas_hoje) },
+          { rotulo: '30 dias', valor: numEspelhada(del.vendas_30d) }]],
+        ['Logística — faturamento do cliente', [
+          { rotulo: 'Movimentação', valor: numEspelhada(logFat.mes_atual_movimentacao) },
+          { rotulo: 'Transporte', valor: numEspelhada(logFat.mes_atual_transporte) },
+          { rotulo: 'Armazenamento', valor: numEspelhada(logFat.mes_atual_armazenamento) }]],
+      ].map(([t, b]) => [t, b.filter(x => x.valor !== null)])
+        .filter(([, b]) => b.length);
+      document.getElementById('visao360-graficos').innerHTML =
+        grupos.length
+          ? grupos.map(([t, b]) => barrasRelatorio(t, b)).join('')
+          : '<p>Sem dados suficientes para gráficos.</p>';
+      document.getElementById('visao360-itens').innerHTML =
+        '<div class="card" style="margin-bottom:16px;">' +
+        secaoEspelhada('Faturamento', ind.faturamento) +
+        secaoEspelhada('Resultado', ind.resultado) +
+        secaoEspelhada('Contas', ind.contas) +
+        secaoEspelhada('Vendas', ind.vendas) +
+        secaoEspelhada('Estoque', ind.estoque) + '</div>' +
+        '<div class="card" style="margin-bottom:16px;">' +
+        secaoEspelhada('Logística e Armazéns', ind.logistica) +
+        secaoEspelhada('Delivery / iFood (agregado)', ind.delivery) +
+        secaoEspelhada('Tesouraria', ind.tesouraria) +
+        secaoEspelhada('Clientes (agregado)', ind.clientes) +
+        secaoEspelhada('Pessoas (agregado)', ind.pessoas) + '</div>';
+      const achados = d.achados || [];
+      document.getElementById('visao360-achados').innerHTML =
+        achados.length
+          ? '<ul>' + achados.map(a =>
+            `<li>${escRel(a.texto)}</li>`).join('') + '</ul>'
+          : '<p>Sem achados — sem dados suficientes.</p>';
+      document.getElementById('visao-360-cliente-espelhado')
+        .style.display = 'block';
+      const pane = document.getElementById('ficha-6');
+      if (pane) pane.style.display = 'none';
+    }
+
     // Visao 360 do proprio cliente espelhado (regra Leandro 23/12):
     // administrador so puxa o relatorio pelo Console ADM; quem tem a
     // visao 360 e o cliente, e so a dele -- o servidor resolve a
@@ -4743,6 +4907,15 @@
           'desligou, o espelho para de mostrar.';
       }
       restaurarAjusteImpressao();
+      if (clienteProprio) {
+        // Cliente cai na visao/dashboard 360 (graficos e itens);
+        // o relatorio acima fica pronto atras do botao imprimir.
+        renderizarVisao360Cliente(d, nome, segmento);
+      } else {
+        const visao = document.getElementById(
+          'visao-360-cliente-espelhado');
+        if (visao) visao.style.display = 'none';
+      }
     }
 
     function inspecionarPessoaFisicaComoAdmin(pessoa) {

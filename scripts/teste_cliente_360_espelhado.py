@@ -165,6 +165,15 @@ confere("front tem Minha visao 360 do cliente",
 confere("cliente reaproveita relatorio espelhado sem console ADM",
         "clienteProprio" in html
         and "Voltar ao meu painel" in html)
+confere("visao 360 do cliente e painel com graficos/itens, nao relatorio",
+        "visao-360-cliente-espelhado" in html
+        and "renderizarVisao360Cliente" in html
+        and "visao360-graficos" in html
+        and "visao360-cards" in html
+        and "visao360-itens" in html
+        and "Relatório 360° / Imprimir" in html
+        and "abrirRelatorioDaVisao360" in html
+        and "voltarVisao360Cliente" in html)
 
 # Login por matricula do ERP (regra 23/12 23:07): mesma matricula e
 # senha, validada no ERP; desligou desabilita, religou reabilita.
