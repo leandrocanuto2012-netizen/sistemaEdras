@@ -89,7 +89,7 @@ caso("sem segmento: neutro + aviso, nunca açougue",
      and invalido["benchmark_disponivel"] is False
      and "aviso_setor" in invalido, invalido)
 
-# --- Matriz dos 17 segmentos + sem segmento + mercado -----------------------
+# --- Matriz dos 18 segmentos + sem segmento + mercado -----------------------
 ESPERADO = {
     "acougue": "ALIM_ASSADOS", "mercearia": "VAR_MERC",
     "padaria": "ALIM_PANIF", "restaurante": "ALIM_REST",
@@ -99,10 +99,10 @@ ESPERADO = {
     "pizzaria": "ALIM_REST", "hospital": "SERV_SAUDE",
     "seguranca_corporativa": "SEM_SETOR", "igrejas": "SEM_SETOR",
     "condominios": "SEM_SETOR", "imobiliaria": "SEM_SETOR",
-    "geral": "SEM_SETOR",
+    "geral": "SEM_SETOR", "logistica_armazens": "SERV_LOG",
 }
-caso("17 segmentos no mapa", set(SEGMENTOS_ERP) == set(ESPERADO)
-     and len(SEGMENTOS_ERP) == 17)
+caso("18 segmentos no mapa", set(SEGMENTOS_ERP) == set(ESPERADO)
+     and len(SEGMENTOS_ERP) == 18)
 for segmento, setor in ESPERADO.items():
     r = resolver_setor(segmento)
     caso(f"matriz {segmento} -> {setor}",

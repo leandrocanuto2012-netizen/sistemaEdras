@@ -429,7 +429,11 @@
     /* IMPRESSÃO / EXPORTAÇÃO PDF LIMPA */
     @page { size: A4; margin: 18mm 12mm 16mm 12mm; }
     @media print {
-      .topbar, .fichario-bar, .no-print, #tela-login { display: none !important; }
+      .topbar, .fichario-bar, .no-print, #tela-login,
+      #card-pessoa-fisica-360, #cabecalho-empresa-atual,
+      #visao-360-cliente-espelhado, #aviso-inspecao,
+      #aviso-dois-fatores, #aviso-dados-demonstracao
+      { display: none !important; }
       body { background: #ffffff !important; padding-bottom: 0 !important; }
       .container { max-width: 100% !important; padding: 0 !important; margin: 0 !important; }
       .ficha-pane { display: none !important; }
@@ -718,7 +722,7 @@
           <p id="subtitulo-empresa-atual" style="margin:0; font-size:13px; color:var(--text-muted);">Relatórios 360° da empresa</p>
         </div>
 
-        <div id="card-pessoa-fisica-360" class="card" style="display:none; margin-bottom:16px;">
+        <div id="card-pessoa-fisica-360" class="card no-print" style="display:none; margin-bottom:16px;">
           <h2 id="titulo-card-pessoa-fisica-360" style="margin:0 0 4px 0; font-size:19px;">Pessoa Física — 360°</h2>
           <p id="subtitulo-card-pessoa-fisica-360" style="margin:0 0 14px 0; font-size:13px; color:var(--text-muted);">Dados reais do cadastro da pessoa. Onde não houver dado, aparece “sem dados” — nenhum valor é inventado.</p>
           <div id="conteudo-pessoa-fisica-360" style="font-size:14px; line-height:1.7;"></div>
@@ -729,7 +733,7 @@
         <!-- VISAO 360 DO CLIENTE ESPELHADO: painel/dashboard com
              graficos e itens do segmento. NAO e o relatorio: o
              relatorio para imprimir e uma opcao dentro desta visao. -->
-        <div id="visao-360-cliente-espelhado" style="display:none; margin-bottom:16px;">
+        <div id="visao-360-cliente-espelhado" class="no-print" style="display:none; margin-bottom:16px;">
           <div class="card" style="margin-bottom:16px;">
             <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;">
               <div>
@@ -1637,7 +1641,7 @@
           <div id="area-relatorio-executivo" class="card">
             <div class="rel-marca-pagina" aria-hidden="true"></div>
             <div class="rel-cabecalho-pagina" aria-hidden="true"><span id="rel-pagina-nome">Relatório Executivo 360°</span><span id="rel-pagina-medalha"></span></div>
-            <div class="rel-rodape-pagina" aria-hidden="true">EDRAS 360° — LcAdvisory · Relatório Executivo 360°</div>
+            <div class="rel-rodape-pagina" aria-hidden="true"><span id="rel-pagina-rodape">EDRAS 360° — LcAdvisory · Relatório Executivo 360°</span></div>
             <div id="banner-relatorio-exemplo" style="display:none; border:2px dashed #b91c1c; color:#b91c1c; border-radius:10px; padding:12px 16px; margin-bottom:16px; font-weight:800; text-align:center; background:rgba(255,255,255,.88);">RELATÓRIO DE EXEMPLO — DADOS FICTÍCIOS DE DEMONSTRAÇÃO</div>
             <div class="rel-cabecalho-moldura" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px;">
               <div>
@@ -1647,6 +1651,14 @@
                 <span id="data-relatorio" style="font-size:13px; color:var(--text-muted);"></span>
                 <div style="margin-top:10px;"><span id="rel-medalha-confianca" class="rel-medalha">🥉 Nível de Confiança: Bronze</span>
                 <span id="rel-situacao-confianca" style="font-size:12px; color:var(--text-muted); margin-left:8px;"></span></div>
+              </div>
+              <div id="rel-protocolo" style="display:none; align-items:center; gap:10px;">
+                <img id="rel-protocolo-qr" alt="QR Code de verificação de autenticidade do relatório" width="86" height="86" style="display:none;" />
+                <div style="font-size:12px; line-height:1.5;">
+                  <div><strong>Relatório nº</strong> <span id="rel-protocolo-numero"></span></div>
+                  <div id="rel-protocolo-emitido"></div>
+                  <div>Verifique a autenticidade pelo QR Code ou em <span id="rel-protocolo-url"></span></div>
+                </div>
               </div>
               <span class="rel-selo-autenticidade" role="img" aria-label="Selo de autenticidade EDRAS 360" title="EDRAS 360 — Autenticidade"></span>
               <div class="no-print" style="display:flex; gap:10px; flex-wrap:wrap;">
@@ -3359,6 +3371,7 @@
         if (!res.ok) throw new Error('relatorio indisponivel');
         const d = await res.json();
         relatorioConfiabilidadeAtual = d;
+        aplicarProtocoloRelatorio(d);
         renderizarRelatorioConfiabilidade(d);
       } catch (e) {
         const el = document.getElementById('rel-confiabilidade-final');
@@ -3542,6 +3555,7 @@
       if (reverComunicado) reverComunicadoPrimeiroAcesso();
     }
     function mostrarRelatorioExemplo(nivel) {
+      aplicarProtocoloRelatorio(null);
       const exemplos = relatoriosExemplosCache || [];
       const d = exemplos.find(e => e.nivel_exemplo === nivel) || exemplos[0];
       if (!d) return;
@@ -4129,6 +4143,7 @@
     }
     // Cabeçalho de cada página impressa: nome de quem está dentro
     // + medalha, copiados do relatório na hora de imprimir.
+    let protocoloRelatorioAtual = null;
     function sincronizarCabecalhoImpressao() {
       const titulo = document.getElementById('titulo-relatorio-empresa');
       const medalha = document.getElementById('rel-medalha-confianca');
@@ -4138,6 +4153,17 @@
       if (nomeEl) nomeEl.textContent = nome
         ? `Relatório Executivo 360° — ${nome}` : 'Relatório Executivo 360°';
       if (medalhaEl) medalhaEl.textContent = medalha ? medalha.textContent.trim() : '';
+      const rodapeEl = document.getElementById('rel-pagina-rodape');
+      if (rodapeEl) rodapeEl.textContent =
+        'EDRAS 360° — LcAdvisory · Relatório Executivo 360°' +
+        (protocoloRelatorioAtual && protocoloRelatorioAtual.numero_relatorio
+          ? ' · Relatório nº ' + protocoloRelatorioAtual.numero_relatorio
+          : '');
+      if (nomeEl && protocoloRelatorioAtual
+          && protocoloRelatorioAtual.numero_relatorio) {
+        nomeEl.textContent += ' · nº '
+          + protocoloRelatorioAtual.numero_relatorio;
+      }
     }
     window.addEventListener('beforeprint', () => {
       restaurarAjusteImpressao();
@@ -4156,6 +4182,9 @@
       const texto = [
         "DOSSIÊ PADRONIZADO DE ANALISTA DE CRÉDITO, RISCO & GOVERNANÇA — EDRAS 360°",
         `Empresa: ${clienteAtualInfo.nome}`,
+        protocoloRelatorioAtual && protocoloRelatorioAtual.numero_relatorio
+          ? `Relatório nº ${protocoloRelatorioAtual.numero_relatorio} · Verificação: ${protocoloRelatorioAtual.url_verificacao || ''}`
+          : 'Relatório sem protocolo de verificação', 
         document.getElementById('data-relatorio').innerText,
         "--------------------------------------------------",
         document.getElementById('rel-identificacao-cliente').innerText,
@@ -4303,6 +4332,58 @@
       if (painel) painel.style.display = 'none';
       const banner = document.getElementById('banner-relatorio-exemplo');
       if (banner) banner.style.display = 'none';
+    }
+
+    // Codigo interno de setor/segmento nunca aparece para o
+    // usuario: slug/codigo vira nome amigavel e sem setor vira
+    // "Setor não informado" (nunca SEM_SETOR).
+    function rotuloSetorAmigavel(valor) {
+      const bruto = String(valor == null ? '' : valor).trim();
+      const chave = bruto.toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[\s-]+/g, '_');
+      const mapa = {
+        logistica_armazens: 'Logística e Armazéns',
+        serv_log: 'Logística e Armazéns',
+        restaurante: 'Restaurante e Lanchonete',
+        alim_rest: 'Restaurante e Lanchonete',
+        padaria: 'Panificadora', alim_panif: 'Panificadora',
+        acougue: 'Açougue', alim_assados: 'Açougue',
+        mercearia: 'Mercearia', mercado: 'Mercearia',
+        var_merc: 'Mercearia', vestuario: 'Vestuário',
+        var_moda: 'Vestuário', farmacia: 'Farmácia',
+        var_farm: 'Farmácia', autopecas: 'Autopeças',
+        var_auto: 'Autopeças', pizzaria: 'Pizzaria',
+        hospital: 'Saúde', serv_saude: 'Saúde',
+        pessoa_fisica: 'Pessoa Física',
+      };
+      if (!bruto || bruto === '—' || chave === 'sem_setor'
+          || chave === 'sem_segmento') return 'Setor não informado';
+      if (mapa[chave]) return mapa[chave];
+      // Codigo interno (MAIUSCULAS_COM_UNDERLINE) nao vaza.
+      if (/^[A-Z0-9_]+$/.test(bruto)) return 'Setor não informado';
+      return bruto;
+    }
+
+    function aplicarProtocoloRelatorio(d) {
+      const numero = d && d.numero_relatorio;
+      protocoloRelatorioAtual = numero ? d : null;
+      const box = document.getElementById('rel-protocolo');
+      if (box) box.style.display = numero ? 'flex' : 'none';
+      const numEl = document.getElementById('rel-protocolo-numero');
+      if (numEl) numEl.textContent = numero || '';
+      const qr = document.getElementById('rel-protocolo-qr');
+      if (qr) {
+        if (numero && d.qr_code) { qr.src = d.qr_code; qr.style.display = 'block'; }
+        else { qr.removeAttribute('src'); qr.style.display = 'none'; }
+      }
+      const emitido = document.getElementById('rel-protocolo-emitido');
+      if (emitido) emitido.textContent = (numero && d.emitido_em)
+        ? 'Emitido em ' + formatarCadastroEmpresa(d.emitido_em) : '';
+      const urlEl = document.getElementById('rel-protocolo-url');
+      if (urlEl) urlEl.textContent = numero
+        ? (d.url_verificacao || ('/verificar-relatorio/' + numero)) : '';
+      sincronizarCabecalhoImpressao();
     }
 
     function linhaResumoInspecao(rotulo, valor) {
@@ -4797,7 +4878,8 @@
       const emp = d.empresa || {};
       const nome = emp.nome || emp.razao_social ||
         ('Empresa ' + codigoErp + ' do LcA-ERP');
-      const segmento = emp.segmento || emp.setor || '—';
+      const segmento = rotuloSetorAmigavel(
+        emp.segmento || emp.setor);
       inspecionandoEmpresaComoAdmin = true;
       clienteAtualInfo = {
         nome, cnpj: 'Espelhada do LcA-ERP', setor: segmento,
@@ -4816,6 +4898,7 @@
         o_que_falta: [] };
       numeroContaAtual = 'ERP-' + codigoErp;
       mostrarSomenteRelatorioInspecao();
+      aplicarProtocoloRelatorio(d);
 
       const ind = d.indicadores || {};
       const score = numEspelhada(d.score);
@@ -4843,7 +4926,9 @@
           : (d.periodo || '');
         dataEl.innerText =
           (periodo ? 'Período: ' + periodo + ' • ' : '') +
-          'Emitido em ' + new Date().toLocaleString('pt-BR') +
+          'Emitido em ' + (d.emitido_em
+            ? formatarCadastroEmpresa(d.emitido_em)
+            : new Date().toLocaleString('pt-BR')) +
           (d.numero_relatorio
             ? ' • Relatório ' + d.numero_relatorio : '');
       }
@@ -4857,11 +4942,9 @@
           '(verde ligado) — somente agregados do segmento, sem dado ' +
           'pessoal.</div>' +
           (d.autorizado_em
-            ? `<div><strong>Autorizado em:</strong> ${escRel(String(d.autorizado_em).slice(0, 19).replace('T', ' '))}</div>`
+            ? `<div><strong>Autorizado em:</strong> ${escRel(formatarCadastroEmpresa(d.autorizado_em))}</div>`
             : '') +
-          (d.qr_code
-            ? `<div style="margin-top:8px;"><img src="${d.qr_code}" alt="QR Code de conferência do relatório" width="110" height="110" /></div>`
-            : '');
+          '';
       }
       const setTxt = (id, valor) => {
         const el = document.getElementById(id);
@@ -5057,7 +5140,8 @@
         ? pessoa.empresa_nome
         : (pessoa.sem_conta ? 'sem conta / sem empresa' : null);
       let html = '';
-      html += linhaResumoInspecao('Documento', pessoa.documento_mascarado);
+      html += linhaResumoInspecao('Documento',
+        pessoa.documento_mascarado || 'Não informado');
       html += linhaResumoInspecao('Cadastrada em',
         formatarCadastroEmpresa(pessoa.cadastrada_em || pessoa.criado_em));
       html += linhaResumoInspecao('Status',
@@ -5070,7 +5154,8 @@
       html += linhaResumoInspecao('Cidade/UF',
         [pessoa.cidade, pessoa.uf].filter(Boolean).join('/') || null);
       html += linhaResumoInspecao('Score',
-        pessoa.score_360 == null ? null : pessoa.score_360 + ' / 100');
+        pessoa.score_360 == null ? 'Sem dados suficientes'
+          : pessoa.score_360 + ' / 100');
       html += linhaResumoInspecao('Renda mensal', valorBRLouSemDados(pessoa.renda_mensal));
       html += linhaResumoInspecao('Outras receitas mensais',
         valorBRLouSemDados(pessoa.outras_receitas_mensais));
@@ -5127,7 +5212,8 @@
       clienteAtualInfo = {
         nome,
         cnpj: (emp && (emp.documento_mascarado || emp.cnpj)) || '—',
-        setor: (emp && emp.setor) || '—',
+        setor: rotuloSetorAmigavel(
+          emp && (emp.segmento || emp.setor)),
         cadastrada_em: (emp && (emp.cadastrada_em || emp.criado_em)) || null
       };
       atualizarTituloEmpresaAtual(nome);
@@ -5165,13 +5251,17 @@
         // como se fosse da empresa. Titulo + resumo honesto + voltar.
         esconderFichariosInspecao();
         let html = '';
-        html += linhaResumoInspecao('Documento', emp && emp.documento_mascarado);
-        html += linhaResumoInspecao('Setor', emp && emp.setor);
+        html += linhaResumoInspecao('Documento',
+          (emp && emp.documento_mascarado) || 'Não informado');
+        html += linhaResumoInspecao('Setor',
+          rotuloSetorAmigavel(emp && (emp.segmento || emp.setor)));
         html += linhaResumoInspecao('Cadastrada em',
           formatarCadastroEmpresa(clienteAtualInfo.cadastrada_em));
-        html += linhaResumoInspecao('Status', emp && emp.status);
+        html += linhaResumoInspecao('Status',
+          (emp && emp.status) || 'Não informado');
         html += linhaResumoInspecao('Score',
-          emp && emp.score_360 != null ? emp.score_360 + ' / 100' : null);
+          emp && emp.score_360 != null
+            ? emp.score_360 + ' / 100' : 'Sem dados suficientes');
         html += `<p style="margin:12px 0 0 0;"><strong>${escParc((emp && emp.erro_diagnostico) || 'Sem dados suficientes para o diagnóstico — nenhum valor foi inventado.')}</strong></p>`;
         html += `<p style="margin:14px 0 0 0;"><a href="/static/admin.html" style="font-weight:700;">Voltar ao Console ADM</a></p>`;
         const tituloCard = document.getElementById('titulo-card-pessoa-fisica-360');

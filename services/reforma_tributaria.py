@@ -246,7 +246,7 @@ def impacto_faturamento(receita, competencia=None, regime="NAO_INFORMADO",
 
 
 # ============================================================================
-# SEGMENTOS DO ERP (17) -> SETORES DE BENCHMARK DO EDRAS (20)
+# SEGMENTOS DO ERP (18) -> SETORES DE BENCHMARK DO EDRAS (20)
 # Tabela registrada em docs/reforma-tributaria/espelho-tributos-segmentos.md.
 # Sem equivalente fiel = SEM_SETOR (neutro, benchmark ausente, aviso honesto).
 # Empresa sem segmento NUNCA cai em ALIM_ASSADOS (açougue): só o segmento
@@ -265,7 +265,7 @@ SEGMENTOS_ERP = (
     "acougue", "mercearia", "padaria", "restaurante", "vestuario",
     "autopecas", "farmacia", "papelaria", "eletronicos", "moveis",
     "pizzaria", "hospital", "seguranca_corporativa", "igrejas",
-    "condominios", "imobiliaria", "geral",
+    "condominios", "imobiliaria", "geral", "logistica_armazens",
 )
 # slug ERP -> (setor_codigo EDRAS, qualidade: exato|aproximado|sem_equivalente)
 MAPA_SEGMENTO_ERP_PARA_SETOR = {
@@ -286,6 +286,7 @@ MAPA_SEGMENTO_ERP_PARA_SETOR = {
     "condominios": (SETOR_NEUTRO, "sem_equivalente"),
     "imobiliaria": (SETOR_NEUTRO, "sem_equivalente"),
     "geral": (SETOR_NEUTRO, "sem_equivalente"),
+    "logistica_armazens": ("SERV_LOG", "exato"),
     "mercado": ("VAR_MERC", "exato"),  # slug legado -> mercearia
 }
 _ALIASES_SEGMENTO = {"mercado": "mercearia"}

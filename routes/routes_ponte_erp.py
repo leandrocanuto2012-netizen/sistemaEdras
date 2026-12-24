@@ -1705,46 +1705,80 @@ def _payload_diagnostico_ponte(dados, empresa_id, fonte_registro):
                       "investimento. "
                       + (perfil_apie.get("mensagem") or "")),
         }] + list(diagnostico.get("achados") or [])
-    # Cabecalho do relatorio: numero unico de conferencia, nivel de
-    # confianca e QR Code com os dados de conferencia (sem resumo
-    # financeiro no QR: so numero, empresa, score, nivel e data).
-    agora = datetime.datetime.now(datetime.timezone.utc)
-    numero_relatorio = "EDRAS-%s-%s-%s" % (
-        agora.strftime("%Y%m%d"), int(empresa_id),
-        secrets.token_hex(3).upper())
-    empresa_payload_qr = dados.get("empresa") or {}
-    nome_empresa_qr = (
-        empresa_payload_qr.get("nome")
-        or empresa_payload_qr.get("razao_social")
+    # Protocolo persistido do relatorio: numero do hash do conteudo
+    # real espelhado -- reimprimir o mesmo relatorio reutiliza o
+    # mesmo numero; QR so com a URL de verificacao + numero, sem
+    # dado do cliente na URL.
+    from services import relatorio_protocolo as protocolo
+    indicadores = {
+        **sanitizar_indicadores_base(dados),
+        "pessoas": sanitizar_pessoas(dados.get("pessoas")),
+        "acessos": sanitizar_acessos(dados.get("acessos")),
+        "eventos": sanitizar_eventos(dados.get("eventos")),
+        "suporte_master": sanitizar_suporte_master(
+            dados.get("suporte_master")),
+        "logistica": sanitizar_logistica(dados.get("logistica")),
+        "delivery": sanitizar_delivery(dados.get("delivery")),
+        "tesouraria": sanitizar_tesouraria(dados.get("tesouraria")),
+    }
+    empresa_payload = dados.get("empresa") or {}
+    nome_empresa = (
+        empresa_payload.get("nome")
+        or empresa_payload.get("razao_social")
         or ("Empresa %s" % int(empresa_id))
-    ) if isinstance(empresa_payload_qr, dict) else ("Empresa %s" % int(empresa_id))
-    score_qr = diagnostico.get("score")
-    gerado_em = dados.get("gerado_em") or agora.isoformat()
-    qr_conteudo = "\n".join([
-        "RELATORIO EDRAS 360 - LcAdvisory",
-        "Numero: " + numero_relatorio,
-        "Empresa: %s (codigo %s no LcA-ERP)" % (nome_empresa_qr, int(empresa_id)),
-        "Score: " + ("sem dados" if score_qr is None else str(score_qr)),
-        "Nivel de confianca: " + str(diagnostico.get("nivel_confianca") or "BRONZE"),
-        "Gerado em: " + str(gerado_em),
-        "Fonte: ponte LcA-ERP autorizada pela empresa",
-    ])
-    qr_code = qr_relatorio_data_uri(qr_conteudo)
-    # O resumo é devolvido ao consultor e descartado (nunca gravado).
-    # Só o metadado mínimo vai ao registro do Administrador Geral,
-    # best-effort: falha no registro não derruba o diagnóstico.
+    ) if isinstance(empresa_payload, dict) else (
+        "Empresa %s" % int(empresa_id))
+    identidade = {
+        "erp_empresa_id": int(empresa_id),
+        "empresa": empresa_payload,
+        "indicadores": indicadores,
+        "score": diagnostico.get("score"),
+        "achados": diagnostico.get("achados"),
+        "apie": {k: perfil_apie.get(k) for k in (
+            "vigente", "status", "perfil", "pontuacao",
+            "leitura_empresario", "respondido_em", "valido_ate")},
+        "nivel_confianca": diagnostico.get("nivel_confianca"),
+        "sinais_avaliados": diagnostico.get("sinais_avaliados"),
+    }
+    emitido = None
+    try:
+        with _get_db() as conn, conn.cursor() as cur:
+            emitido = protocolo.emitir_protocolo(
+                cur, identidade, escopo_tipo="EMPRESA_ESPELHADA",
+                escopo_id=int(empresa_id),
+                erp_empresa_id=int(empresa_id),
+                empresa_nome=nome_empresa,
+                nivel_confianca=diagnostico.get("nivel_confianca"),
+                fonte="ponte_erp")
+            conn.commit()
+    except Exception as e:
+        current_app.logger.warning(
+            f"ponte-erp: protocolo do relatorio falhou: {e}")
+    if emitido:
+        numero_relatorio = emitido["numero_relatorio"]
+        emitido_em = emitido["emitido_em"]
+    else:
+        numero_relatorio = protocolo.numero_do_hash(
+            protocolo.hash_conteudo(identidade))
+        emitido_em = None
+    try:
+        base_url = request.host_url.rstrip("/")
+    except Exception:
+        base_url = None
+    url_verificacao = protocolo.url_verificacao(
+        numero_relatorio, base=base_url)
+    qr_code = protocolo.qr_data_uri(url_verificacao)
+    # So o metadado minimo vai ao registro do Administrador Geral,
+    # best-effort: falha no registro nao derruba o diagnostico.
     try:
         from routes.routes_admin_geral import (
             montar_registro_diagnostico, registrar_diagnostico)
-        empresa_payload = dados.get("empresa") or {}
         registrar_diagnostico(_get_db, montar_registro_diagnostico(
             fonte_registro, diagnostico.get("score"),
             erp_empresa_id=int(empresa_id),
             numero_relatorio=numero_relatorio,
             nivel_confianca=diagnostico.get("nivel_confianca"),
-            empresa_nome=(empresa_payload.get("nome")
-                          or empresa_payload.get("razao_social"))
-            if isinstance(empresa_payload, dict) else None))
+            empresa_nome=nome_empresa))
     except Exception as e:
         current_app.logger.warning(
             f"ponte-erp: registro do diagnóstico falhou: {e}")
@@ -1754,27 +1788,7 @@ def _payload_diagnostico_ponte(dados, empresa_id, fonte_registro):
         "autorizado_em": dados.get("autorizado_em"),
         "gerado_em": dados.get("gerado_em"),
         "periodo": dados.get("periodo"),
-        "indicadores": {
-            # Base em contrato fechado: campo fora dele (modelo/
-            # demonstracao) e descartado antes da pagina do 360.
-            **sanitizar_indicadores_base(dados),
-            # Pessoas: só os campos do contrato, números validados
-            # (null quando o ERP não tem fonte de pessoas).
-            "pessoas": sanitizar_pessoas(dados.get("pessoas")),
-            # Acessos fora do posto/horário: só o contrato
-            # validado, sem IP (sem dados = contagem null).
-            "acessos": sanitizar_acessos(dados.get("acessos")),
-            # Eventos da loja: só o contrato validado.
-            "eventos": sanitizar_eventos(dados.get("eventos")),
-            # Suporte master espelhado (só com ponte autorizada):
-            # liberação, solicitação e último relatório/log.
-            "suporte_master": sanitizar_suporte_master(dados.get("suporte_master")),
-            # Logistica e Armazens + tesouraria espelhados (so
-            # agregados validados; sem dados = bloco sem_dados).
-            "logistica": sanitizar_logistica(dados.get("logistica")),
-            "delivery": sanitizar_delivery(dados.get("delivery")),
-            "tesouraria": sanitizar_tesouraria(dados.get("tesouraria")),
-        },
+        "indicadores": indicadores,
         "score": diagnostico["score"],
         "achados": diagnostico["achados"],
         "apie": perfil_apie,
@@ -1790,8 +1804,9 @@ def _payload_diagnostico_ponte(dados, empresa_id, fonte_registro):
         "nivel_calculado_ponte": diagnostico.get(
             "nivel_calculado_ponte"),
         "confianca_motivo": diagnostico.get("confianca_motivo"),
+        "emitido_em": emitido_em,
+        "url_verificacao": url_verificacao,
         "qr_code": qr_code,
-        "qr_conteudo": qr_conteudo,
     }
 
 

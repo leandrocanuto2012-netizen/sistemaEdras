@@ -299,6 +299,29 @@ class CurFake:
                 if e["id"] == params[1]:
                     e["aviso_json"] = params[0]
             return
+        if "/*relatorio:ddl*/" in s:
+            self._rows = []
+            return
+        if "/*relatorio:emitir*/" in s:
+            ESTADO.setdefault("relatorios_emitidos", {})
+            chave = params[1]
+            if chave not in ESTADO["relatorios_emitidos"]:
+                ESTADO["relatorios_emitidos"][chave] = {
+                    "numero": params[0], "empresa_nome": params[6],
+                    "nivel_confianca": params[7], "fonte": params[8],
+                    "emitido_em": "2026-12-24T04:18:00+00:00"}
+            self._rows = []
+            return
+        if "/*relatorio:por-chave*/" in s:
+            row = ESTADO.get("relatorios_emitidos", {}).get(params[0])
+            self._rows = [copy.deepcopy(row)] if row else []
+            return
+        if "/*relatorio:verificar*/" in s:
+            rows = [r for r in ESTADO.get(
+                "relatorios_emitidos", {}).values()
+                if r["numero"] == params[0]]
+            self._rows = copy.deepcopy(rows)
+            return
         if "/*apie:ddl*/" in s:
             self._rows = []
             return

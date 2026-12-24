@@ -520,8 +520,13 @@ check("inspecao nao busca carteira inteira",
       and "/api/admin/empresa-360/" in index
       and "/api/admin/pessoa-fisica-360/" in index)
 secao = index[index.index("// 6. INSPECAO DO ADM"):]
+# A janela nova da impressao ABNT da APIE e outra funcao; a trava
+# vale para abrir a inspecao/360, que fica na mesma aba.
+inspecao = secao[:secao.index("function imprimirApieAbnt")] \
+    if "function imprimirApieAbnt" in secao else secao
 check("inspecao mesma aba, sem pop-up/janela nova",
-      "window.open" not in secao and 'target="_blank"' not in secao
+      "window.open" not in inspecao
+      and 'target="_blank"' not in inspecao
       and "/static/admin.html" in secao)
 check("carregando sempre resolve: timeout, tentar de novo, voltar",
       "AbortController" in secao and "15000" in secao
@@ -772,7 +777,8 @@ funcoes = "\n".join(
         "buscarInspecao", "erroInspecaoDeStatus", "prepararTelaInspecao",
         "esconderFichariosInspecao", "mostrarFichariosInspecao",
         "mostrarSomenteRelatorioInspecao",
-        "linhaResumoInspecao", "valorBRLouSemDados",
+        "rotuloSetorAmigavel", "linhaResumoInspecao",
+        "valorBRLouSemDados",
         "abrirInspecaoPorId", "abrirInspecaoPessoaFisicaPorId",
         "inspecionarPessoaFisicaComoAdmin",
         "inspecionarClienteComoAdmin"]])

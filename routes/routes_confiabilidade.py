@@ -315,35 +315,140 @@ def relatorio_confiabilidade():
             from services import apie_perfil as apie
             perfil_apie = apie.perfil_atual(
                 cur, sujeito["escopo_tipo"], sujeito["escopo_id"])
+            # Cópias dos documentos só no Ouro EFETIVO (validado),
+            # para o próprio titular/empresa ou o ADM. Terceiro não
+            # tem rota aqui: recebe o relatório emitido pelo titular
+            # dentro do termo.
+            incluir = bool(quer_anexos and
+                           status["nivel_efetivo"] == "OURO")
+            relatorio = conf.montar_relatorio(
+                status,
+                {
+                    "nome": sujeito["nome"],
+                    "tipo_pessoa": sujeito["tipo_pessoa"],
+                    "documento_mascarado": conf.mascarar_documento(
+                        sujeito["documento"]),
+                    "escopo_tipo": sujeito["escopo_tipo"],
+                    "escopo_id": sujeito["escopo_id"],
+                    "pode_aceitar_termo": sujeito["pode_aceitar_termo"],
+                },
+                incluir_anexos=incluir, apie=perfil_apie)
+            relatorio["anexos_solicitados"] = quer_anexos
+            if quer_anexos and not incluir:
+                relatorio["anexos_motivo"] = (
+                    "Cópias dos documentos só entram no relatório Ouro "
+                    "validado pelo administrador.")
+            # Protocolo persistido: mesmo conteudo, mesmo numero na
+            # reimpressao. QR so com a URL de verificacao + numero.
+            from services import relatorio_protocolo as protocolo
+            emitido = protocolo.emitir_protocolo(
+                cur,
+                {"escopo_tipo": sujeito["escopo_tipo"],
+                 "escopo_id": sujeito["escopo_id"],
+                 "relatorio": relatorio},
+                escopo_tipo=sujeito["escopo_tipo"],
+                escopo_id=sujeito["escopo_id"],
+                empresa_id=sujeito["empresa_id"],
+                empresa_nome=sujeito["nome"],
+                nivel_confianca=status["nivel_efetivo"],
+                fonte="edras_360")
             conn.commit()
-        # Cópias dos documentos só no Ouro EFETIVO (validado), para o
-        # próprio titular/empresa ou o ADM. Terceiro não tem rota aqui:
-        # recebe o relatório emitido pelo titular dentro do termo.
-        incluir = bool(quer_anexos and
-                       status["nivel_efetivo"] == "OURO")
-        relatorio = conf.montar_relatorio(
-            status,
-            {
-                "nome": sujeito["nome"],
-                "tipo_pessoa": sujeito["tipo_pessoa"],
-                "documento_mascarado": conf.mascarar_documento(
-                    sujeito["documento"]),
-                "escopo_tipo": sujeito["escopo_tipo"],
-                "escopo_id": sujeito["escopo_id"],
-                "pode_aceitar_termo": sujeito["pode_aceitar_termo"],
-            },
-            incluir_anexos=incluir, apie=perfil_apie)
-        relatorio["anexos_solicitados"] = quer_anexos
-        if quer_anexos and not incluir:
-            relatorio["anexos_motivo"] = (
-                "Cópias dos documentos só entram no relatório Ouro "
-                "validado pelo administrador.")
+        relatorio["numero_relatorio"] = emitido["numero_relatorio"]
+        relatorio["emitido_em"] = emitido["emitido_em"]
+        relatorio["url_verificacao"] = protocolo.url_verificacao(
+            emitido["numero_relatorio"],
+            base=request.host_url.rstrip("/"))
+        relatorio["qr_code"] = protocolo.qr_data_uri(
+            relatorio["url_verificacao"])
         return jsonify({"ok": True, **relatorio}), 200
     except Exception:
         current_app.logger.exception("confiabilidade: relatório falhou")
         return _erro("Não foi possível montar o relatório agora.", 500)
 
 
+
+
+@confiabilidade_bp.route("/api/verificar-relatorio/<numero>",
+                         methods=["GET", "OPTIONS"])
+def verificar_relatorio_api(numero):
+    """Verificacao publica do protocolo: so numero, empresa
+    mascarada, data e nivel. Nao abre relatorio de ninguem."""
+    if request.method == "OPTIONS":
+        return jsonify({"ok": True}), 200
+    from services import relatorio_protocolo as protocolo
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            dados = protocolo.buscar_verificacao(cur, numero)
+            conn.commit()
+    except Exception:
+        current_app.logger.exception("verificar relatorio falhou")
+        return _erro("Não foi possível verificar agora.", 500)
+    if not dados:
+        return jsonify({"ok": True, "autentico": False,
+                        "mensagem": "Número não localizado nos "
+                                    "relatórios emitidos pelo "
+                                    "EDRAS 360°."}), 200
+    return jsonify({"ok": True, **dados}), 200
+
+
+@confiabilidade_bp.route("/verificar-relatorio/<numero>",
+                         methods=["GET"])
+def verificar_relatorio_pagina(numero):
+    """Pagina do QR impresso: confirma autenticidade sem expor
+    dado do cliente nem abrir o relatorio sem login/termo."""
+    from html import escape
+
+    from services import relatorio_protocolo as protocolo
+    dados = None
+    try:
+        with get_db() as conn, conn.cursor() as cur:
+            dados = protocolo.buscar_verificacao(cur, numero)
+            conn.commit()
+    except Exception:
+        current_app.logger.exception("verificar relatorio falhou")
+    if dados:
+        emitido = str(dados.get("emitido_em") or "")[:19] \
+            .replace("T", " ")
+        corpo = (
+            "<p style='font-size:20px'><strong>Relatório "
+            "autêntico</strong></p>"
+            f"<p><strong>Número:</strong> "
+            f"{escape(dados['numero_relatorio'])}</p>"
+            f"<p><strong>Empresa:</strong> "
+            f"{escape(dados['empresa_mascarada'])}</p>"
+            f"<p><strong>Nível de confiança:</strong> "
+            f"{escape(dados.get('nivel_rotulo') or 'não informado')}"
+            "</p>"
+            f"<p><strong>Emitido em:</strong> {escape(emitido)}</p>"
+            "<p>Esta verificação confirma só a emissão. O conteúdo "
+            "do relatório não é exibido aqui: ele só é acessado "
+            "pelo titular/empresa ou por terceiro dentro do termo "
+            "LGPD autorizado.</p>")
+    else:
+        corpo = (
+            "<p style='font-size:20px'><strong>Número não "
+            "localizado</strong></p>"
+            "<p>Este número não consta nos relatórios emitidos "
+            "pelo EDRAS 360°. Confira o número impresso e tente "
+            "de novo.</p>")
+    html = (
+        "<!DOCTYPE html><html lang='pt-BR'><head><meta charset="
+        "'utf-8'><meta name='viewport' content='width=device-width,"
+        " initial-scale=1'><title>Verificação de relatório — "
+        "EDRAS 360°</title></head>"
+        "<body style='font-family:Arial,sans-serif;background:"
+        "#0b1220;color:#e8edf5;margin:0;padding:24px'>"
+        "<main style='max-width:560px;margin:40px auto;background:"
+        "#ffffff;color:#1a2433;border:2px solid #c7a66a;"
+        "border-radius:14px;padding:26px;line-height:1.65'>"
+        "<p style='margin:0;color:#8a6d2f;font-weight:800'>"
+        "LcAdvisory · EDRAS 360°</p>"
+        "<h1 style='margin:6px 0 14px'>Verificação de "
+        "autenticidade do relatório</h1>"
+        + corpo +
+        "</main></body></html>")
+    return html, 200, {"Content-Type": "text/html; charset=utf-8",
+                        "Cache-Control": "no-store"}
 
 
 def _chave_usuario(ctx):
