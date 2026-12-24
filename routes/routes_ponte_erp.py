@@ -1931,6 +1931,17 @@ def _provisionar_usuario_espelhado(cur, erp_empresa_id, matricula,
         "WHERE erp_empresa_id = %s AND LOWER(matricula) = LOWER(%s) "
         "LIMIT 1", (int(erp_empresa_id), matricula))
     existente = cur.fetchone()
+    # Empresa ja provisionada antes do mapa do segmento (ex.:
+    # logistica_armazens gravado SEM_SETOR) ganha o setor certo na
+    # sincronizacao, sem sobrescrever setor ja definido.
+    setor_novo = setor_codigo_do_segmento(segmento)
+    if ativo and setor_novo != "SEM_SETOR":
+        cur.execute(
+            "UPDATE public.empresas SET setor_codigo = %s "
+            "WHERE id::text IN (SELECT empresa_id::text FROM "
+            "public.ponte_erp_vinculos WHERE erp_empresa_id = %s) "
+            "AND (setor_codigo IS NULL OR setor_codigo = 'SEM_SETOR')",
+            (setor_novo, int(erp_empresa_id)))
     if existente:
         cur.execute(
             "UPDATE public.ponte_erp_usuarios SET ativo = %s, "
