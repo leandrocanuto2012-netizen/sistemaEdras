@@ -549,6 +549,26 @@
         Entrar no Sistema
       </button>
       <div id="login-erro" style="color:var(--red); font-size:12px; text-align:center; margin-top:10px;"></div>
+
+      <div style="border-top:1px solid var(--border); margin-top:16px; padding-top:14px;">
+        <p style="text-align:center; font-size:13px; font-weight:700; margin:0 0 10px 0;">Cliente LcA-ERP com EDRAS ligado</p>
+        <div style="margin-bottom:10px;">
+          <label class="label">Código da empresa no LcA-ERP</label>
+          <input type="number" min="1" id="login-erp-empresa" class="input" placeholder="Ex.: 4" />
+        </div>
+        <div style="margin-bottom:10px;">
+          <label class="label">Matrícula do LcA-ERP</label>
+          <input type="text" id="login-erp-matricula" class="input" placeholder="Sua matrícula de administrador" autocomplete="username" />
+        </div>
+        <div style="margin-bottom:12px;">
+          <label class="label">Senha do LcA-ERP</label>
+          <input type="password" id="login-erp-senha" class="input" placeholder="••••••••" autocomplete="current-password" />
+        </div>
+        <button type="button" class="btn-outline" style="width:100%; padding:12px; font-size:14px;" onclick="realizarLoginMatriculaErp()">
+          Entrar com matrícula do LcA-ERP
+        </button>
+        <p style="text-align:center; font-size:12px; color:var(--text-muted); margin:8px 0 0 0;">Mesma matrícula e senha do ERP. Desligou o EDRAS no ERP, este acesso fica desabilitado.</p>
+      </div>
       <p style="text-align:center; font-size:12px; margin:10px 0 0 0;"><a href="#" onclick="mostrarEsqueciSenha(event)" style="color:var(--accent); font-weight:600;">Esqueci a senha ou o e-mail</a></p>
       <div id="box-esqueci-senha" style="display:none; margin-top:14px; border:1px solid var(--border); border-radius:10px; padding:14px;">
         <label class="label">E-mail cadastrado</label>
@@ -1822,6 +1842,45 @@
         else if (p === 'cliente') selecionarPerfilLogin('CLIENTE');
       } catch (e) {}
     })();
+
+
+    async function realizarLoginMatriculaErp() {
+      const empresaCodigo = document.getElementById('login-erp-empresa').value.trim();
+      const matricula = document.getElementById('login-erp-matricula').value.trim();
+      const senha = document.getElementById('login-erp-senha').value;
+      const erroEl = document.getElementById('login-erro');
+      erroEl.innerText = '';
+      if (!empresaCodigo || !matricula || !senha) {
+        erroEl.innerText = 'Informe código da empresa, matrícula do LcA-ERP e senha.';
+        return;
+      }
+      if (!document.getElementById('login-aceite-lgpd').checked) {
+        erroEl.innerText = 'É obrigatório aceitar o Termo de Consentimento LGPD para prosseguir.';
+        return;
+      }
+      try {
+        const res = await fetch('/api/ponte-erp/login-matricula', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ empresa_codigo: Number(empresaCodigo), matricula, senha })
+        });
+        const data = await res.json().catch(() => ({}));
+        document.getElementById('login-erp-senha').value = '';
+        if (!res.ok || data.ok !== true) {
+          erroEl.innerText = data.erro || 'Código da empresa, matrícula ou senha inválidos.';
+          return;
+        }
+        if (data.token || data.access_token) {
+          localStorage.setItem('edras_token', data.token || data.access_token);
+        }
+        localStorage.setItem('edras_role', 'CLIENTE');
+        localStorage.setItem('edras_email', (data.usuario && data.usuario.email) || matricula);
+        localStorage.setItem('edras_lgpd_aceite', 'ATIVO');
+        window.location.href = data.redirect || '/entrar?meu_360=1';
+      } catch (e) {
+        erroEl.innerText = 'Não foi possível validar o acesso. Tente novamente.';
+      }
+    }
 
     async function realizarLogin() {
       const email = document.getElementById('login-email').value.trim();

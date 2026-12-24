@@ -120,6 +120,26 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_ponte_erp_vinculos_erp
     ON public.ponte_erp_vinculos (erp_empresa_id);
 """
 
+# Usuario espelhado do ADM do ERP (regra Leandro 23/12/2026): ligou
+# o verde no ERP, cria/habilita o usuario dele no EDRAS com a MESMA
+# matricula e a MESMA senha do ERP; desligou, desabilita na hora.
+# A senha NUNCA e guardada aqui (nem texto puro, nem hash copiado):
+# o login por matricula valida servidor-a-servidor contra o ERP
+# (scrypt la), entao troca de senha no ERP reflete na hora. O
+# senha_hash local e aleatorio inutilizavel, so para a coluna.
+DDL_USUARIOS_ESPELHADOS = """
+CREATE TABLE IF NOT EXISTS public.ponte_erp_usuarios (
+    erp_empresa_id BIGINT NOT NULL,
+    matricula TEXT NOT NULL,
+    usuario_id TEXT NOT NULL,
+    empresa_id TEXT NOT NULL,
+    ativo BOOLEAN NOT NULL DEFAULT TRUE,
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+    atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (erp_empresa_id, matricula)
+);
+"""
+
 
 def admin_required_api(fn):
     @wraps(fn)
@@ -1783,6 +1803,265 @@ def meu_360_ponte_erp():
         "erp_empresa_id": int(erp_empresa_id),
     })
     return jsonify(payload), 200
+
+
+
+
+def _email_usuario_espelhado(erp_empresa_id, matricula):
+    slug = re.sub(r"[^a-z0-9]+", "-", str(matricula).lower()).strip("-")
+    return f"erp{int(erp_empresa_id)}-{slug or 'adm'}@espelhado.edras360.local"
+
+
+def _provisionar_usuario_espelhado(cur, erp_empresa_id, matricula,
+                                   nome=None, empresa_nome=None,
+                                   segmento=None, ativo=True):
+    """Cria/habilita (ou desabilita) o usuario EDRAS do ADM do ERP.
+
+    Idempotente por (empresa ERP, matricula): religar reabilita o
+    mesmo usuario, sem duplicar empresa nem usuario. Empresa EDRAS
+    reaproveita o vinculo existente; sem vinculo, cria a empresa
+    espelhada e o vinculo. Desabilitar nao apaga historico.
+    """
+    from routes.routes_saas import _inserir
+    from services.reforma_tributaria import setor_codigo_do_segmento
+    from werkzeug.security import generate_password_hash
+
+    _garantir_tabela_vinculos(cur)
+    cur.execute(DDL_USUARIOS_ESPELHADOS)
+    matricula = str(matricula).strip()
+    cur.execute(
+        "SELECT usuario_id, empresa_id FROM public.ponte_erp_usuarios "
+        "WHERE erp_empresa_id = %s AND LOWER(matricula) = LOWER(%s) "
+        "LIMIT 1", (int(erp_empresa_id), matricula))
+    existente = cur.fetchone()
+    if existente:
+        cur.execute(
+            "UPDATE public.ponte_erp_usuarios SET ativo = %s, "
+            "atualizado_em = now() WHERE erp_empresa_id = %s "
+            "AND LOWER(matricula) = LOWER(%s)",
+            (bool(ativo), int(erp_empresa_id), matricula))
+        cur.execute(
+            "UPDATE public.usuarios SET ativo = %s WHERE id::text = %s",
+            (bool(ativo), str(existente["usuario_id"])))
+        return {"usuario_id": str(existente["usuario_id"]),
+                "empresa_id": str(existente["empresa_id"]),
+                "criado": False, "ativo": bool(ativo)}
+    if not ativo:
+        return {"usuario_id": None, "empresa_id": None,
+                "criado": False, "ativo": False}
+    cur.execute(
+        "SELECT empresa_id FROM public.ponte_erp_vinculos "
+        "WHERE erp_empresa_id = %s LIMIT 1", (int(erp_empresa_id),))
+    vinculo = cur.fetchone()
+    if vinculo:
+        empresa_id = str(vinculo["empresa_id"])
+    else:
+        empresa = _inserir(cur, "empresas", {
+            "nome": empresa_nome or f"Empresa {int(erp_empresa_id)} (LcA-ERP)",
+            "razao_social": empresa_nome
+                or f"Empresa {int(erp_empresa_id)} (LcA-ERP)",
+            "setor_codigo": setor_codigo_do_segmento(segmento),
+            "porte": "ME",
+        })
+        empresa_id = str(empresa["id"])
+        cur.execute(
+            "INSERT INTO public.ponte_erp_vinculos "
+            "(empresa_id, erp_empresa_id, vinculado_por) "
+            "VALUES (%s, %s, %s) ON CONFLICT (empresa_id) DO NOTHING",
+            (empresa_id, int(erp_empresa_id), "verde-erp"))
+    email = _email_usuario_espelhado(erp_empresa_id, matricula)
+    cur.execute(
+        "SELECT id FROM public.usuarios WHERE LOWER(email) = %s LIMIT 1",
+        (email,))
+    usuario_existente = cur.fetchone()
+    if usuario_existente:
+        usuario_id = str(usuario_existente["id"])
+        cur.execute(
+            "UPDATE public.usuarios SET ativo = TRUE, empresa_id = %s "
+            "WHERE id::text = %s", (empresa_id, usuario_id))
+    else:
+        usuario = _inserir(cur, "usuarios", {
+            "empresa_id": empresa_id,
+            "nome": nome or matricula,
+            "email": email,
+            # Aleatorio inutilizavel: a senha real vive so no ERP.
+            "senha_hash": generate_password_hash(secrets.token_hex(32)),
+            "perfil": "ADMIN_CLIENTE",
+            "role": "ADMIN_CLIENTE",
+            "ativo": True,
+        }, obrigatorias=("email", "senha_hash"))
+        usuario_id = str(usuario["id"])
+    cur.execute(
+        "INSERT INTO public.ponte_erp_usuarios "
+        "(erp_empresa_id, matricula, usuario_id, empresa_id, ativo) "
+        "VALUES (%s, %s, %s, %s, TRUE) "
+        "ON CONFLICT (erp_empresa_id, matricula) DO UPDATE SET "
+        "usuario_id = EXCLUDED.usuario_id, "
+        "empresa_id = EXCLUDED.empresa_id, ativo = TRUE, "
+        "atualizado_em = now()",
+        (int(erp_empresa_id), matricula, usuario_id, empresa_id))
+    return {"usuario_id": usuario_id, "empresa_id": empresa_id,
+            "criado": True, "ativo": True, "email": email}
+
+
+def _segredo_ponte_ok():
+    segredo = os.getenv("PONTE_EDRAS_SECRET", "").strip()
+    recebido = (request.headers.get("X-Ponte-Secret") or "").strip()
+    return bool(segredo) and secrets.compare_digest(recebido, segredo)
+
+
+@ponte_erp_bp.route("/api/ponte-erp/usuario-espelhado/estado",
+                    methods=["POST", "OPTIONS"])
+def usuario_espelhado_estado():
+    """ERP avisa ligou/desligou o verde: cria/habilita/desabilita.
+
+    Servidor-a-servidor com o segredo da ponte. So o ADM que ligou
+    entra (matricula dele); nenhum outro usuario do ERP ganha
+    acesso automatico por esta rota.
+    """
+    if request.method == "OPTIONS":
+        return jsonify({"ok": True}), 200
+    if not _segredo_ponte_ok():
+        return jsonify({"erro": "Segredo da ponte inválido ou ausente.",
+                        "codigo": "segredo_invalido"}), 401
+    dados = request.get_json(silent=True) or {}
+    erp_id = _inteiro_estrito(dados.get("erp_empresa_id"))
+    matricula = str(dados.get("matricula") or "").strip()
+    autorizado = dados.get("autorizado")
+    if not erp_id or erp_id <= 0 or not matricula \
+            or not isinstance(autorizado, bool):
+        return jsonify({"erro": "Informe erp_empresa_id, matricula e "
+                                "autorizado (true/false).",
+                        "codigo": "dados_invalidos"}), 400
+    try:
+        with _get_db() as conn, conn.cursor() as cur:
+            resultado = _provisionar_usuario_espelhado(
+                cur, erp_id, matricula,
+                nome=str(dados.get("nome") or "")[:160] or None,
+                empresa_nome=str(dados.get("empresa_nome") or "")[:160]
+                or None,
+                segmento=str(dados.get("segmento") or "")[:60] or None,
+                ativo=autorizado)
+            conn.commit()
+    except Exception as e:
+        current_app.logger.warning(
+            f"ponte-erp usuario-espelhado estado: {e}")
+        return jsonify({"erro": "Não foi possível sincronizar o usuário "
+                                "agora."}), 503
+    return jsonify({"ok": True, "autorizado": autorizado, **resultado}), 200
+
+
+@ponte_erp_bp.route("/api/ponte-erp/login-matricula",
+                    methods=["POST", "OPTIONS"])
+def login_matricula_erp():
+    """Login do cliente espelhado: codigo da empresa + matricula do
+    ERP + mesma senha do ERP, validada contra o ERP (SSO interno).
+
+    Matricula igual em empresas diferentes nao mistura: o codigo da
+    empresa desambigua e a sessao nasce so daquela empresa.
+    """
+    if request.method == "OPTIONS":
+        return jsonify({"ok": True}), 200
+    dados = request.get_json(silent=True) or {}
+    erp_id = _inteiro_estrito(
+        dados.get("empresa_codigo") or dados.get("erp_empresa_id"))
+    matricula = str(dados.get("matricula") or "").strip()
+    senha = str(dados.get("senha") or "")
+    if not erp_id or erp_id <= 0 or not matricula or not senha:
+        return jsonify({"ok": False,
+                        "erro": "Informe código da empresa, matrícula "
+                                "do LcA-ERP e senha."}), 400
+    from services.login_seguranca import (
+        MENSAGEM_BLOQUEIO, MENSAGENS_BLOQUEIO, login_registrar_falha,
+        login_registrar_sucesso, login_segundos_bloqueio)
+    ip = request.remote_addr or "sem-ip"
+    chave = f"erp:{erp_id}:{matricula.lower()}"
+    espera = login_segundos_bloqueio(ip, chave)
+    if espera:
+        resp = jsonify({"ok": False, "erro": MENSAGEM_BLOQUEIO,
+                        "mensagens": MENSAGENS_BLOQUEIO,
+                        "retry_after": espera})
+        resp.headers["Retry-After"] = str(espera)
+        return resp, 429
+    segredo = os.getenv("PONTE_EDRAS_SECRET", "").strip()
+    if not segredo:
+        return jsonify({"ok": False,
+                        "erro": "A ponte com o LcA-ERP está desligada."}), 503
+    base = (os.getenv("ERP_BASE_URL") or ERP_BASE_URL_PADRAO).strip().rstrip("/")
+    try:
+        resp = requests.post(
+            f"{base}/api/ponte-edras/validar-acesso",
+            json={"empresa_id": erp_id, "matricula": matricula,
+                  "senha": senha},
+            headers={"X-Ponte-Secret": segredo},
+            timeout=TIMEOUT_ESTADO_SEGUNDOS + 10)
+        corpo = resp.json()
+    except (requests.RequestException, ValueError):
+        return jsonify({"ok": False,
+                        "erro": "Não foi possível falar com o LcA-ERP "
+                                "agora. Tente novamente."}), 502
+    if resp.status_code == 403 and isinstance(corpo, dict) \
+            and corpo.get("codigo") == "verde_desligado":
+        # Desligou: desabilita o usuario espelhado na hora.
+        try:
+            with _get_db() as conn, conn.cursor() as cur:
+                _provisionar_usuario_espelhado(
+                    cur, erp_id, matricula, ativo=False)
+                conn.commit()
+        except Exception:
+            pass
+        return jsonify({
+            "ok": False, "codigo": "verde_desligado",
+            "erro": "Acesso desabilitado: o EDRAS está desligado no "
+                    "LcA-ERP. Ligue o interruptor EDRAS no menu do ERP "
+                    "e aceite o LGPD para voltar a entrar.",
+        }), 403
+    if resp.status_code != 200 or not isinstance(corpo, dict) \
+            or corpo.get("ok") is not True:
+        login_registrar_falha(ip, chave)
+        return jsonify({"ok": False,
+                        "erro": "Código da empresa, matrícula ou senha "
+                                "inválidos."}), 401
+    login_registrar_sucesso(ip, chave)
+    try:
+        with _get_db() as conn, conn.cursor() as cur:
+            resultado = _provisionar_usuario_espelhado(
+                cur, erp_id, matricula,
+                nome=str(corpo.get("nome") or "")[:160] or None,
+                empresa_nome=str(corpo.get("empresa_nome") or "")[:160]
+                or None,
+                segmento=str(corpo.get("segmento") or "")[:60] or None,
+                ativo=True)
+            conn.commit()
+    except Exception as e:
+        current_app.logger.warning(f"ponte-erp login-matricula: {e}")
+        return jsonify({"ok": False,
+                        "erro": "Não foi possível abrir o seu acesso "
+                                "agora. Tente novamente."}), 503
+    email = _email_usuario_espelhado(erp_id, matricula)
+    session.clear()
+    session.permanent = True
+    session["usuario_id"] = resultado["usuario_id"]
+    session["empresa_id"] = resultado["empresa_id"]
+    session["email"] = email
+    session["role"] = "ADMIN_CLIENTE"
+    token = None
+    registrar = current_app.config.get("REGISTRAR_TOKEN")
+    if registrar:
+        token = registrar({
+            "usuario_id": resultado["usuario_id"],
+            "empresa_id": resultado["empresa_id"],
+            "email": email, "role": "ADMIN_CLIENTE",
+            "troca_senha_obrigatoria": False,
+        })
+    return jsonify({
+        "ok": True, "token": token, "access_token": token,
+        "redirect": "/entrar?meu_360=1",
+        "usuario": {"id": resultado["usuario_id"], "email": email,
+                    "empresa_id": resultado["empresa_id"],
+                    "role": "ADMIN_CLIENTE", "perfil": "ADMIN_CLIENTE",
+                    "matricula": matricula, "erp_empresa_id": erp_id},
+    }), 200
 
 
 # ============================================================================

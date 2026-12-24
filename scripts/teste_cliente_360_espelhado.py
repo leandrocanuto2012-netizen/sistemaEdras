@@ -166,5 +166,79 @@ confere("cliente reaproveita relatorio espelhado sem console ADM",
         "clienteProprio" in html
         and "Voltar ao meu painel" in html)
 
+# Login por matricula do ERP (regra 23/12 23:07): mesma matricula e
+# senha, validada no ERP; desligou desabilita, religou reabilita.
+provisionados = []
+ponte._provisionar_usuario_espelhado = (
+    lambda cur, erp_id, matricula, nome=None, empresa_nome=None,
+    segmento=None, ativo=True: provisionados.append(
+        (erp_id, matricula, ativo)) or {
+            "usuario_id": "u-espelhado", "empresa_id": "emp-edras-4",
+            "criado": ativo, "ativo": ativo})
+estado_login = {"status": 200}
+
+
+class RespPostFake:
+    def __init__(self, status, dados):
+        self.status_code = status
+        self._dados = dados
+
+    def json(self):
+        return self._dados
+
+
+def post_fake(url, json=None, headers=None, timeout=None):
+    assert headers.get("X-Ponte-Secret") == "segredo-teste"
+    assert json["empresa_id"] == 4 and json["matricula"] == "ADM-TESTE"
+    if estado_login["status"] == 403:
+        return RespPostFake(403, {"ok": False,
+                                  "codigo": "verde_desligado"})
+    if json["senha"] != "teste1234":
+        return RespPostFake(401, {"ok": False})
+    return RespPostFake(200, {"ok": True, "nome": "ADM Teste",
+                              "empresa_nome": "Teste Logistica",
+                              "segmento": "logistica_armazens"})
+
+
+ponte.requests.post = post_fake
+with app.test_client() as c:
+    r = c.post("/api/ponte-erp/login-matricula", json={
+        "empresa_codigo": 4, "matricula": "ADM-TESTE",
+        "senha": "teste1234"})
+    corpo = r.get_json()
+    confere("login matricula ERP abre so a propria empresa",
+            r.status_code == 200 and corpo.get("ok") is True
+            and corpo["usuario"]["empresa_id"] == "emp-edras-4"
+            and corpo.get("redirect") == "/entrar?meu_360=1", corpo)
+    r = c.post("/api/ponte-erp/login-matricula", json={
+        "empresa_codigo": 4, "matricula": "ADM-TESTE",
+        "senha": "errada"})
+    confere("senha errada do ERP e recusada",
+            r.status_code == 401, r.get_json())
+    estado_login["status"] = 403
+    r = c.post("/api/ponte-erp/login-matricula", json={
+        "empresa_codigo": 4, "matricula": "ADM-TESTE",
+        "senha": "teste1234"})
+    corpo = r.get_json()
+    confere("verde desligado desabilita e recusa com motivo",
+            r.status_code == 403
+            and corpo.get("codigo") == "verde_desligado"
+            and provisionados[-1] == (4, "ADM-TESTE", False), corpo)
+    estado_login["status"] = 200
+    r = c.post("/api/ponte-erp/usuario-espelhado/estado",
+               json={"erp_empresa_id": 4, "matricula": "ADM-TESTE",
+                     "autorizado": True},
+               headers={"X-Ponte-Secret": "segredo-teste"})
+    confere("religar reabilita o mesmo usuario sem duplicar",
+            r.status_code == 200
+            and provisionados[-1] == (4, "ADM-TESTE", True),
+            r.get_json())
+    r = c.post("/api/ponte-erp/usuario-espelhado/estado",
+               json={"erp_empresa_id": 4, "matricula": "ADM-TESTE",
+                     "autorizado": False},
+               headers={"X-Ponte-Secret": "errado"})
+    confere("estado sem segredo da ponte e recusado",
+            r.status_code == 401, r.get_json())
+
 print(f"\n{TOTAL[0] - len(FALHAS)}/{TOTAL[0]} checks")
 sys.exit(1 if FALHAS else 0)
