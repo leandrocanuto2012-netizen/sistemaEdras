@@ -1251,6 +1251,78 @@ def achado_tributos(tributos):
     return [{"nivel": "observacao", "desconto": 0, "texto": texto}]
 
 
+
+def sanitizar_segmento_operacao(bruto):
+    """Espelho da operacao do segmento (colecoes proprias do ERP).
+
+    Contrato do ERP (ponte-edras.js montarSegmentoOperacao):
+    {segmento, colecoes: {nome: contagem}, vendas_segmento:
+    {qtd_90d, total_90d, qtd_mes_atual, total_mes_atual, nota}}.
+    So agregados sanitizados: nome de colecao em formato seguro,
+    contagem inteira >= 0, totais numericos >= 0. Nome, documento
+    ou contato nunca passam; campo fora do contrato e descartado.
+    Bloco ausente/invalido/sem nenhuma contagem nem venda = None
+    (nada e exibido nem inventado).
+    """
+    if not isinstance(bruto, dict):
+        return None
+    segmento = bruto.get("segmento")
+    if not isinstance(segmento, str) or not re.fullmatch(
+            r"[a-z0-9_\-]{1,60}", segmento.strip().lower()):
+        return None
+    colecoes = {}
+    bruto_colecoes = bruto.get("colecoes")
+    if isinstance(bruto_colecoes, dict):
+        for nome, qtd in list(bruto_colecoes.items())[:80]:
+            if not isinstance(nome, str) or not re.fullmatch(
+                    r"[a-z0-9_]{1,60}", nome):
+                continue
+            n = _inteiro_estrito(qtd)
+            if n is None or n < 0:
+                continue
+            colecoes[nome] = n
+    vendas = {"qtd_90d": 0, "total_90d": 0.0,
+              "qtd_mes_atual": 0, "total_mes_atual": 0.0}
+    bruto_vendas = bruto.get("vendas_segmento")
+    if isinstance(bruto_vendas, dict):
+        for campo in ("qtd_90d", "qtd_mes_atual"):
+            n = _inteiro_estrito(bruto_vendas.get(campo))
+            if n is not None and n >= 0:
+                vendas[campo] = n
+        for campo in ("total_90d", "total_mes_atual"):
+            v = bruto_vendas.get(campo)
+            if isinstance(v, (int, float)) and not isinstance(v, bool) \
+                    and math.isfinite(v) and v >= 0:
+                vendas[campo] = round(float(v), 2)
+    if not any(colecoes.values()) and not vendas["qtd_90d"]:
+        return None
+    return {"segmento": segmento.strip().lower(),
+            "colecoes": colecoes, "vendas_segmento": vendas}
+
+
+def achado_segmento_operacao(bloco):
+    """Achado da operacao do segmento, desconto 0 (nao distorce score).
+
+    So numero real espelhado; bloco separado do faturamento do
+    nucleo para nao duplicar venda vinculada ao PDV. Sem bloco,
+    nenhum achado afirma operacao do segmento.
+    """
+    if not bloco:
+        return []
+    vendas = bloco["vendas_segmento"]
+    registros = sum(bloco["colecoes"].values())
+    texto = (
+        f"Operacao do segmento ({bloco['segmento']}) espelhada do "
+        f"LcA-ERP: {registros} registro(s) nas colecoes do segmento, "
+        f"{vendas['qtd_90d']} venda(s)/pedido(s) em 90 dias "
+        f"({_brl_achado(vendas['total_90d'])}), "
+        f"{vendas['qtd_mes_atual']} no mes atual "
+        f"({_brl_achado(vendas['total_mes_atual'])}) — bloco separado "
+        "do faturamento do nucleo para nao duplicar venda vinculada "
+        "ao PDV; so agregados, sem nome/documento/contato, exibido "
+        "e descartado, nada gravado no EDRAS.")
+    return [{"nivel": "observacao", "desconto": 0, "texto": texto}]
+
 def montar_diagnostico(dados):
     """Score e achados transparentes a partir do resumo do ERP.
 
@@ -1278,6 +1350,9 @@ def montar_diagnostico(dados):
         logistica_espelho, tesouraria_espelho)
     delivery_espelho = sanitizar_delivery(dados.get("delivery"))
     delivery_achados = achado_delivery(delivery_espelho)
+    segmento_operacao = sanitizar_segmento_operacao(
+        dados.get("segmento_operacao"))
+    segmento_achados = achado_segmento_operacao(segmento_operacao)
     faturamento = dados.get("faturamento") or {}
     resultado = dados.get("resultado") or {}
     contas = dados.get("contas") or {}
@@ -1351,8 +1426,9 @@ def montar_diagnostico(dados):
             "score": None,
             "achados": [{"nivel": "observacao", "desconto": 0,
                          "texto": "Sem dados suficientes para o diagnóstico: a empresa ainda não tem vendas, contas ou estoque no período."}]
-                       + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados + delivery_achados,
+                       + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados + delivery_achados + segmento_achados,
             "tributos_reforma": tributos,
+            "segmento_operacao": segmento_operacao,
             "sinais_avaliados": 0,
             "nivel_confianca": confianca_ponte(dados, 0)[0],
             "nivel_calculado_ponte": confianca_ponte(dados, 0)[1],
@@ -1447,8 +1523,9 @@ def montar_diagnostico(dados):
             "score": None,
             "achados": [{"nivel": "observacao", "desconto": 0,
                          "texto": "Sem dados suficientes para o diagnóstico: o resumo do ERP veio vazio ou sem os indicadores esperados."}]
-                       + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados + delivery_achados,
+                       + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados + delivery_achados + segmento_achados,
             "tributos_reforma": tributos,
+            "segmento_operacao": segmento_operacao,
             "sinais_avaliados": 0,
             "nivel_confianca": confianca_ponte(dados, 0)[0],
             "nivel_calculado_ponte": confianca_ponte(dados, 0)[1],
@@ -1467,8 +1544,9 @@ def montar_diagnostico(dados):
                                  "score nao inventado."})
     return {
         "score": score,
-        "achados": achados + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados + delivery_achados,
+        "achados": achados + pessoas_achados + acessos_achados + eventos_achados + tributos_achados + logistica_achados + delivery_achados + segmento_achados,
         "tributos_reforma": tributos,
+        "segmento_operacao": segmento_operacao,
         "sinais_avaliados": sinais,
         "nivel_confianca": nivel,
         "nivel_calculado_ponte": calculado,
@@ -1720,6 +1798,8 @@ def _payload_diagnostico_ponte(dados, empresa_id, fonte_registro):
         "logistica": sanitizar_logistica(dados.get("logistica")),
         "delivery": sanitizar_delivery(dados.get("delivery")),
         "tesouraria": sanitizar_tesouraria(dados.get("tesouraria")),
+        "segmento_operacao": sanitizar_segmento_operacao(
+            dados.get("segmento_operacao")),
     }
     empresa_payload = dados.get("empresa") or {}
     nome_empresa = (
@@ -1797,6 +1877,9 @@ def _payload_diagnostico_ponte(dados, empresa_id, fonte_registro):
         # Tributos antiga x nova espelhados (plano + aninhado
         # sanitizados; null honesto quando o ERP não enviou valores).
         "tributos_reforma": diagnostico.get("tributos_reforma"),
+        # Operacao do segmento espelhada (agregados sanitizados;
+        # null honesto quando o ERP nao enviou o bloco).
+        "segmento_operacao": diagnostico.get("segmento_operacao"),
         "sinais_avaliados": diagnostico["sinais_avaliados"],
         "numero_relatorio": numero_relatorio,
         "nivel_confianca": diagnostico.get("nivel_confianca"),

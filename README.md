@@ -6,7 +6,7 @@ Plataforma SaaS multiempresa da **LcAdvisory** de **defesa de crédito e avalia�
 
 ## Índice
 
-- [Grupo LcAdvisory](#grupo-lcadvisory) · [Estado em 2026-12-23](#estado-em-2026-12-23) · [O que o EDRAS 360° faz](#o-que-o-edras-360-faz) · [Stack](#stack) · [Rotas](#rotas)
+- [Grupo LcAdvisory](#grupo-lcadvisory) · [Estado em 2026-12-28](#estado-em-2026-12-28--dezembro-resumido) · [O que o EDRAS 360° faz](#o-que-o-edras-360-faz) · [Stack](#stack) · [Rotas](#rotas)
 - [Assinatura e planos](#assinatura-e-planos) · [Bot de WhatsApp](#bot-de-whatsapp-operacional) · [Notificações](#notificações-e-mail-e-celularwhatsapp) · [Idiomas](#idiomas-pt--en--es)
 - [Console ADM único e radar](#console-adm-único-e-radar-de-empresas-e-pessoas-físicas) · [Ponte autorizada LcA-ERP](#ponte-autorizada-lca-erp--edras-360) · [Operação por voz](#operação-por-voz) · [Conector para IAs](#conector-para-ias-e-ferramentas)
 - [Relatório 360° e confiabilidade Bronze/Prata/Ouro](#relatório-360-e-confiabilidade--bronze--prata--ouro) · [PWA](#aplicativo-instalável-no-celular-pwa) · [Estrutura do repositório](#estrutura-do-repositório)
@@ -18,7 +18,22 @@ O EDRAS 360° é um produto original da **LcAdvisory**. Conheça também o **[Lc
 
 **Projeto piloto e ecossistema LcAdvisory:** o LcA-ERP nasceu e foi validado dentro de uma operação real — o **Assados Nobre**, projeto piloto do sistema, onde as regras de caixa, estoque, pedidos, equipe e financeiro foram testadas vendendo de verdade. O EDRAS 360° e o LcA-ERP foram feitos para trabalhar juntos: o ERP organiza a operação (validado no projeto piloto Assados Nobre) e o EDRAS transforma essa operação organizada em confiança de crédito. O EDRAS 360° é defesa de crédito e avaliação de clientes além do bureau: reúne os dados conectados e entrega um relatório 360 com nível de confiança **Bronze, Prata ou Ouro**, para a empresa vender a prazo e o banco decidir com mais segurança. Pela ponte entre os dois, o resumo financeiro, de estoque, vendas e clientes da empresa — só com autorização dela — alimenta a avaliação de crédito.
 
-## Estado em 2026-12-23
+## Estado em 2026-12-28 — dezembro, resumido
+
+Feitos de dezembro de 2026, sem detalhe (o detalhe técnico continua nas seções próprias e no histórico de commits):
+
+- **Espelho do LcA-ERP**: interruptor verde/vermelho no ERP com LGPD + APIE; verde espelha automático sem vínculo manual, desligou para de mostrar. Resumo agregado (financeiro, estoque, vendas, pessoas, tributos antiga × nova e operação do segmento) é **exibido e descartado** — nenhuma cópia gravada no EDRAS, sem nome/documento/contato no bloco do segmento.
+- **APIE** (perfil do investidor empresário): conservador/moderado/arrojado, última vale 2 anos; sem perfil vigente o diagnóstico fica incompleto, sem rating inventado.
+- **Relatório 360°**: master puxa no Console, cliente vê "Minha visão 360°"; protocolo/QR persistidos, sem valor de modelo.
+- **Leads e Carteira de Clientes**: origem separada, conversão vinculando cliente existente sem duplicar, carteiras nomeadas com senha do ADM — testado pelo dono.
+- **Cliente duplicado negado** e **CPF/CNPJ obrigatório** com dígito conferido no cadastro novo.
+- **Parceiros Pay e Investimentos/Corretores**: carteira só de clientes com consentimento LGPD, visão minimizada por tipo, revogar trava na hora. Bancos fora da parceria.
+- **Reforma Tributária IBS/CBS**: mesma normativa do ERP, antiga ativa para período anterior, sem recálculo retroativo; o EDRAS não emite nota nem apura tributo.
+- **Segurança**: SECURITY.md com 25 mecanismos e hardening publicado.
+- **Comercial sem preços**: "Sem preços no momento" e "Participe do piloto grátis" também na parte do LcA-ERP no site.
+- Pendente do dono/terceiros: teste visual do Console/espelho/parceiros, Pix (token no Render), Instagram oficial no site, Play Store.
+
+## Estado em 2026-12-23 (histórico)
 
 Estado atual do EDRAS 360° (substitui qualquer estado anterior descrito neste README; o restante do documento é a referência técnica vigente):
 
