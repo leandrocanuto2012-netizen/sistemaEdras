@@ -97,6 +97,7 @@ from functools import wraps
 
 import requests
 from flask import Blueprint, current_app, has_app_context, jsonify, request, session
+from services.etl import executar_pipeline
 from services.reforma_tributaria import (
     resolver_setor, sanitizar_tributos_espelho, tributos_tem_valor)
 
@@ -1273,14 +1274,32 @@ def sanitizar_segmento_operacao(bruto):
     colecoes = {}
     bruto_colecoes = bruto.get("colecoes")
     if isinstance(bruto_colecoes, dict):
-        for nome, qtd in list(bruto_colecoes.items())[:80]:
+        # ETL ligado (29/12/2026): as colecoes do espelho passam
+        # pelo pipeline extrair->transformar->carregar de
+        # services/etl.py. Entrada e saida identicas as do loop
+        # anterior (prova: scripts/teste_etl_segmento_operacao.py,
+        # oraculo = implementacao antiga): teto de 80 antes de
+        # filtrar, nome fora do formato ou contagem invalida e
+        # descartado (None na transformacao, nao vira 0 inventado),
+        # ordem preservada. Destino e lista em memoria: nada e
+        # gravado, como antes.
+        def _transformar_colecao(registro):
+            nome = registro.get("nome")
             if not isinstance(nome, str) or not re.fullmatch(
                     r"[a-z0-9_]{1,60}", nome):
-                continue
-            n = _inteiro_estrito(qtd)
+                return None
+            n = _inteiro_estrito(registro.get("qtd"))
             if n is None or n < 0:
-                continue
-            colecoes[nome] = n
+                return None
+            return {"nome": nome, "qtd": n}
+
+        carregadas = []
+        executar_pipeline(
+            [{"nome": nome, "qtd": qtd}
+             for nome, qtd in list(bruto_colecoes.items())[:80]],
+            _transformar_colecao,
+            carregadas)
+        colecoes = {item["nome"]: item["qtd"] for item in carregadas}
     vendas = {"qtd_90d": 0, "total_90d": 0.0,
               "qtd_mes_atual": 0, "total_mes_atual": 0.0}
     bruto_vendas = bruto.get("vendas_segmento")

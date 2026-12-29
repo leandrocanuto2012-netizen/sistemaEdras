@@ -34,7 +34,7 @@ que é **caminho futuro** — sem fingir que tecnologia futura já roda.
   status/protocolo em leitura e o servidor recusa registro pelo ADM
   (403). Nenhum módulo novo muda isso.
 - **Testes (TDD na prática do repo):** 35 arquivos `scripts/teste_*.py`
-  antes desta entrega (36 com o novo), sem banco real, cada um roda
+  antes desta entrega (37 com os novos), sem banco real, cada um roda
   sozinho e sai com erro se algo falhar
   (`for f in scripts/teste_*.py; do python3 "$f" || exit 1; done`).
 - **Git:** repositório GitHub, deploy a partir da branch `main`.
@@ -56,16 +56,18 @@ que é **caminho futuro** — sem fingir que tecnologia futura já roda.
 | Soluções baseadas em eventos | **Parcial → reforçado** | Já havia webhooks (entrada/saída com fila/retry) e eventos de notificação; **adicionado** pub/sub em processo (`services/eventos.py`) |
 | Serverless / FaaS | **Na prática, em parte; FaaS formal não** | Serviço web no Render que dorme/acorda, webhooks sob demanda e fila persistida; sem AWS Lambda/FaaS — ver abaixo |
 | Arquitetura AWS | **Não existe — caminho futuro** | Nenhum serviço AWS em uso; ver abaixo |
-| ETL | **Parcial → reforçado** | Já havia importações (OFX, eCAC, ponte ERP); **adicionado** pipeline ETL puro/testável (`services/etl.py`) |
+| ETL | **Parcial → reforçado e ligado a 1 fluxo** | Já havia importações (OFX, eCAC, ponte ERP); **adicionado** pipeline ETL puro/testável (`services/etl.py`), ligado em 2026-12-29 às coleções do espelho `segmento_operacao` (ponte ERP→EDRAS) |
 | Node.js ou Go | **Não existe no backend** | JavaScript só no frontend (`static/`); Go é caminho futuro opcional |
 | TDD | **Já existia na prática** | Suíte `scripts/teste_*.py` sem banco real; módulos novos nasceram com teste |
 | Data Storage / Architecture | **Já existia** | PostgreSQL relacional + JSONB pontual (`dados_completos`), migrações `sql/`, minimização LGPD |
 
 ## O que foi adicionado em 2026-12-29
 
-Módulos **prontos e testados, ainda não ligados** a um fluxo de
-produção — de propósito: ligar sem necessidade mudaria comportamento
-de um sistema no ar. A ligação futura usa a mesma interface.
+Módulos **prontos e testados**. O pub/sub (`eventos.py`) segue ainda
+não ligado a um fluxo de produção; o ETL (`etl.py`) foi ligado em
+2026-12-29 a **um** fluxo real de baixo risco (abaixo), com entrada e
+saída idênticas provadas por teste de equivalência — ligar o resto,
+um fluxo por vez, usa a mesma interface.
 
 ### `services/eventos.py` — eventos pub/sub
 
@@ -131,13 +133,28 @@ diferente é erro nomeado, o ETL não adivinha nem inventa campo. Não
 registra aceite/consentimento LGPD por ninguém — isso continua só a
 própria empresa.
 
-**Caminho para ligar a um fluxo real (quando o Leandro decidir):**
-escolher UMA importação existente (ex.: registros da ponte ERP→EDRAS
-ou OFX/eCAC), trocar só a normalização dela por `executar_pipeline`
-mantendo entrada/saída atuais, provar com o teste do fluxo + mesa
-(vazio/erro/conexão) e publicar um fluxo por vez. Orquestração
-(agendamento/fila), se um dia precisar, entra por fora chamando o
-pipeline.
+**Fluxo real ligado (2026-12-29, autorização do Leandro):** as
+**coleções do espelho `segmento_operacao`** da ponte ERP→EDRAS
+(`sanitizar_segmento_operacao` em `routes/routes_ponte_erp.py`).
+Escolha de baixo risco: só agregados (nome de coleção + contagem),
+achado com desconto 0, não mexe em score/confiança, sem dado pessoal
+e bloco ausente continua `None`. Só o miolo trocou: cada coleção vira
+um registro `{nome, qtd}` (teto de 80 antes de filtrar, como antes),
+a transformação valida formato/contagem e devolve `None` para
+descartar a inválida (ausente continua ausente, nunca 0 inventado) e
+o destino é a lista em memória que remonta o mesmo dict, na mesma
+ordem — nada é gravado, como antes. O restante do bloco (segmento,
+vendas) e os demais espelhos (inclusive tributos IBS/CBS, com
+destaque separado de recolher) **não** foram tocados.
+**Prova:** `scripts/teste_etl_segmento_operacao.py` (47 checagens)
+compara a saída com um oráculo que é a implementação anterior ao ETL
+— normal, vazio, erro isolado por registro, tipos errados, teto de
+80, ordem — e prova que o pipeline é chamado e que falha interna
+propaga sem sucesso fingido. **Limites:** é um fluxo só, em memória,
+sem destino persistente; ligar outro fluxo (OFX/eCAC, outro espelho)
+é um por vez, com a mesma prova de equivalência antes de publicar.
+Orquestração (agendamento/fila), se um dia precisar, entra por fora
+chamando o pipeline.
 
 ### Testes
 
@@ -145,6 +162,8 @@ pipeline.
 curinga, uma-vez, cancelamento, isolamento de erro, validação,
 pipeline completo, erro por registro, modo estrito, vazio, tipo
 errado e falha de conexão na fonte e no destino.
+`scripts/teste_etl_segmento_operacao.py` — 47 checagens de
+equivalência do fluxo ligado (oráculo = código anterior ao ETL).
 
 ## Caminho futuro (verificar como implementar depois — nada migrado)
 
