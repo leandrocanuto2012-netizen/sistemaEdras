@@ -171,5 +171,74 @@ checa(renomear_campos({"a": "x"})({"a": 1, "b": 2}) == {"x": 1, "b": 2},
 espera_erro(lambda: exigir_campos("nome")({"nome": "  "}),
             "exigir_campos recusa texto vazio")
 
+# --- ETL: casos de mesa ampliados (Leandro, 2026-12-29) ------------------
+# Tipo errado em cada etapa
+espera_erro(lambda: extrair("abc"),
+            "fonte texto é erro nomeado, não vira registro")
+espera_erro(lambda: transformar([{"a": 1}], "não-função"),
+            "transformação não chamável é recusada")
+espera_erro(lambda: carregar([{"a": 1}], 42),
+            "destino de tipo errado é recusado")
+checa(extrair(iter([{"a": 1}, {"a": 2}])) == [{"a": 1}, {"a": 2}],
+      "extrair aceita gerador/iterável")
+checa(extrair(lambda: None) == [],
+      "fonte chamável devolvendo None é vazio ok")
+
+
+def fonte_sem_conexao():
+    raise ConnectionError("conexão caiu")
+
+
+destino_intacto = [{"ja": "existia"}]
+try:
+    executar_pipeline(fonte_sem_conexao, lambda r: r, destino_intacto)
+    checa(False, "falha de conexão na fonte propaga")
+except ConnectionError:
+    checa(destino_intacto == [{"ja": "existia"}],
+          "falha de conexão na fonte propaga e não toca o destino")
+
+
+def destino_fora(lote):
+    raise ConnectionError("destino fora")
+
+
+try:
+    executar_pipeline([{"a": 1}], lambda r: r, destino_fora)
+    checa(False, "falha de conexão no destino propaga")
+except ConnectionError:
+    checa(True, "falha de conexão no destino propaga, sem sucesso fingido")
+
+# Modo estrito no pipeline: nada é carregado
+saida_estrita = []
+espera_erro(lambda: executar_pipeline(
+    [{"v": 1}, {"v": "x"}], lambda r: {"v": int(r["v"])},
+    saida_estrita, estrito=True),
+    "pipeline estrito interrompe no primeiro erro")
+checa(saida_estrita == [], "pipeline estrito não carrega lote parcial")
+
+# Destino confirmando parcial; True não é contagem
+checa(carregar([{"a": 1}, {"a": 2}, {"a": 3}], lambda lote: 2) == 2,
+      "destino pode confirmar carregados parcial")
+checa(carregar([{"a": 1}, {"a": 2}], lambda lote: True) == 2,
+      "destino devolvendo True não vira contagem 1")
+
+# Todos descartados: destino não é chamado, resultado zerado sem erro
+chamadas2 = []
+res = executar_pipeline([{"a": 1}], lambda r: None,
+                        lambda lote: chamadas2.append(lote))
+checa(res.ok and res.lidos == 1 and res.transformados == 0
+      and res.carregados == 0 and chamadas2 == [],
+      "tudo descartado: destino não chamado, sem erro inventado")
+
+# Transformações prontas: bordas
+checa(exigir_campos("v")({"v": 0}) == {"v": 0},
+      "exigir_campos aceita zero (não é ausência)")
+checa(compor(lambda r: None, lambda r: {"nunca": 1})({"a": 1}) is None,
+      "compor: None no meio descarta e não chama o resto")
+checa(renomear_campos(None)({"a": 1}) == {"a": 1},
+      "renomear_campos sem mapa mantém as chaves")
+checa(selecionar_campos()({"a": 1}) == {},
+      "selecionar_campos sem campos devolve vazio, sem inventar")
+
 print("FALHAS:", len(falhas))
 sys.exit(1 if falhas else 0)

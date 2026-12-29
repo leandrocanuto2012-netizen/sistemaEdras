@@ -115,7 +115,10 @@ def carregar(registros, destino):
         retorno = destino(registros)
         # Destino pode confirmar quantos gravou; sem retorno, vale o
         # tamanho do lote entregue.
-        return int(retorno) if isinstance(retorno, int) else len(registros)
+        # bool e subclasse de int: True nao e contagem de carregados.
+        if isinstance(retorno, int) and not isinstance(retorno, bool):
+            return int(retorno)
+        return len(registros)
     if isinstance(destino, list):
         destino.extend(registros)
         return len(registros)

@@ -94,11 +94,57 @@ lidos/transformados/carregados/erros.
 **Limite honesto:** é a etapa de transformação em memória, não um
 orquestrador (sem agendamento/checkpoint/carga incremental).
 
+**Como usar** (quem chama decide fonte, transformação e destino):
+
+```python
+from services.etl import executar_pipeline, compor, exigir_campos, selecionar_campos
+
+res = executar_pipeline(
+    fonte=lambda: ler_registros_da_ponte(),      # iterável de dict, dict único ou None
+    funcao_transformacao=compor(
+        exigir_campos("nome", "valor"),
+        selecionar_campos("nome", "valor"),       # não inventa campo ausente
+    ),
+    destino=lambda lote: gravar(lote),            # ou uma lista; pode devolver a contagem
+    estrito=False,  # padrão: erro de 1 registro é coletado, o lote segue
+)
+# res.lidos / res.transformados / res.carregados / res.erros / res.ok
+```
+
+**Casos de mesa cobertos** (`python3 scripts/teste_eventos_etl.py`):
+pipeline completo com contadores; vazio (`None`/`[]`/fonte devolvendo
+`None`) é ok e **não chama o destino** — carregar vazio nunca apaga o
+que existe; tudo descartado (`None` na transformação) também não chama
+o destino; erro por registro coletado com índice e lote segue; modo
+estrito interrompe e não carrega parcial; falha de conexão na fonte
+propaga sem tocar o destino; falha de conexão no destino propaga sem
+sucesso fingido; tipo errado (fonte texto, registro não-dict,
+transformação devolvendo não-dict, destino de tipo errado) é erro
+nomeado; gerador/iterável extrai; destino confirmando contagem parcial
+é respeitado (`True` não é contagem); `exigir_campos` aceita zero e
+recusa vazio/ausente.
+
+**Limites honestos:** um lote por chamada, em memória — sem
+agendamento, sem checkpoint/retomada, sem carga incremental, sem
+transação entre fonte e destino. Registro tem que ser `dict`: formato
+diferente é erro nomeado, o ETL não adivinha nem inventa campo. Não
+registra aceite/consentimento LGPD por ninguém — isso continua só a
+própria empresa.
+
+**Caminho para ligar a um fluxo real (quando o Leandro decidir):**
+escolher UMA importação existente (ex.: registros da ponte ERP→EDRAS
+ou OFX/eCAC), trocar só a normalização dela por `executar_pipeline`
+mantendo entrada/saída atuais, provar com o teste do fluxo + mesa
+(vazio/erro/conexão) e publicar um fluxo por vez. Orquestração
+(agendamento/fila), se um dia precisar, entra por fora chamando o
+pipeline.
+
 ### Testes
 
-`scripts/teste_eventos_etl.py` — 34 checagens cobrindo entrega,
+`scripts/teste_eventos_etl.py` — 50 checagens cobrindo entrega,
 curinga, uma-vez, cancelamento, isolamento de erro, validação,
-pipeline completo, erro por registro, modo estrito e vazio.
+pipeline completo, erro por registro, modo estrito, vazio, tipo
+errado e falha de conexão na fonte e no destino.
 
 ## Caminho futuro (verificar como implementar depois — nada migrado)
 
