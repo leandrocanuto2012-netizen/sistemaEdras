@@ -109,6 +109,15 @@ Estado atual do EDRAS 360° (substitui qualquer estado anterior descrito neste R
 | Frontend | HTML + CSS + JavaScript puros, Chart.js |
 | Deploy | Render, com gunicorn em produção (ver "Deploy no Render") |
 
+## Tecnologias adotadas e caminho futuro (2026-12-29)
+
+Mapa honesto completo em [docs/ARQUITETURA.md](docs/ARQUITETURA.md) e catálogo de rotas reais em [docs/APIS.md](docs/APIS.md). Resumo:
+
+- **Python já existe aqui** (3.11, Flask + gunicorn no Render) — não foi adicionado agora. **Decisão do dono: Flask é mais leve, deixa como está — Django fora do caminho, sem migração planejada** (Django é o framework Python "baterias inclusas"; trocar seria reescrever a camada web sem ganho provado).
+- **Já existiam:** banco relacional PostgreSQL (Supabase, `psycopg` direto; SQLAlchemy legado só em scripts), APIs (136 caminhos, incluindo ponte autorizada LcA-ERP → EDRAS e OpenAPI do conector de IA), Git/GitHub com deploy da `main`, testes `scripts/teste_*.py` sem banco real, webhooks de entrada/saída (fila/retry, HMAC) e importações (OFX/eCAC/ponte).
+- **Adicionados em 2026-12-29, prontos e testados, ainda não ligados a fluxo de produção** (ligar sem necessidade mudaria comportamento do sistema no ar): `services/eventos.py` — eventos pub/sub em processo (assinar/publicar, curinga, uma-vez, erro de assinante isolado; **não** é fila durável nem atravessa workers) e `services/etl.py` — ETL puro extrair→transformar→carregar (erro por registro coletado, modo estrito, vazio não chama o destino). Teste: `python3 scripts/teste_eventos_etl.py` (34 checagens).
+- **Caminho futuro, sem fingir que já roda:** AWS EKS (Kubernetes gerenciado)/RDS (PostgreSQL gerenciado) e arquitetura AWS em geral — hoje é Render + Supabase, nada em AWS; serverless/FaaS (ex.: Lambda, função sob demanda por evento) para tarefa isolada sem estado, com fila durável na frente; Go/Node.js no backend só como serviço satélite se um dia precisar (JavaScript hoje é só frontend). O que cada um é e como seria implementar está em [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
+
 ## Rotas
 
 | Rota | O que serve |
@@ -380,7 +389,9 @@ O `app.py` fica na raiz e o Render sobe com gunicorn. Os módulos Python ficam e
 │   ├── bootstrap_admin.py    # Bootstrap do administrador por variáveis de ambiente (sem senha padrão)
 │   ├── login_seguranca.py    # Limite de tentativas e bloqueio temporário do login
 │   ├── reforma_tributaria.py # Normativa IBS/CBS e antiga (mesma tabela de categorias do LcA-ERP)
-│   └── dois_fatores.py       # Núcleo puro do 2FA: TOTP, cifra do segredo, recuperação, QR em SVG
+│   ├── dois_fatores.py       # Núcleo puro do 2FA: TOTP, cifra do segredo, recuperação, QR em SVG
+│   ├── eventos.py            # Eventos pub/sub em processo (puro/testado, ainda não ligado a fluxo)
+│   └── etl.py                # ETL puro extrair→transformar→carregar (testado, ainda não ligado a fluxo)
 ├── scripts/                  # Manutenção e testes (pacote; testes: python3 scripts/teste_*.py, ver “Testes”)
 │   ├── seed_cerebro_edras.py # Seed do "cérebro" EDRAS
 │   ├── init_db.py            # Criação inicial do banco
@@ -391,6 +402,8 @@ O `app.py` fica na raiz e o Render sobe com gunicorn. Os módulos Python ficam e
 ├── sql/                      # Migrações do Supabase (ver ordem abaixo)
 ├── static/                   # Páginas e i18n.js (dicionário PT/EN/ES)
 └── docs/                     # Documentação
+    ├── ARQUITETURA.md            # Mapa honesto de tecnologias: já tinha / adicionado / caminho futuro
+    ├── APIS.md                   # Catálogo das rotas reais (136 caminhos, gerado do código)
     ├── WHATSAPP_BOT.md           # Bot de WhatsApp: roteiro, webhook e checklist da Meta
     ├── NOTIFICACOES.md           # Notificações: canais, eventos, opt-in e configuração de envio
     ├── DOIS_FATORES.md           # Verificação em 2 etapas: ativação, login, exigência e ambiente
