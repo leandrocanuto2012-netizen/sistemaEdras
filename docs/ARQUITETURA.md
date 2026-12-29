@@ -54,7 +54,7 @@ que é **caminho futuro** — sem fingir que tecnologia futura já roda.
 | AWS EKS/RDS | **Não existe — caminho futuro** | Hoje Render (app) + Supabase (banco); ver abaixo |
 | APIs | **Já existia** | 136 caminhos; [APIS.md](APIS.md); OpenAPI do conector de IA |
 | Soluções baseadas em eventos | **Parcial → reforçado** | Já havia webhooks (entrada/saída com fila/retry) e eventos de notificação; **adicionado** pub/sub em processo (`services/eventos.py`) |
-| Serverless / FaaS | **Não existe — caminho futuro** | Hoje processo contínuo (gunicorn); ver abaixo |
+| Serverless / FaaS | **Na prática, em parte; FaaS formal não** | Serviço web no Render que dorme/acorda, webhooks sob demanda e fila persistida; sem AWS Lambda/FaaS — ver abaixo |
 | Arquitetura AWS | **Não existe — caminho futuro** | Nenhum serviço AWS em uso; ver abaixo |
 | ETL | **Parcial → reforçado** | Já havia importações (OFX, eCAC, ponte ERP); **adicionado** pipeline ETL puro/testável (`services/etl.py`) |
 | Node.js ou Go | **Não existe no backend** | JavaScript só no frontend (`static/`); Go é caminho futuro opcional |
@@ -129,19 +129,48 @@ um serviço de contêiner mais simples (ECS/App Runner) costuma bastar
 antes de Kubernetes. Custo, região (LGPD: dado no Brasil pede
 `sa-east-1`) e operação 24h entram na decisão; não é troca gratuita.
 
-### Serverless / FaaS — o que é e como seria
+### Serverless — o que já funciona na prática e o que seria FaaS formal
 
-Serverless/FaaS (ex.: AWS Lambda) é rodar funções sob demanda: a
-nuvem sobe a função a cada evento/chamada e cobra por execução, sem
-servidor contínuo. Combina com tarefas curtas e orientadas a evento
-(processar um webhook, gerar um relatório, um job de ETL agendado),
-não com o app web inteiro de sessão longa como ele é hoje. Caminho
-futuro: extrair primeiro uma tarefa isolada e sem estado — os
-módulos `services/eventos.py`/`services/etl.py` foram desenhados
-puros justamente para poderem virar o núcleo de uma função assim —
-com fila durável na frente (ex.: SQS/EventBridge) para garantia de
-entrega, e só então avaliar custo/latência (cold start) contra o
-processo atual no Render.
+Verificado no código em 2026-12-29 (o dono afirmou que serverless já
+está implementado; o registro honesto é este):
+
+**Já funciona como serverless na prática (sem servidor próprio
+gerenciado):**
+
+- **Serviço que dorme e acorda:** o EDRAS é um serviço web no Render
+  (`render.yaml`: `type: web`, gunicorn 2 workers × 4 threads) — sem
+  máquina própria para administrar. O próprio código prevê a
+  instância dormir: o worker de webhooks documenta que, "se a
+  instância dormir, as entregas esperam na fila persistida até ela
+  acordar" (`routes/routes_conector_ia.py`, `iniciar_worker_webhooks`).
+  O plano exato do Render (que define o sono) não está no repo.
+- **Processamento sob demanda por evento (webhooks de entrada):**
+  WhatsApp (`/api/whatsapp/webhook`) e Mercado Pago
+  (`/api/saas/mercadopago/webhook`) só executam quando o evento chega
+  — a requisição acorda o serviço e é processada na hora, sem processo
+  dedicado esperando.
+- **Fila persistida + worker oportunista/periódico:** eventos reais
+  (`diagnostico.gerado`, `assinatura.vencendo/vencida`) são
+  enfileirados no PostgreSQL com dedup e retry/backoff, entregues por
+  thread curta disparada no evento (`_disparar_worker_oportunista`),
+  por worker periódico de 30s dentro do processo
+  (`iniciar_worker_webhooks`, iniciado no `app.py`) ou sob demanda via
+  `POST /api/conector-ia/webhooks/processar`. Se ninguém estiver
+  acordado, a fila espera no banco — nada se perde.
+- **Banco gerenciado:** PostgreSQL no Supabase, sem servidor de banco
+  próprio para operar.
+
+**O que NÃO existe (FaaS formal ainda não adotado):** nenhuma função
+AWS Lambda (ou Azure Functions/Google Cloud Functions), nenhum
+framework/configuração serverless no repo, nenhum cron/job agendado
+externo e nenhuma cobrança por execução de função. Serverless/FaaS
+formal é rodar funções isoladas sob demanda numa plataforma de
+funções, que sobe a função a cada evento e cobra por execução.
+Caminho futuro, se um dia valer: extrair uma tarefa isolada e sem
+estado — `services/eventos.py`/`services/etl.py` foram desenhados
+puros para poderem virar o núcleo de uma função assim — com fila
+durável na frente (ex.: SQS/EventBridge), avaliando custo e latência
+(cold start) contra o serviço atual, que já acorda sob demanda.
 
 ### Go (e Node.js) — onde entraria
 
