@@ -715,6 +715,10 @@ def _processar_payload(cur, payload):
 
 # ============================================================================
 # Webhook: verificação (GET) e recebimento (POST)
+# DESTAQUE SERVERLESS (na prática): processamento sob demanda por
+# evento — nada roda esperando; a mensagem da Meta chega, acorda o
+# serviço web no Render e é processada na hora. Não é FaaS formal
+# (sem AWS Lambda); ver docs/ARQUITETURA.md, seção Serverless.
 # ============================================================================
 @whatsapp_bp.route("/api/whatsapp/webhook", methods=["GET", "OPTIONS"])
 def webhook_get():

@@ -1,3 +1,8 @@
+# DESTAQUE SERVERLESS (na prática): serviço web gerenciado no Render,
+# sem servidor próprio; a instância pode dormir sem tráfego e acorda
+# na requisição (webhook/visita), e a fila de webhooks persistida no
+# banco espera até acordar. Não é FaaS formal (sem AWS Lambda);
+# ver docs/ARQUITETURA.md, seção Serverless.
 services:
   - type: web
     name: sistema-edras-360

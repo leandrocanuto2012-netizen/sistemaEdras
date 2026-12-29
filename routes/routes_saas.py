@@ -1269,6 +1269,10 @@ def _ativar_antecipado(cur, assinatura_id, txid):
     )
 
 
+# DESTAQUE SERVERLESS (na prática): webhook sob demanda — só executa
+# quando o Mercado Pago notifica; a requisição acorda o serviço no
+# Render e o evento é processado na hora. Não é FaaS formal (sem
+# AWS Lambda); ver docs/ARQUITETURA.md, seção Serverless.
 @saas_bp.route("/api/saas/mercadopago/webhook", methods=["POST"])
 def mercadopago_webhook():
     """Webhook do Mercado Pago (assinaturas recorrentes / Pix Automático).

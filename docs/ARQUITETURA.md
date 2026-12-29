@@ -160,6 +160,14 @@ gerenciado):**
 - **Banco gerenciado:** PostgreSQL no Supabase, sem servidor de banco
   próprio para operar.
 
+**Marcadores no código:** os pontos acima estão sinalizados com o
+comentário `DESTAQUE SERVERLESS (na prática)` onde há prova —
+`render.yaml` (serviço que dorme/acorda), `routes/routes_whatsapp.py`
+e `routes/routes_saas.py` (webhooks de entrada sob demanda) e
+`routes/routes_conector_ia.py` (worker oportunista por evento, worker
+periódico/fila persistida e `POST .../webhooks/processar` sob
+demanda). Buscar `DESTAQUE SERVERLESS` no repo lista todos.
+
 **O que NÃO existe (FaaS formal ainda não adotado):** nenhuma função
 AWS Lambda (ou Azure Functions/Google Cloud Functions), nenhum
 framework/configuração serverless no repo, nenhum cron/job agendado

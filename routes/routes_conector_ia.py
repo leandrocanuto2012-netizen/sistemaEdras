@@ -1699,7 +1699,9 @@ def _enfileirar_evento_cur(cur, empresa_id, evento, dados=None,
 
 
 def _disparar_worker_oportunista(get_db_fn=None):
-    """Thread curta para entregar já, sem travar a operação principal.
+    """DESTAQUE SERVERLESS (na prática): job sob demanda por evento.
+
+    Thread curta para entregar já, sem travar a operação principal.
 
     Desligável em teste (CONECTOR_IA_WEBHOOK_WORKER_AUTOMATICO=False);
     mesmo sem ela, o worker periódico e o POST .../processar drenam
@@ -2019,7 +2021,9 @@ _worker_trava = threading.Lock()
 
 def iniciar_worker_webhooks(get_db_fn, transporte=None, resolver=None,
                             intervalo_segundos=30):
-    """Worker periódico: varre assinaturas e drena a fila.
+    """DESTAQUE SERVERLESS (na prática): fila persistida + acordar.
+
+    Worker periódico: varre assinaturas e drena a fila.
 
     Um por processo (gunicorn tem 2 workers: a reivindicação atômica
     e o dedup impedem entrega duplicada). Falha de banco/rede só
@@ -2405,7 +2409,9 @@ def webhook_entregas(webhook_id):
                       methods=["POST", "OPTIONS"])
 @login_required_api
 def webhooks_processar():
-    """Força varredura de assinatura + entrega da fila da empresa.
+    """DESTAQUE SERVERLESS (na prática): drenagem sob demanda.
+
+    Força varredura de assinatura + entrega da fila da empresa.
 
     Só responsável/admin. O caminho normal é o worker periódico;
     isto serve para conferir na hora (timeout curto por entrega).
